@@ -45,7 +45,7 @@ app.get('/api/status', (_req, res) => {
     walletConnection: true,
     balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
-    fees: { buy: 0.05, sell: 0.05, unit: 'percent' },
+    fees: { buy: 0.50, sell: 0.50, unit: 'percent' },
     feeWallets: OWNER_FEE_WALLETS,
     notice: 'Wallet connection and balance reading only. No live orders or fee transfers are enabled.'
   });
@@ -85,7 +85,7 @@ app.get('/api/config/public', (_req, res) => {
       solana: { name: 'Solana Mainnet', feeWallet: OWNER_FEE_WALLETS.solana },
       bsc: { name: 'BNB Smart Chain', chainId: 56, feeWallet: OWNER_FEE_WALLETS.bsc }
     },
-    platformFees: { buyPercent: 0.05, sellPercent: 0.05 },
+    platformFees: { buyPercent: 0.50, sellPercent: 0.50 },
     liveTradingEnabled: false
   });
 });
