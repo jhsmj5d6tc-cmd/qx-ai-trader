@@ -3,654 +3,394 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <meta name="theme-color" content="#080912">
-<title>QX AI TRADER | Intelligence Platform</title>
+<title>QX AI TRADER</title>
 <style>
-:root {
-  --bg:#080912;
-  --panel:#101321;
-  --panel2:#151a2b;
-  --border:#242a40;
-  --purple:#8965ff;
-  --cyan:#36d9d0;
-  --green:#24d69a;
-  --red:#ff5575;
-  --muted:#8991aa;
-  --white:#f3f4fc;
-}
+:root{--bg:#080912;--panel:#101321;--border:#242a40;--purple:#8965ff;--cyan:#36d9d0;--green:#24d69a;--red:#ff5575;--muted:#8991aa;--white:#f3f4fc}
 *{box-sizing:border-box}
-body{
- margin:0;background:var(--bg);color:var(--white);
- font-family:Inter,Arial,sans-serif;
- min-height:100vh;
-}
-button,input,select{font:inherit}
-button{cursor:pointer}
-.app{max-width:1500px;margin:auto;padding:22px}
-header{
- display:flex;justify-content:space-between;align-items:center;
- border-bottom:1px solid var(--border);padding-bottom:20px;
- gap:15px;flex-wrap:wrap
-}
-.logo{display:flex;align-items:center;gap:12px}
-.logo-icon{
- width:44px;height:44px;border-radius:13px;
- display:grid;place-items:center;
- background:linear-gradient(135deg,#8058ff,#34226c);
- font-size:21px;font-weight:900
-}
-.logo h1{font-size:19px;margin:0;letter-spacing:1px}
+html,body{margin:0;width:100%;min-height:100%;overflow-x:hidden;background:var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}
+body{font-size:14px}
+.app{width:100%;max-width:1450px;margin:auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:18px}
+.logo{display:flex;align-items:center;gap:11px}
+.logo-icon{width:43px;height:43px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,#8058ff,#34226c);font-size:21px;font-weight:900}
+.logo h1{font-size:18px;margin:0;letter-spacing:1px}
 .logo small{color:var(--muted);font-size:10px;letter-spacing:2px}
-.header-right{display:flex;align-items:center;gap:12px}
-.pill{
- padding:8px 13px;border:1px solid var(--border);
- border-radius:20px;font-size:11px;color:var(--cyan)
-}
+.header-right{display:flex;align-items:center;gap:10px}
+.pill{padding:8px 12px;border:1px solid var(--border);border-radius:20px;font-size:10px;color:var(--cyan);white-space:nowrap}
 .pill:before{content:"●";margin-right:7px;color:var(--green)}
-h2{font-size:18px;margin:28px 0 5px}
-.sub{color:var(--muted);font-size:12px}
-.stats{
- display:grid;grid-template-columns:repeat(4,1fr);
- gap:13px;margin-top:20px
-}
-.card{
- background:var(--panel);border:1px solid var(--border);
- border-radius:15px;padding:19px;min-width:0
-}
-.stat-label{font-size:10px;color:var(--muted);letter-spacing:1px}
-.stat-value{font-size:25px;font-weight:750;margin-top:12px}
-.stat-foot{font-size:11px;color:var(--muted);margin-top:8px}
-.green{color:var(--green)!important}
-.red{color:var(--red)!important}
-.purple{color:var(--purple)!important}
-.main-grid{
- display:grid;grid-template-columns:1.6fr 1fr;gap:15px;margin-top:18px
-}
-.card-head{
- display:flex;justify-content:space-between;align-items:center;
- gap:10px;margin-bottom:17px
-}
-.card-head h3{font-size:14px;margin:0}
-.engine-status{font-size:11px;color:var(--red)}
-.engine-status.running{color:var(--green)}
-.engine-box{
- background:linear-gradient(135deg,#17142c,#101625);
- border:1px solid #37305f;border-radius:12px;padding:18px
-}
-.engine-title{font-size:13px;color:#c8b9ff}
-.engine-state{font-size:23px;font-weight:800;margin:12px 0}
+h2{font-size:18px;margin:25px 0 5px}
+.sub{color:var(--muted);font-size:11px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:17px;min-width:0}
+.stat-label{font-size:10px;color:var(--muted);letter-spacing:.8px}
+.stat-value{font-size:24px;font-weight:750;margin-top:11px;overflow-wrap:anywhere}
+.stat-foot{font-size:10px;color:var(--muted);margin-top:7px}
+.green{color:var(--green)!important}.red{color:var(--red)!important}
+.main-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;margin-top:15px}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:15px}
+.card-head h3{font-size:13px;margin:0}
+.engine-box{background:linear-gradient(135deg,#17142c,#101625);border:1px solid #37305f;border-radius:12px;padding:16px}
+.engine-title{font-size:12px;color:#c8b9ff}
+.engine-state{font-size:22px;font-weight:800;margin:11px 0}
 .engine-desc{font-size:11px;color:var(--muted);line-height:1.6}
-.controls{display:flex;gap:9px;margin-top:18px;flex-wrap:wrap}
-.btn{
- border:0;padding:12px 17px;border-radius:9px;
- color:white;font-weight:700;font-size:12px
-}
+.controls{display:flex;gap:8px;margin-top:15px;flex-wrap:wrap}
+.btn{border:0;padding:11px 14px;border-radius:9px;color:white;font-weight:700;font-size:11px;cursor:pointer}
 .btn-primary{background:linear-gradient(135deg,#805cff,#6040cb)}
 .btn-stop{background:#38202d;border:1px solid #713247}
 .btn-secondary{background:#20253a;border:1px solid var(--border)}
-.btn-buy{background:#123a32;color:var(--green)}
 .btn-sell{background:#401d2a;color:var(--red)}
 .btn:disabled{opacity:.35;cursor:not-allowed}
-.settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:17px}
-.field label{display:block;font-size:10px;color:var(--muted);margin-bottom:7px}
-.field input,.field select{
- width:100%;background:#0b0e1a;border:1px solid var(--border);
- color:white;padding:11px;border-radius:8px;outline:none
-}
-.chart-wrap{height:230px;position:relative}
+.settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:15px}
+.field{min-width:0}
+.field label{display:block;font-size:9px;color:var(--muted);margin-bottom:7px}
+.field input,.field select{width:100%;min-width:0;background:#0b0e1a;border:1px solid var(--border);color:white;padding:11px 9px;border-radius:8px;outline:none;font-size:11px}
+.notice{padding:11px;border-radius:9px;background:#171629;border:1px solid #37305c;color:#b9b2df;font-size:10px;line-height:1.65;margin-top:14px}
+.coins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.coin{background:#0c1020;border:1px solid var(--border);padding:11px;border-radius:10px;min-width:0;overflow:hidden}
+.coin-name{font-weight:700;font-size:11px;overflow-wrap:anywhere}
+.coin-symbol{font-size:9px;color:var(--muted)}
+.coin-value{font-size:13px;font-weight:700;margin-top:10px;overflow-wrap:anywhere}
+.coin-change{font-size:9px;margin-top:5px}
+.chart-meta{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.coin-price{font-size:22px;font-weight:800;margin-top:7px}
+.chart-wrap{height:210px;position:relative;margin-top:10px}
 canvas{width:100%;height:100%;display:block}
-.chart-meta{display:flex;justify-content:space-between;align-items:center}
-.coin-price{font-size:23px;font-weight:800;margin-top:8px}
-.coins{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.coin{
- background:#0c1020;border:1px solid var(--border);
- padding:13px;border-radius:11px
-}
-.coin-name{font-weight:700;font-size:12px}
-.coin-symbol{font-size:10px;color:var(--muted)}
-.coin-value{font-size:15px;font-weight:700;margin-top:12px}
-.coin-change{font-size:10px;margin-top:6px}
-.table-wrap{overflow-x:auto}
+.table-wrap{width:100%;overflow-x:auto}
 table{width:100%;border-collapse:collapse;white-space:nowrap}
-th{
- text-align:left;color:var(--muted);font-size:10px;
- padding:13px;border-bottom:1px solid var(--border)
-}
-td{padding:14px 13px;border-bottom:1px solid #1d2234;font-size:11px}
-.empty{text-align:center;padding:30px;color:var(--muted)}
-.log{
- height:180px;overflow:auto;background:#090c16;
- border-radius:9px;padding:12px;font-size:11px;
- color:var(--muted);line-height:1.9
-}
+th{text-align:left;color:var(--muted);font-size:9px;padding:12px 9px;border-bottom:1px solid var(--border)}
+td{padding:12px 9px;border-bottom:1px solid #1d2234;font-size:10px}
+.empty{text-align:center;padding:25px;color:var(--muted)}
+.log{height:170px;overflow:auto;background:#090c16;border-radius:9px;padding:10px;font-size:10px;color:var(--muted);line-height:1.8}
 .log-line{border-bottom:1px solid #191e30;padding:4px 0}
-.log-line b{color:var(--cyan)}
-footer{text-align:center;color:#656d85;font-size:10px;padding:30px}
-.notice{
- padding:12px;border-radius:9px;background:#171629;
- border:1px solid #37305c;color:#b9b2df;
- font-size:11px;line-height:1.7;margin-top:15px
-}
-@media(max-width:850px){
- .stats{grid-template-columns:repeat(2,1fr)}
- .main-grid{grid-template-columns:1fr}
- .coins{grid-template-columns:repeat(2,1fr)}
-}
-@media(max-width:480px){
- .app{padding:14px}
- .stats{gap:9px}
- .stat-value{font-size:20px}
- .card{padding:14px}
- .coins{grid-template-columns:1fr 1fr}
- .header-right{width:100%;justify-content:space-between}
- .settings{grid-template-columns:1fr 1fr}
-}
+.engine-status{font-size:10px;color:var(--red);white-space:nowrap}
+.engine-status.running{color:var(--green)}
+.risk-banner{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-top:12px;border-radius:9px;background:#291a25;border:1px solid #633047;color:#ffb0c0;font-size:10px}
+footer{text-align:center;color:#656d85;font-size:10px;padding:28px 8px;line-height:1.7}
+@media(max-width:900px){.app{padding:14px}.main-grid{grid-template-columns:minmax(0,1fr)}.coins{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-value{font-size:19px}.card{padding:13px}.coins{grid-template-columns:repeat(2,minmax(0,1fr))}.header-right{width:100%;justify-content:space-between}.settings{gap:9px}.chart-wrap{height:180px}.logo h1{font-size:16px}}
 </style>
 </head>
 <body>
 <div class="app">
-
 <header>
- <div class="logo">
-  <div class="logo-icon">Q</div>
-  <div>
-   <h1>QX AI TRADER</h1>
-   <small>TRADING INTELLIGENCE</small>
-  </div>
- </div>
- <div class="header-right">
-  <span class="pill">PAPER TRADING</span>
-  <span class="sub" id="clock">--:--:--</span>
- </div>
+ <div class="logo"><div class="logo-icon">Q</div><div><h1>QX AI TRADER</h1><small>AGGRESSIVE TRADING INTELLIGENCE</small></div></div>
+ <div class="header-right"><span class="pill">PAPER TRADING · SIMULATION</span><span class="sub" id="clock">--:--:--</span></div>
 </header>
 
 <h2>Trading Dashboard</h2>
-<div class="sub">Your autonomous trading command center</div>
+<div class="sub">High-momentum strategy · simulated account</div>
 
 <section class="stats">
- <div class="card">
-  <div class="stat-label">PORTFOLIO VALUE</div>
-  <div class="stat-value" id="portfolio">$1,000.00</div>
-  <div class="stat-foot">Total account equity</div>
- </div>
- <div class="card">
-  <div class="stat-label">AVAILABLE CASH</div>
-  <div class="stat-value" id="cash">$1,000.00</div>
-  <div class="stat-foot">Available to trade</div>
- </div>
- <div class="card">
-  <div class="stat-label">REALIZED PROFIT / LOSS</div>
-  <div class="stat-value" id="realized">$0.00</div>
-  <div class="stat-foot">Closed positions</div>
- </div>
- <div class="card">
-  <div class="stat-label">TOTAL SIMULATED TRADES</div>
-  <div class="stat-value" id="tradeCount">0</div>
-  <div class="stat-foot">Buy and sell executions</div>
- </div>
+ <div class="card"><div class="stat-label">PORTFOLIO VALUE</div><div class="stat-value" id="portfolio">$1,000.00</div><div class="stat-foot">Cash + open positions</div></div>
+ <div class="card"><div class="stat-label">AVAILABLE CASH</div><div class="stat-value" id="cash">$1,000.00</div><div class="stat-foot">Available to deploy</div></div>
+ <div class="card"><div class="stat-label">REALIZED PROFIT / LOSS</div><div class="stat-value" id="realized">$0.00</div><div class="stat-foot">Closed positions</div></div>
+ <div class="card"><div class="stat-label">SIMULATED EXECUTIONS</div><div class="stat-value" id="tradeCount">0</div><div class="stat-foot">Buy + sell orders</div></div>
 </section>
 
 <div class="main-grid">
+<section class="card">
+ <div class="card-head"><h3>AI Engine Control</h3><span class="engine-status" id="engineStatus">● STOPPED</span></div>
+ <div class="engine-box">
+  <div class="engine-title">QX AGGRESSIVE MOMENTUM ENGINE</div>
+  <div class="engine-state" id="engineState">READY TO HUNT</div>
+  <div class="engine-desc" id="engineDescription">The engine scans simulated price momentum and volatility, then manages virtual entries and exits.</div>
+  <div class="controls">
+   <button class="btn btn-primary" id="startBtn" onclick="startEngine()">▶ START ENGINE</button>
+   <button class="btn btn-stop" id="stopBtn" onclick="stopEngine()" disabled>■ STOP ENGINE</button>
+   <button class="btn btn-secondary" onclick="resetAccount()">↻ RESET</button>
+  </div>
+ </div>
+ <div class="risk-banner"><span>⚡ HIGH-RISK MODE ENABLED</span><b id="riskLabel">5% RISK</b></div>
+ <div class="settings">
+  <div class="field"><label>STARTING CAPITAL (USD)</label><input id="capital" type="number" value="1000" min="100" max="1000000"></div>
+  <div class="field"><label>RISK PER TRADE</label><select id="risk" onchange="updateRiskLabel()"><option value="3">3% · HIGH</option><option value="5" selected>5% · VERY HIGH</option><option value="8">8% · EXTREME</option></select></div>
+  <div class="field"><label>MAX OPEN POSITIONS</label><select id="maxPositions"><option value="3">3 POSITIONS</option><option value="5" selected>5 POSITIONS</option><option value="8">8 POSITIONS</option></select></div>
+  <div class="field"><label>STRATEGY</label><select id="strategy"><option value="aggressive" selected>Aggressive Momentum</option><option value="breakout">Breakout Hunter</option><option value="extreme">Extreme Volatility</option></select></div>
+ </div>
+ <div class="notice">Simulation only. Prices are generated locally and are not live exchange prices. No real funds, wallets or exchange orders are connected.</div>
+</section>
 
- <section class="card">
-  <div class="card-head">
-   <h3>AI Engine Control</h3>
-   <span class="engine-status" id="engineStatus">● STOPPED</span>
-  </div>
-  <div class="engine-box">
-   <div class="engine-title">QX AUTONOMOUS ENGINE</div>
-   <div class="engine-state" id="engineState">SYSTEM READY</div>
-   <div class="engine-desc" id="engineDescription">
-    Engine is waiting for activation. Start the simulator to analyze
-    market movements and execute simulated trades.
-   </div>
-   <div class="controls">
-    <button class="btn btn-primary" id="startBtn" onclick="startEngine()">▶ START ENGINE</button>
-    <button class="btn btn-stop" id="stopBtn" onclick="stopEngine()" disabled>■ STOP ENGINE</button>
-   </div>
-  </div>
-
-  <div class="settings">
-   <div class="field">
-    <label>STARTING CAPITAL (USD)</label>
-    <input type="number" id="capital" value="1000" min="100" max="1000000">
-   </div>
-   <div class="field">
-    <label>RISK PER TRADE (%)</label>
-    <select id="risk">
-     <option value="1">1% - Conservative</option>
-     <option value="2" selected>2% - Moderate</option>
-     <option value="3">3% - Aggressive</option>
-    </select>
-   </div>
-   <div class="field">
-    <label>MAX OPEN POSITIONS</label>
-    <select id="maxPositions">
-     <option value="1">1 Position</option>
-     <option value="3" selected>3 Positions</option>
-     <option value="5">5 Positions</option>
-    </select>
-   </div>
-   <div class="field">
-    <label>STRATEGY</label>
-    <select id="strategy">
-     <option value="balanced">Balanced Momentum</option>
-     <option value="conservative">Conservative</option>
-     <option value="aggressive">Aggressive Momentum</option>
-    </select>
-   </div>
-  </div>
-  <div class="notice">
-   Simulation only. Prices below are generated locally for testing.
-   No real exchange orders or live market data are connected.
-  </div>
- </section>
-
- <section class="card">
-  <div class="card-head">
-   <h3>Market Overview</h3>
-   <span class="sub">SIMULATED FEED</span>
-  </div>
-  <div class="coins" id="coins"></div>
-  <div class="notice" style="margin-top:17px">
-   <b>Market Scanner</b>
-   <p id="scanner" style="margin-bottom:0">Waiting for market analysis...</p>
-  </div>
- </section>
-
+<section class="card">
+ <div class="card-head"><h3>Market Scanner</h3><span class="sub">SIMULATED FEED</span></div>
+ <div class="coins" id="coins"></div>
+ <div class="notice"><b>AI Signal</b><p id="scanner" style="margin:6px 0 0">Waiting for engine activation...</p></div>
+ <div class="notice"><b>Volatility Monitor</b><p id="volatility" style="margin:6px 0 0">Measuring simulated volatility...</p></div>
+</section>
 </div>
 
 <div class="main-grid">
- <section class="card">
-  <div class="card-head">
-   <h3>Portfolio Performance</h3>
-   <span class="sub">ACCOUNT EQUITY</span>
-  </div>
-  <div class="chart-meta">
-   <div>
-    <div class="sub">CURRENT EQUITY</div>
-    <div class="coin-price" id="chartValue">$1,000.00</div>
-   </div>
-   <div class="sub" id="chartChange">0.00%</div>
-  </div>
-  <div class="chart-wrap"><canvas id="chart"></canvas></div>
- </section>
-
- <section class="card">
-  <div class="card-head">
-   <h3>Open Positions</h3>
-   <span class="sub" id="positionCount">0 ACTIVE</span>
-  </div>
-  <div class="table-wrap">
-   <table>
-    <thead><tr><th>ASSET</th><th>VALUE</th><th>P/L</th><th>ACTION</th></tr></thead>
-    <tbody id="positions">
-     <tr><td colspan="4" class="empty">No open positions</td></tr>
-    </tbody>
-   </table>
-  </div>
- </section>
+<section class="card">
+ <div class="card-head"><h3>Portfolio Performance</h3><span class="sub">ACCOUNT EQUITY</span></div>
+ <div class="chart-meta"><div><div class="sub">CURRENT EQUITY</div><div class="coin-price" id="chartValue">$1,000.00</div></div><div class="sub" id="chartChange">0.00%</div></div>
+ <div class="chart-wrap"><canvas id="chart"></canvas></div>
+</section>
+<section class="card">
+ <div class="card-head"><h3>Open Positions</h3><span class="sub" id="positionCount">0 ACTIVE</span></div>
+ <div class="table-wrap"><table><thead><tr><th>ASSET</th><th>VALUE</th><th>P/L</th><th>ACTION</th></tr></thead><tbody id="positions"><tr><td colspan="4" class="empty">No open positions</td></tr></tbody></table></div>
+</section>
 </div>
 
-<section class="card" style="margin-top:16px">
- <div class="card-head">
-  <h3>Trade Execution History</h3>
-  <span class="sub" id="historyCount">0 RECORDS</span>
- </div>
- <div class="table-wrap">
-  <table>
-   <thead>
-    <tr><th>TIME</th><th>ASSET</th><th>SIDE</th><th>PRICE</th><th>AMOUNT</th><th>P/L</th></tr>
-   </thead>
-   <tbody id="history">
-    <tr><td colspan="6" class="empty">No trades executed yet</td></tr>
-   </tbody>
-  </table>
- </div>
+<section class="card" style="margin-top:14px">
+ <div class="card-head"><h3>Trade Execution History</h3><span class="sub" id="historyCount">0 RECORDS</span></div>
+ <div class="table-wrap"><table><thead><tr><th>TIME</th><th>ASSET</th><th>SIDE</th><th>PRICE</th><th>VALUE</th><th>P/L</th><th>REASON</th></tr></thead><tbody id="history"><tr><td colspan="7" class="empty">No trades executed yet</td></tr></tbody></table></div>
 </section>
 
-<section class="card" style="margin-top:16px">
- <div class="card-head">
-  <h3>AI Intelligence Activity</h3>
-  <span class="sub">SYSTEM LOG</span>
- </div>
- <div class="log" id="logs">
-  <div class="log-line"><b>QX SYSTEM:</b> Intelligence interface initialized.</div>
-  <div class="log-line">Paper trading account created with $1,000.</div>
-  <div class="log-line">Waiting for engine activation.</div>
- </div>
+<section class="card" style="margin-top:14px">
+ <div class="card-head"><h3>AI Intelligence Activity</h3><span class="sub">SYSTEM LOG</span></div>
+ <div class="log" id="logs"></div>
 </section>
 
-<footer>
- QX AI TRADER © 2026 · PAPER TRADING ENVIRONMENT<br>
- SIMULATED RESULTS ARE NOT REAL MARKET PERFORMANCE
-</footer>
-
+<footer>QX AI TRADER © 2026 · PAPER TRADING ENVIRONMENT<br>AGGRESSIVE SIMULATION DOES NOT GUARANTEE PROFIT · RESULTS ARE NOT REAL MARKET PERFORMANCE</footer>
 </div>
 
 <script>
 "use strict";
-
-const assets = [
- {symbol:"SOL",name:"Solana",price:145},
- {symbol:"BTC",name:"Bitcoin",price:95000},
- {symbol:"ETH",name:"Ethereum",price:3200},
- {symbol:"BNB",name:"BNB",price:650},
- {symbol:"JUP",name:"Jupiter",price:0.85},
- {symbol:"QX",name:"QX Token",price:0.0002}
+const $=id=>document.getElementById(id);
+const money=n=>"$"+Number(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt=n=>Number(n).toLocaleString("en-US",{maximumFractionDigits:8});
+const assets=[
+ {symbol:"SOL",name:"Solana",price:145,history:[]},
+ {symbol:"BTC",name:"Bitcoin",price:95000,history:[]},
+ {symbol:"ETH",name:"Ethereum",price:3200,history:[]},
+ {symbol:"BNB",name:"BNB",price:650,history:[]},
+ {symbol:"JUP",name:"Jupiter",price:.85,history:[]},
+ {symbol:"QX",name:"QX Token",price:.0002,history:[]}
 ];
+const state={cash:1000,start:1000,realized:0,trades:0,positions:[],history:[],equity:[],running:false,tick:0};
+let engineTimer=null,marketTimer=null;
 
-let account = {
- cash:1000,
- starting:1000,
- realized:0,
- trades:0,
- positions:[],
- history:[],
- equityHistory:[],
- running:false,
- lastSignals:{}
-};
-
-let timer=null;
-let marketTimer=null;
-
-const $ = id => document.getElementById(id);
-const money = n => "$"+Number(n).toLocaleString("en-US",{
- minimumFractionDigits:2,maximumFractionDigits:2
-});
-const fmt = n => Number(n).toLocaleString("en-US",{
- maximumFractionDigits:8
-});
-
-function log(message){
- const div=document.createElement("div");
- div.className="log-line";
- const time=new Date().toLocaleTimeString();
- div.textContent=time+" | "+message;
- $("logs").prepend(div);
- while($("logs").children.length>100){
-  $("logs").lastElementChild.remove();
- }
+function log(s){
+ let d=document.createElement("div");
+ d.className="log-line";
+ d.textContent=new Date().toLocaleTimeString()+" | "+s;
+ $("logs").prepend(d);
+ while($("logs").children.length>100)$("logs").lastElementChild.remove();
 }
-
-function totalPositions(){
- return account.positions.reduce((s,p)=>s+p.quantity*p.price,0);
-}
-
-function unrealized(){
- return account.positions.reduce((s,p)=>s+(p.price-p.entry)*p.quantity,0);
-}
-
-function equity(){
- return account.cash+totalPositions();
-}
-
-function renderDashboard(){
- const value=equity();
- $("portfolio").textContent=money(value);
- $("cash").textContent=money(account.cash);
- $("realized").textContent=money(account.realized);
- $("realized").className="stat-value "+(account.realized>=0?"green":"red");
- $("tradeCount").textContent=account.trades;
- $("chartValue").textContent=money(value);
- const change=(value/account.starting-1)*100;
- $("chartChange").textContent=(change>=0?"+":"")+change.toFixed(2)+"%";
- $("chartChange").className=change>=0?"green":"red";
- $("positionCount").textContent=account.positions.length+" ACTIVE";
- $("historyCount").textContent=account.history.length+" RECORDS";
-
- $("positions").innerHTML="";
- if(!account.positions.length){
-  $("positions").innerHTML='<tr><td colspan="4" class="empty">No open positions</td></tr>';
- }else{
-  account.positions.forEach(p=>{
-   const pnl=(p.price-p.entry)*p.quantity;
-   const tr=document.createElement("tr");
-   tr.innerHTML=`
-    <td><b>${p.symbol}</b></td>
-    <td>${money(p.price*p.quantity)}</td>
-    <td class="${pnl>=0?"green":"red"}">${pnl>=0?"+":""}${money(pnl)}</td>
-    <td><button class="btn btn-sell" onclick="sellPosition('${p.id}')">SELL</button></td>`;
-   $("positions").appendChild(tr);
-  });
- }
-
- $("history").innerHTML="";
- if(!account.history.length){
-  $("history").innerHTML='<tr><td colspan="6" class="empty">No trades executed yet</td></tr>';
- }else{
-  account.history.slice(0,50).forEach(t=>{
-   const tr=document.createElement("tr");
-   tr.innerHTML=`
-    <td>${t.time}</td>
-    <td>${t.symbol}</td>
-    <td class="${t.side==="BUY"?"green":"red"}">${t.side}</td>
-    <td>${fmt(t.price)}</td>
-    <td>${money(t.amount)}</td>
-    <td class="${t.pnl>=0?"green":"red"}">${t.side==="BUY"?"—":money(t.pnl)}</td>`;
-   $("history").appendChild(tr);
-  });
- }
-
- account.equityHistory.push(value);
- if(account.equityHistory.length>100)account.equityHistory.shift();
- drawChart();
-}
+function equity(){return state.cash+state.positions.reduce((v,p)=>v+p.qty*p.price,0)}
+function updateRiskLabel(){$("riskLabel").textContent=$("risk").value+"% RISK"}
 
 function renderCoins(){
  $("coins").innerHTML="";
  assets.forEach(a=>{
-  const box=document.createElement("div");
-  box.className="coin";
-  const change=((a.price-a.previous)/a.previous)*100;
-  box.innerHTML=`
-   <div class="coin-name">${a.name}</div>
-   <div class="coin-symbol">${a.symbol}/USD</div>
-   <div class="coin-value">${fmt(a.price)}</div>
-   <div class="coin-change ${change>=0?"green":"red"}">${change>=0?"+":""}${change.toFixed(2)}%</div>`;
-  $("coins").appendChild(box);
+  let change=a.history.length>1?(a.price/a.history[Math.max(0,a.history.length-5)]-1)*100:0;
+  let d=document.createElement("div");
+  d.className="coin";
+  d.innerHTML=`<div class="coin-name">${a.name}</div><div class="coin-symbol">${a.symbol}/USD</div><div class="coin-value">${fmt(a.price)}</div><div class="coin-change ${change>=0?"green":"red"}">${change>=0?"+":""}${change.toFixed(2)}%</div>`;
+  $("coins").appendChild(d);
  });
+}
+
+function render(){
+ let eq=equity(),change=(eq/state.start-1)*100;
+ $("portfolio").textContent=money(eq);
+ $("cash").textContent=money(state.cash);
+ $("realized").textContent=money(state.realized);
+ $("realized").className="stat-value "+(state.realized>=0?"green":"red");
+ $("tradeCount").textContent=state.trades;
+ $("chartValue").textContent=money(eq);
+ $("chartChange").textContent=(change>=0?"+":"")+change.toFixed(2)+"%";
+ $("chartChange").className=change>=0?"green":"red";
+ $("positionCount").textContent=state.positions.length+" ACTIVE";
+ $("historyCount").textContent=state.history.length+" RECORDS";
+ $("positions").innerHTML="";
+ if(!state.positions.length)$("positions").innerHTML='<tr><td colspan="4" class="empty">No open positions</td></tr>';
+ state.positions.forEach(p=>{
+  let pnl=(p.price-p.entry)*p.qty,tr=document.createElement("tr");
+  tr.innerHTML=`<td><b>${p.symbol}</b></td><td>${money(p.qty*p.price)}</td><td class="${pnl>=0?"green":"red"}">${pnl>=0?"+":""}${money(pnl)}</td><td><button class="btn btn-sell" onclick="sellPosition('${p.id}','Manual exit')">SELL</button></td>`;
+  $("positions").appendChild(tr);
+ });
+ $("history").innerHTML="";
+ if(!state.history.length)$("history").innerHTML='<tr><td colspan="7" class="empty">No trades executed yet</td></tr>';
+ state.history.slice(0,60).forEach(t=>{
+  let tr=document.createElement("tr");
+  tr.innerHTML=`<td>${t.time}</td><td>${t.symbol}</td><td class="${t.side==="BUY"?"green":"red"}">${t.side}</td><td>${fmt(t.price)}</td><td>${money(t.value)}</td><td class="${t.pnl>=0?"green":"red"}">${t.side==="BUY"?"—":money(t.pnl)}</td><td>${t.reason}</td>`;
+  $("history").appendChild(tr);
+ });
+ state.equity.push(eq);
+ if(state.equity.length>120)state.equity.shift();
+ drawChart();
+}
+
+function addTrade(side,a,price,qty,pnl,reason){
+ state.history.unshift({time:new Date().toLocaleTimeString(),symbol:a.symbol,side,price,value:price*qty,pnl,reason});
+ state.trades++;
+}
+
+function buy(a){
+ if(state.positions.some(p=>p.symbol===a.symbol)||state.positions.length>=Number($("maxPositions").value))return;
+ const risk=Number($("risk").value)/100;
+ const allocation=Math.min(state.cash,equity()*Math.min(.30,risk*3));
+ if(allocation<5)return;
+ const qty=allocation/a.price;
+ state.cash-=allocation;
+ state.positions.push({id:Math.random().toString(36).slice(2),symbol:a.symbol,qty,entry:a.price,price:a.price,peak:a.price,stop:a.price*(1-(risk*1.5)),target:a.price*(1+(risk*3)),opened:Date.now()});
+ addTrade("BUY",a,a.price,qty,0,"Momentum entry");
+ log("AGGRESSIVE ENTRY "+a.symbol+" · "+money(allocation));
+ render();
+}
+
+function sellPosition(id,reason){
+ const p=state.positions.find(x=>x.id===id);
+ if(!p)return;
+ const a=assets.find(x=>x.symbol===p.symbol),value=p.qty*a.price,pnl=(a.price-p.entry)*p.qty;
+ state.cash+=value;
+ state.realized+=pnl;
+ addTrade("SELL",a,a.price,p.qty,pnl,reason);
+ state.positions=state.positions.filter(x=>x.id!==id);
+ log("EXIT "+p.symbol+" · "+reason+" · P/L "+money(pnl));
+ render();
 }
 
 function updateMarket(){
+ state.tick++;
  assets.forEach(a=>{
-  if(!a.previous)a.previous=a.price;
-  a.price*=1+(Math.random()-.499)*.008;
+  const vol=a.symbol==="QX"?.014:a.symbol==="JUP"?.012:a.symbol==="SOL"?.009:a.symbol==="BNB"?.008:a.symbol==="ETH"?.006:.004;
+  const wave=Math.sin((state.tick+a.symbol.length*7)/8)*vol*.22;
+  const shock=(Math.random()-.49)*vol*1.5;
+  a.price=Math.max(a.price*.00001,a.price*(1+wave+shock));
+  a.history.push(a.price);
+  if(a.history.length>30)a.history.shift();
  });
- account.positions.forEach(p=>{
-  const asset=assets.find(a=>a.symbol===p.symbol);
-  if(asset)p.price=asset.price;
+ state.positions.forEach(p=>{
+  let a=assets.find(x=>x.symbol===p.symbol);
+  p.price=a.price;
+  p.peak=Math.max(p.peak,a.price);
  });
  renderCoins();
- if(account.positions.length)renderDashboard();
+ const avg=assets.reduce((s,a)=>s+Math.abs(a.history.length>1?a.price/a.history[Math.max(0,a.history.length-5)]-1:0),0)/assets.length*100;
+ $("volatility").textContent="Average synthetic short-term movement: "+avg.toFixed(2)+"%.";
 }
 
-function addHistory(side,asset,price,quantity,pnl=0){
- account.history.unshift({
-  time:new Date().toLocaleTimeString(),
-  symbol:asset.symbol,side,price,
-  amount:price*quantity,pnl
- });
- account.trades++;
+function signalScore(a){
+ if(a.history.length<6)return 0;
+ const old=a.history[a.history.length-6],recent=a.price;
+ const momentum=recent/old-1;
+ const recentVol=Math.abs(recent/a.history[a.history.length-2]-1);
+ const mode=$("strategy").value;
+ const threshold=mode==="extreme"?.001:mode==="breakout"?.002:.0015;
+ return momentum>threshold?momentum+recentVol*.3:0;
 }
 
-function buyAsset(symbol,budget){
- const asset=assets.find(a=>a.symbol===symbol);
- if(!asset||budget<=0||budget>account.cash)return false;
- let pos=account.positions.find(p=>p.symbol===symbol);
- if(!pos&&account.positions.length>=Number($("maxPositions").value)){
-  log("Maximum open positions reached.");
-  return false;
- }
- const quantity=budget/asset.price;
- account.cash-=budget;
- if(pos){
-  const total=pos.quantity+quantity;
-  pos.entry=(pos.entry*pos.quantity+asset.price*quantity)/total;
-  pos.quantity=total;
-  pos.price=asset.price;
- }else{
-  account.positions.push({
-   id:Math.random().toString(36).slice(2),
-   symbol,quantity,entry:asset.price,price:asset.price
-  });
- }
- addHistory("BUY",asset,asset.price,quantity);
- log("BUY "+symbol+" | "+money(budget));
- renderDashboard();
- return true;
-}
-
-function sellPosition(id){
- const p=account.positions.find(x=>x.id===id);
- if(!p)return;
- const asset=assets.find(a=>a.symbol===p.symbol);
- const pnl=(asset.price-p.entry)*p.quantity;
- const amount=asset.price*p.quantity;
- account.cash+=amount;
- account.realized+=pnl;
- addHistory("SELL",asset,asset.price,p.quantity,pnl);
- account.positions=account.positions.filter(x=>x.id!==id);
- log("SELL "+p.symbol+" | P/L: "+money(pnl));
- renderDashboard();
-}
-
-function analyzeMarket(){
- const strategy=$("strategy").value;
- let signals=[];
- assets.forEach(a=>{
-  const change=(a.price-a.previous)/a.previous;
-  const threshold=strategy==="aggressive"?.0003:
-   strategy==="conservative"?.001:.0006;
-  if(change>threshold)signals.push({asset:a,change});
- });
- signals.sort((a,b)=>b.change-a.change);
-
- if(!signals.length){
-  $("scanner").textContent="No qualifying simulated momentum signals.";
+function scan(){
+ const ranked=assets.map(a=>({asset:a,score:signalScore(a)})).sort((a,b)=>b.score-a.score);
+ const best=ranked[0];
+ if(!best||best.score===0){
+  $("scanner").textContent="No strong momentum setup. Waiting for a breakout.";
   return;
  }
- const best=signals[0];
- $("scanner").textContent="Strongest simulated momentum: "+best.asset.symbol+
- " ("+(best.change*100).toFixed(3)+"%).";
-
- if(!account.running)return;
- if(account.positions.some(p=>p.symbol===best.asset.symbol))return;
-
- const risk=Number($("risk").value)/100;
- const budget=Math.min(account.cash,account.starting*risk*5);
- if(budget<5)return;
-
- if(Math.random()<.3){
-  buyAsset(best.asset.symbol,budget);
-  log("Strategy signal detected for "+best.asset.symbol);
- }
+ $("scanner").textContent="Top setup: "+best.asset.symbol+" · momentum "+(best.score*100).toFixed(2)+"%.";
+ if(!state.running)return;
+ if(!state.positions.some(p=>p.symbol===best.asset.symbol)&&state.positions.length<Number($("maxPositions").value))buy(best.asset);
 }
 
-function manageRisk(){
+function managePositions(){
  const risk=Number($("risk").value)/100;
- account.positions.slice().forEach(p=>{
-  const pnl=(p.price-p.entry)/p.entry;
-  if(pnl<=-risk*2){
-   log("SIMULATED STOP LOSS triggered: "+p.symbol);
-   sellPosition(p.id);
-  }else if(pnl>=risk*3){
-   log("SIMULATED TAKE PROFIT triggered: "+p.symbol);
-   sellPosition(p.id);
-  }
+ state.positions.slice().forEach(p=>{
+  const a=assets.find(x=>x.symbol===p.symbol);
+  const stop=p.entry*(1-risk*1.5);
+  const target=p.entry*(1+risk*3);
+  if(a.price<=stop)sellPosition(p.id,"Hard stop loss");
+  else if(a.price>=target)sellPosition(p.id,"Take profit");
+  else if(p.peak>p.entry*1.04&&a.price<p.peak*.975)sellPosition(p.id,"Trailing momentum exit");
  });
 }
 
 function startEngine(){
- if(account.running)return;
- if(!account.history.length&&!account.positions.length){
-  const capital=Number($("capital").value);
-  if(!Number.isFinite(capital)||capital<100){
-   alert("Starting capital must be at least $100.");
+ if(state.running)return;
+ if(state.history.length===0&&state.positions.length===0){
+  let c=Number($("capital").value);
+  if(!Number.isFinite(c)||c<100||c>1000000){
+   alert("Enter capital between $100 and $1,000,000.");
    return;
   }
-  if(capital!==account.starting){
-   account.starting=capital;
-   account.cash=capital;
-  }
+  state.start=c;
+  state.cash=c;
+  render();
  }
- account.running=true;
+ state.running=true;
  $("engineStatus").textContent="● RUNNING";
  $("engineStatus").classList.add("running");
- $("engineState").textContent="ENGINE ACTIVE";
- $("engineDescription").textContent=
- "The local simulation engine is analyzing generated market movements and managing virtual positions.";
+ $("engineState").textContent="AGGRESSIVE MODE ACTIVE";
+ $("engineDescription").textContent="Scanning for high-momentum setups. Virtual orders and exits are managed automatically.";
  $("startBtn").disabled=true;
  $("stopBtn").disabled=false;
- log("Paper trading engine started.");
- timer=setInterval(()=>{
+ log("Aggressive paper engine started · risk "+$("risk").value+"%.");
+ engineTimer=setInterval(()=>{
   updateMarket();
-  analyzeMarket();
-  manageRisk();
-  renderDashboard();
- },3000);
+  scan();
+  managePositions();
+  render();
+ },1800);
 }
 
 function stopEngine(){
- if(!account.running)return;
- account.running=false;
- clearInterval(timer);
- timer=null;
+ state.running=false;
+ clearInterval(engineTimer);
+ engineTimer=null;
  $("engineStatus").textContent="● STOPPED";
  $("engineStatus").classList.remove("running");
  $("engineState").textContent="ENGINE PAUSED";
- $("engineDescription").textContent="Simulation paused. Open positions remain in your virtual account.";
+ $("engineDescription").textContent="Simulation paused. Open virtual positions remain in the account.";
  $("startBtn").disabled=false;
  $("stopBtn").disabled=true;
- log("Trading engine stopped.");
+ log("Engine stopped. Open positions retained.");
+}
+
+function resetAccount(){
+ if(state.running)stopEngine();
+ if(!confirm("Reset the simulated account and clear all trades?"))return;
+ state.cash=Number($("capital").value)||1000;
+ state.start=state.cash;
+ state.realized=0;
+ state.trades=0;
+ state.positions=[];
+ state.history=[];
+ state.equity=[];
+ assets.forEach(a=>{a.history=[]});
+ $("scanner").textContent="Waiting for engine activation...";
+ $("logs").innerHTML="";
+ log("Paper account reset.");
+ render();
 }
 
 function drawChart(){
- const canvas=$("chart");
- const rect=canvas.getBoundingClientRect();
- if(!rect.width||!rect.height)return;
- const dpr=window.devicePixelRatio||1;
- canvas.width=rect.width*dpr;
- canvas.height=rect.height*dpr;
- const ctx=canvas.getContext("2d");
- ctx.scale(dpr,dpr);
- const w=rect.width,h=rect.height;
- ctx.clearRect(0,0,w,h);
+ const c=$("chart"),r=c.getBoundingClientRect();
+ if(!r.width||!r.height)return;
+ const d=window.devicePixelRatio||1;
+ c.width=r.width*d;
+ c.height=r.height*d;
+ const x=c.getContext("2d");
+ x.scale(d,d);
+ let w=r.width,h=r.height;
+ x.clearRect(0,0,w,h);
  for(let i=0;i<4;i++){
-  const y=15+i*(h-30)/3;
-  ctx.beginPath();
-  ctx.strokeStyle="#252a3c";
-  ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
+  let y=12+i*(h-24)/3;
+  x.beginPath();x.strokeStyle="#252a3c";
+  x.moveTo(0,y);x.lineTo(w,y);x.stroke();
  }
- const data=account.equityHistory;
- if(data.length<2)return;
- const min=Math.min(...data)-5;
- const max=Math.max(...data)+5;
- const range=max-min||1;
- ctx.beginPath();
- data.forEach((v,i)=>{
-  const x=i/(data.length-1)*w;
-  const y=h-15-(v-min)/range*(h-30);
-  if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+ let vals=state.equity;
+ if(vals.length<2)return;
+ let min=Math.min(...vals)-2,max=Math.max(...vals)+2,range=max-min||1;
+ x.beginPath();
+ vals.forEach((v,i)=>{
+  let px=i/(vals.length-1)*w,py=h-12-(v-min)/range*(h-24);
+  i?x.lineTo(px,py):x.moveTo(px,py);
  });
- ctx.strokeStyle="#9875ff";
- ctx.lineWidth=2.5;
- ctx.stroke();
+ x.strokeStyle="#9875ff";x.lineWidth=2.5;x.stroke();
 }
 
-function clock(){
- $("clock").textContent=new Date().toLocaleTimeString();
-}
-
-marketTimer=setInterval(updateMarket,2500);
+function clock(){$("clock").textContent=new Date().toLocaleTimeString()}
+updateRiskLabel();
+renderCoins();
+render();
+log("QX simulation interface initialized.");
+log("Synthetic market feed active · no exchange connected.");
+marketTimer=setInterval(updateMarket,1200);
 setInterval(clock,1000);
 clock();
-renderCoins();
-renderDashboard();
-log("Market simulator initialized.");
-log("No exchange API connected.");
+window.addEventListener("resize",drawChart);
 </script>
 </body>
 </html>
