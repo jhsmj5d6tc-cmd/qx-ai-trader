@@ -73,7 +73,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <div class="field"><label>AMOUNT (USD)</label><input id="amount" type="number" min=".01" step=".01" value="25"></div>
 <div class="field full"><label>LIVE / MANUAL PRICE (USD)</label><input id="price" type="number" min=".000000001" step="any" value="100"></div>
 </div>
-<div class="summary"><span>Estimated platform fee (0.05%)</span><strong id="feeEstimate">$0.01</strong></div>
+<div class="summary"><span>Estimated platform fee (0.50%)</span><strong id="feeEstimate">$0.01</strong></div>
 <div class="actions"><button class="btn primary" id="executeBtn">SIMULATE ORDER</button></div>
 <div class="note">Paper trading only. Selecting an asset from the live scanner fills its latest available market price. Manual price entry remains available.</div><div class="toast" id="tradeMessage"></div>
 </div>
@@ -84,7 +84,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <div class="signal"><strong>MARKET DATA</strong><p id="marketAnalysis">Connecting to DEX Screener public market endpoints.</p></div>
 <div class="signal"><strong>STRATEGY STATUS</strong><p>No verified AI strategy is connected. Market snapshots are not trading signals.</p></div>
 <div class="signal"><strong>RISK MANAGEMENT</strong><p>Paper balance and position checks are enabled. No live orders or wallet access.</p></div></div>
-<div class="card section"><div class="section-title">Platform Fee Structure</div><div class="summary"><span>Buy fee</span><strong>0.05%</strong></div><div class="summary"><span>Sell fee</span><strong>0.05%</strong></div><div class="summary"><span>Monthly subscription</span><strong>FREE</strong></div><div class="note">Fees are simulated only. No real fee is collected.</div></div>
+<div class="card section"><div class="section-title">Platform Fee Structure</div><div class="summary"><span>Buy fee</span><strong>0.50%</strong></div><div class="summary"><span>Sell fee</span><strong>0.50%</strong></div><div class="summary"><span>Monthly subscription</span><strong>FREE</strong></div><div class="note">Fees are simulated only. No real fee is collected.</div></div>
 <div class="card section"><div class="section-title">System Security</div><div class="signal"><strong>WALLET CONNECTION</strong><p>Wallet connection is available above. Never enter a seed phrase or private key into this application.</p></div><div class="signal"><strong>EXECUTION MODE</strong><p>Wallet balances can be read, but live trading and fee transfers are not enabled.</p></div></div>
 </div></div>
 
@@ -93,7 +93,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 
 <script>
 (()=>{"use strict";
-const FEE_RATE=.0005, STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
+const FEE_RATE=.005, FEE_CONSENT_KEY="qx_fee_consent_050_v1", STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
 const $=id=>document.getElementById(id), money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let running=false, market=[], lastMarketAt=0, refreshBusy=false;
@@ -154,7 +154,15 @@ if(errors.length)msg("marketStatus",`${market.length} pairs · ${errors.length} 
 finally{refreshBusy=false;}
 }
 $("refreshMarket").addEventListener("click",refreshMarket);
-$("startBtn").addEventListener("click",()=>{running=true;msg("engineMessage","Paper trading enabled. No real orders will be placed.");render();});
+$("startBtn").addEventListener("click",()=>{
+let consent=false;try{consent=localStorage.getItem(FEE_CONSENT_KEY)==="accepted";}catch(e){}
+if(!consent){
+ const accepted=window.confirm("QX AI TRADER PLATFORM FEE DISCLOSURE\n\nBuy fee: 0.50% per executed order.\nSell fee: 0.50% per executed order.\nNo monthly subscription.\n\nThis build is PAPER TRADING ONLY: fees are simulated and no real fee or trade is sent. Live trading is not enabled.\n\nDo you accept this fee structure and activate the paper simulator?");
+ if(!accepted){msg("engineMessage","Activation cancelled. Fee consent was not given.");return;}
+ try{localStorage.setItem(FEE_CONSENT_KEY,"accepted");}catch(e){}
+}
+running=true;msg("engineMessage","Paper trading enabled. Fee consent is saved on this browser. No real orders or fee transfers will be placed.");render();
+});
 $("stopBtn").addEventListener("click",()=>{running=false;msg("engineMessage","Paper trading stopped.");render();});
 function updateFee(){const a=Number($("amount").value);$("feeEstimate").textContent=money(a>0?a*FEE_RATE:0);}
 $("amount").addEventListener("input",updateFee);
