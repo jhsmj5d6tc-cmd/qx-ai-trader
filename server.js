@@ -1,5 +1,10 @@
 'use strict';
 
+// QX AI TRADER API
+// Wallet connection + balance reads + verified unsigned Solana swap builds.
+// This server NEVER stores wallet private keys, signs transactions, broadcasts
+// swaps, or transfers platform fees. The connected wallet must review and sign.
+
 const express = require('express');
 const path = require('path');
 
@@ -7,20 +12,84 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
+const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const PLATFORM_FEE_BPS = 50; // 50 bps = 0.50% per executed swap, when fee config is valid.
 const OWNER_FEE_WALLETS = Object.freeze({
   solana: '5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj',
   bsc: '0x8d0b6F852D7bBE5B9c97c52C38D3e9184Edb10CE'
 });
+const TOKEN_PROGRAMS = new Set([
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+]);
+
+// Configure pre-created SPL token accounts owned by the Solana fee wallet.
+// Example: SOLANA_FEE_ACCOUNTS='{"So11111111111111111111111111111111111111112":"<token-account>"}'
+// Each account is verified against the RPC on every build. Never put secrets here.
+let SOLANA_FEE_ACCOUNTS = {};
+try {
+  const parsed = JSON.parse(process.env.SOLANA_FEE_ACCOUNTS || '{}');
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) SOLANA_FEE_ACCOUNTS = parsed;
+} catch (_) {
+  console.error('Invalid SOLANA_FEE_ACCOUNTS JSON. Solana fee builds will fail closed.');
+}
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '32kb' }));
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store'
+  });
+  next();
+});
+app.use(express.json({ limit: '32kb', strict: true }));
+
+// Small per-process throttle for public API endpoints. Use an edge/WAF limiter
+// as well when deploying multiple instances.
+const rateBuckets = new Map();
+app.use('/api/', (req, res, next) => {
+  const now = Date.now();
+  const key = `${req.ip || 'unknown'}:${req.path}`;
+  const bucket = rateBuckets.get(key) || { start: now, count: 0 };
+  if (now - bucket.start > 60_000) { bucket.start = now; bucket.count = 0; }
+  bucket.count += 1;
+  rateBuckets.set(key, bucket);
+  if (bucket.count > 90) return res.status(429).json({ error: 'RATE_LIMITED', message: 'Please retry in one minute.' });
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (now - v.start > 120_000) rateBuckets.delete(k);
+  }
+  next();
+});
 
 function validSolanaAddress(value) {
   return typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
 }
-
 function validEvmAddress(value) {
   return typeof value === 'string' && /^0x[a-fA-F0-9]{40}$/.test(value);
+}
+function validUnsignedAmount(value) {
+  return typeof value === 'string' && /^[1-9][0-9]{0,39}$/.test(value);
+}
+function feeAccountForMint(mint) {
+  const account = SOLANA_FEE_ACCOUNTS[mint];
+  return validSolanaAddress(account) ? account : null;
+}
+
+function decodeBase58(value) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = 0n;
+  for (const char of value) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) throw new Error('INVALID_BASE58');
+    number = number * 58n + BigInt(digit);
+  }
+  let hex = number.toString(16);
+  if (hex.length % 2) hex = `0${hex}`;
+  const body = number === 0n ? Buffer.alloc(0) : Buffer.from(hex, 'hex');
+  let zeroes = 0;
+  while (zeroes < value.length && value[zeroes] === '1') zeroes += 1;
+  return Buffer.concat([Buffer.alloc(zeroes), body]);
 }
 
 async function rpcRequest(url, method, params) {
@@ -28,7 +97,7 @@ async function rpcRequest(url, method, params) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(12_000)
   });
   if (!response.ok) throw new Error(`RPC_HTTP_${response.status}`);
   const payload = await response.json();
@@ -36,18 +105,36 @@ async function rpcRequest(url, method, params) {
   return payload.result;
 }
 
+async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
+  const result = await rpcRequest(SOLANA_RPC_URL, 'getAccountInfo', [accountAddress, { encoding: 'base64', commitment: 'confirmed' }]);
+  const value = result && result.value;
+  if (!value || !Array.isArray(value.data) || typeof value.data[0] !== 'string') {
+    throw new Error('FEE_TOKEN_ACCOUNT_NOT_FOUND');
+  }
+  if (!TOKEN_PROGRAMS.has(value.owner)) throw new Error('FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
+  const raw = Buffer.from(value.data[0], 'base64');
+  // SPL token account base layout: mint[0..32], owner[32..64], state[108].
+  if (raw.length < 165) throw new Error('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  const mintBytes = decodeBase58(expectedMint);
+  const ownerBytes = decodeBase58(OWNER_FEE_WALLETS.solana);
+  if (mintBytes.length !== 32 || ownerBytes.length !== 32) throw new Error('INVALID_SOLANA_ADDRESS_BYTES');
+  if (!raw.subarray(0, 32).equals(mintBytes)) throw new Error('FEE_TOKEN_ACCOUNT_MINT_MISMATCH');
+  if (!raw.subarray(32, 64).equals(ownerBytes)) throw new Error('FEE_TOKEN_ACCOUNT_OWNER_MISMATCH');
+  if (raw[108] !== 1 && raw[108] !== 2) throw new Error('FEE_TOKEN_ACCOUNT_NOT_INITIALIZED');
+  return { account: accountAddress, mint: expectedMint, owner: OWNER_FEE_WALLETS.solana, tokenProgram: value.owner };
+}
+
 app.get('/api/status', (_req, res) => {
   res.json({
-    project: 'QX AI TRADER',
-    status: 'online',
-    mode: 'wallet-connect-and-balance',
-    realTradingEnabled: false,
-    walletConnection: true,
-    balanceReading: true,
+    project: 'QX AI TRADER', status: 'online',
+    mode: 'wallet-connect-paper-trading-and-unsigned-swap-builds',
+    realTradingEnabled: false, walletConnection: true, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
-    fees: { buy: 0.50, sell: 0.50, unit: 'percent' },
+    fees: { buy: 0.50, sell: 0.50, unit: 'percent', basisPoints: PLATFORM_FEE_BPS },
     feeWallets: OWNER_FEE_WALLETS,
-    notice: 'Wallet connection and balance reading only. No live orders or fee transfers are enabled.'
+    solanaSwapBuildReady: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    bscLiveTradingEnabled: false,
+    notice: 'Build-only mode. No server-side signing, broadcasting, or fee transfer.'
   });
 });
 
@@ -56,10 +143,9 @@ app.get('/api/wallet/solana/:address', async (req, res) => {
   if (!validSolanaAddress(address)) return res.status(400).json({ error: 'INVALID_SOLANA_ADDRESS' });
   try {
     const result = await rpcRequest(SOLANA_RPC_URL, 'getBalance', [address, { commitment: 'confirmed' }]);
-    res.set('Cache-Control', 'no-store');
-    res.json({ network: 'Solana', address, lamports: result.value, balance: result.value / 1e9, unit: 'SOL' });
+    return res.json({ network: 'Solana', address, lamports: result.value, balance: result.value / 1e9, unit: 'SOL' });
   } catch (error) {
-    res.status(502).json({ error: 'SOLANA_RPC_UNAVAILABLE', message: error.message });
+    return res.status(502).json({ error: 'SOLANA_RPC_UNAVAILABLE', message: error.message });
   }
 });
 
@@ -67,46 +153,104 @@ app.get('/api/wallet/bsc/:address', async (req, res) => {
   const address = req.params.address;
   if (!validEvmAddress(address)) return res.status(400).json({ error: 'INVALID_BSC_ADDRESS' });
   try {
-    const result = await rpcRequest(BSC_RPC_URL, 'eth_getBalance', [address, 'latest']);
+    const [chainId, result] = await Promise.all([
+      rpcRequest(BSC_RPC_URL, 'eth_chainId', []),
+      rpcRequest(BSC_RPC_URL, 'eth_getBalance', [address, 'latest'])
+    ]);
+    if (chainId !== '0x38') throw new Error('BSC_RPC_WRONG_CHAIN');
     const wei = BigInt(result);
     const whole = wei / 10n ** 18n;
     const fraction = wei % 10n ** 18n;
     const balance = `${whole}.${fraction.toString().padStart(18, '0').replace(/0+$/, '') || '0'}`;
-    res.set('Cache-Control', 'no-store');
-    res.json({ network: 'BNB Chain', chainId: 56, address, balance, unit: 'BNB' });
+    return res.json({ network: 'BNB Chain', chainId: 56, address, balance, unit: 'BNB' });
   } catch (error) {
-    res.status(502).json({ error: 'BSC_RPC_UNAVAILABLE', message: error.message });
+    return res.status(502).json({ error: 'BSC_RPC_UNAVAILABLE', message: error.message });
+  }
+});
+
+// Returns an unsigned Jupiter Swap V2 build. The fee token account is checked
+// on-chain for mint + owner + initialization before requesting the build.
+app.post('/api/solana/build', async (req, res) => {
+  if (!JUPITER_API_KEY) {
+    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY in the server environment.' });
+  }
+  const { inputMint, outputMint, amount, taker, feeMint, slippageBps = 50 } = req.body || {};
+  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) || inputMint === outputMint ||
+      !validSolanaAddress(taker) || !validUnsignedAmount(amount)) {
+    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+  }
+  if (feeMint !== inputMint && feeMint !== outputMint) {
+    return res.status(400).json({ error: 'INVALID_FEE_MINT', message: 'feeMint must be the input or output token mint.' });
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 300) {
+    return res.status(400).json({ error: 'INVALID_SLIPPAGE', message: 'Slippage must be between 10 and 300 bps.' });
+  }
+  const feeAccount = feeAccountForMint(feeMint);
+  if (!feeAccount) {
+    return res.status(503).json({ error: 'FEE_TOKEN_ACCOUNT_NOT_CONFIGURED', feeMint,
+      message: 'No configured fee token account for this mint. No swap build was requested.' });
+  }
+  try {
+    const verifiedFeeAccount = await verifySolanaFeeTokenAccount(feeAccount, feeMint);
+    const params = new URLSearchParams({
+      inputMint, outputMint, amount, taker, feeAccount,
+      platformFeeBps: String(PLATFORM_FEE_BPS),
+      slippageBps: String(slippageBps), transactionVersion: '0'
+    });
+    const upstream = await fetch(`https://api.jup.ag/swap/v2/build?${params.toString()}`, {
+      headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status, details: payload });
+    if (!payload.swapInstruction || !payload.blockhashWithMetadata) {
+      return res.status(502).json({ error: 'INVALID_JUPITER_BUILD_RESPONSE' });
+    }
+    return res.json({
+      mode: 'unsigned-build-only', realTradingEnabled: false,
+      platformFeeBps: PLATFORM_FEE_BPS, platformFeePercent: 0.50,
+      feeMint, verifiedFeeAccount, build: payload,
+      warning: 'Unsigned instructions only. Client must inspect, simulate, and obtain explicit wallet signature before broadcast.'
+    });
+  } catch (error) {
+    const known = new Set([
+      'FEE_TOKEN_ACCOUNT_NOT_FOUND', 'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
+      'FEE_TOKEN_ACCOUNT_DATA_INVALID', 'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
+      'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH', 'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED',
+      'INVALID_SOLANA_ADDRESS_BYTES'
+    ]);
+    const status = known.has(error.message) ? 422 : 502;
+    return res.status(status).json({ error: known.has(error.message) ? error.message : 'SOLANA_BUILD_UNAVAILABLE', message: error.message });
   }
 });
 
 app.get('/api/config/public', (_req, res) => {
   res.json({
     networks: {
-      solana: { name: 'Solana Mainnet', feeWallet: OWNER_FEE_WALLETS.solana },
+      solana: { name: 'Solana Mainnet', feeWalletOwner: OWNER_FEE_WALLETS.solana },
       bsc: { name: 'BNB Smart Chain', chainId: 56, feeWallet: OWNER_FEE_WALLETS.bsc }
     },
-    platformFees: { buyPercent: 0.50, sellPercent: 0.50 },
-    liveTradingEnabled: false
+    platformFees: { buyPercent: 0.50, sellPercent: 0.50, basisPoints: PLATFORM_FEE_BPS },
+    liveTradingEnabled: false,
+    solanaBuildEndpoint: '/api/solana/build',
+    bscBuildEnabled: false
   });
 });
 
 app.get('/', (_req, res, next) => {
-  res.sendFile(path.join(__dirname, 'index.html'), error => {
-    if (error) next(error);
-  });
+  res.sendFile(path.join(__dirname, 'index.html'), error => { if (error) next(error); });
 });
-
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'API_ROUTE_NOT_FOUND' });
   return res.status(404).send('Not found');
 });
-
 app.use((error, _req, res, _next) => {
   console.error('QX server error:', error.message);
   res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
 });
 
 app.listen(PORT, () => {
-  console.log(`QX AI TRADER server listening on port ${PORT}`);
-  console.log('Wallet connection and balance endpoints are enabled. Live trading remains disabled.');
+  console.log(`QX AI TRADER API listening on port ${PORT}`);
+  console.log('Solana swap builds are unsigned and require on-chain verified fee token accounts.');
+  console.log('Live signing, broadcasting, and BNB swap execution remain disabled.');
 });
