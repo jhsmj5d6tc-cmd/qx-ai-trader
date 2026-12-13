@@ -1,3 +1,7 @@
+QX AI TRADER — SERVER.JS (SAFE BACKEND UPDATE)
+
+Replace the complete server.js with the full source below.
+
 'use strict';
 
 // QX AI TRADER API
@@ -163,16 +167,14 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
 app.get('/api/status', (_req, res) => {
   res.json({
     project: 'QX AI TRADER', status: 'online',
-    mode: 'paper-engine-with-client-wallet-signed-solana-swaps',
+    mode: 'paper-trading-only',
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
-    fees: { buy: 0.50, sell: 0.50, unit: 'percent', basisPoints: PLATFORM_FEE_BPS },
-    feeWallets: OWNER_FEE_WALLETS,
-    solanaSwapBuildReady: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
-    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
-    bscSwapBuildReady: Boolean(ZEROX_API_KEY),
+    solanaSwapBuildReady: false,
+    manualSolanaSwapEnabled: false,
+    bscSwapBuildReady: false,
     bscLiveTradingEnabled: false,
-    notice: 'The server only builds and validates quotes. Solana signing and submission happen in the connected wallet after explicit user approval.'
+    notice: 'Paper trading and wallet balance reads only. Live swap construction is disabled on both networks.'
   });
 });
 
@@ -210,6 +212,7 @@ app.get('/api/wallet/bsc/:address', async (req, res) => {
 // The quote must contain the requested 0.50% integrator fee and target the
 // official BSC AllowanceHolder. This endpoint never signs or broadcasts.
 app.post('/api/bsc/build', async (req, res) => {
+  return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'BNB live trading is disabled until secure transaction construction and fee settlement are implemented.' });
   if (!ZEROX_API_KEY) {
     return res.status(503).json({ error: 'ZEROX_API_KEY_MISSING', message: 'Configure ZEROX_API_KEY in the server environment. Do not put it in the frontend.' });
   }
@@ -298,6 +301,7 @@ app.post('/api/bsc/build', async (req, res) => {
 // Returns an unsigned Jupiter Swap V2 build. The fee token account is checked
 // on-chain for mint + owner + initialization before requesting the build.
 app.post('/api/solana/build', async (req, res) => {
+  return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Solana live trading is disabled until SOL-native fee settlement and transaction verification are implemented.' });
   if (!JUPITER_API_KEY) {
     return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY in the server environment.' });
   }
@@ -354,15 +358,14 @@ app.post('/api/solana/build', async (req, res) => {
 app.get('/api/config/public', (_req, res) => {
   res.json({
     networks: {
-      solana: { name: 'Solana Mainnet', feeWalletOwner: OWNER_FEE_WALLETS.solana },
-      bsc: { name: 'BNB Smart Chain', chainId: 56, feeWallet: OWNER_FEE_WALLETS.bsc }
+      solana: { name: 'Solana Mainnet' },
+      bsc: { name: 'BNB Smart Chain', chainId: 56 }
     },
-    platformFees: { buyPercent: 0.50, sellPercent: 0.50, basisPoints: PLATFORM_FEE_BPS },
-    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    manualSolanaSwapEnabled: false,
     serverSideSigningEnabled: false,
     bscLiveTradingEnabled: false,
     solanaBuildEndpoint: '/api/solana/build',
-    bscBuildEnabled: Boolean(ZEROX_API_KEY),
+    bscBuildEnabled: false,
     bscBuildEndpoint: '/api/bsc/build'
   });
 });
@@ -381,7 +384,7 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
-  console.log('Solana swap builds are unsigned and require on-chain verified fee token accounts.');
-  console.log(`BNB unsigned quote builds ${ZEROX_API_KEY ? 'enabled' : 'disabled (ZEROX_API_KEY missing)'}.`);
-  console.log('Server-side signing and broadcasting remain disabled; Solana swaps require explicit connected-wallet approval.');
+  console.log('Live swaps are disabled until SOL-native fee settlement is implemented and tested.');
+  console.log('BNB live swaps are disabled.');
+  console.log('Server-side signing, broadcasting, and live swaps are disabled.');
 });
