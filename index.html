@@ -45,6 +45,10 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <div class="section card" id="qxWalletPanel">
  <div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Connect Wallet</div><div class="note" style="margin:0">One connection flow · choose Solana or BNB Chain, then choose your wallet</div></div><span class="market-status">NON-CUSTODIAL CONNECTION</span></div>
  <div class="trade-form" style="margin-top:14px">
+  <div class="field full"><label for="qxApiBase">BACKEND API URL (REQUIRED WHEN HOSTED ON GITHUB PAGES)</label><input id="qxApiBase" type="url" placeholder="https://your-qx-api-host.example.com" autocomplete="url" spellcheck="false"></div>
+  <div class="actions full"><button class="btn secondary" id="qxSaveApi" type="button">SAVE API CONNECTION</button><span class="note" id="qxApiState">API not configured · wallet balances and swaps need your hosted backend.</span></div>
+ </div>
+ <div class="trade-form" style="margin-top:14px">
   <div class="field"><label for="qxNetwork">1 · NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
   <div class="field"><label for="qxProvider">2 · COMPATIBLE WALLET</label><select id="qxProvider"><option value="">Detecting wallets…</option></select></div>
  </div>
@@ -115,6 +119,9 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <script>
 (()=>{"use strict";
 const FEE_RATE=.005, STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
+const API_KEY="qx_ai_api_base";
+let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||"").replace(/\/+$/,'');
+const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id), money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let running=false, market=[], lastMarketAt=0, refreshBusy=false;
@@ -184,6 +191,7 @@ load();updateFee();render();refreshMarket();setInterval(()=>{if(Date.now()-lastM
 
 <script>
 (()=>{'use strict';
+const API_KEY='qx_ai_api_base';let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||'').replace(/\/+$/,'');const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 const FEE_CONSENT_KEY='qx_fee_consent_rate',FEE_CONSENT_VALUE='0.50';
@@ -218,7 +226,7 @@ async function buildSolanaQuote(){
   if(!Number.isInteger(slippageBps)||slippageBps<10||slippageBps>300)throw Error('Slippage must be between 10 and 300 bps.');
   const amount=parseUnits($('swapAmount').value,inputDecimals);const feeAmount=(BigInt(amount)*50n/10000n).toString();
   swapMsg('Requesting and validating a Solana quote…');
-  const response=await fetch('/api/solana/build',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,feeMint:inputMint,slippageBps})});
+  const response=await fetch(apiUrl('/api/solana/build'),{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,feeMint:inputMint,slippageBps})});
   const result=await response.json();if(!response.ok)throw Error(result.message||result.error||'Swap quote unavailable.');
   if(!result.build||!result.verifiedFeeAccount||result.platformFeeBps!==50)throw Error('Server did not return a verified 0.50% fee build.');
   const b=result.build;pendingSolanaSwap={result,amount,feeAmount,inputMint,outputMint,inputDecimals,outputDecimals,slippageBps,walletAddress:wallet.address};
@@ -267,12 +275,16 @@ function scanEvm(){providers.bsc.length=0;const w=window,root=w.ethereum;if(root
 function registerStandardWallet(wallet){if(!wallet||!Array.isArray(wallet.accounts)||!wallet.features?.['standard:connect'])return;const adapter={connect:async()=>{const result=await wallet.features['standard:connect'].connect();const account=result?.accounts?.[0]||wallet.accounts?.[0];return{publicKey:{toString:()=>account?.address||''}}},disconnect:async()=>{try{await wallet.features['standard:disconnect']?.disconnect()}catch(_){}}};addSol(wallet.name||'Solana wallet',adapter);if($('qxNetwork').value==='solana')renderChoices()}
 function renderChoices(){const n=$('qxNetwork').value,list=providers[n],sel=$('qxProvider'),old=sel.value;sel.innerHTML='';if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No compatible wallet detected';sel.append(o);return}list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.append(o)});if(list.some(p=>p.id===old))sel.value=old}
 function discover(){scanSol();scanEvm();renderChoices();window.dispatchEvent(new Event('eip6963:requestProvider'));setTimeout(renderChoices,450)}
-async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
+async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
 function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}}
 async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Connected to '+chosen.name+'. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected. Your keys remain inside your wallet.';if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;if(n==='solana'){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Wallet account changed. Build a new quote.')}render();readBalance(n)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
 function disconnect(n){const old=connected[n];if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;if(n==='solana'){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Solana wallet disconnected. Connect again to trade.')}render();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
+function updateApiState(){const el=$('qxApiState');if(!el)return;el.textContent=API_BASE?'Backend configured: '+API_BASE:'API not configured · wallet balances and swaps need your hosted backend.';}
+$('qxApiBase').value=API_BASE;
+$('qxSaveApi').addEventListener('click',async()=>{const raw=$('qxApiBase').value.trim();if(raw){let u;try{u=new URL(raw);if(!['https:','http:'].includes(u.protocol))throw Error('Use an HTTP or HTTPS URL.');}catch(_){$('qxWalletMessage').textContent='Enter a valid backend URL, including https://';return;}API_BASE=u.origin+u.pathname.replace(/\/+$/,'');}else API_BASE='';localStorage.setItem(API_KEY,API_BASE);window.QX_API_BASE=API_BASE;updateApiState();$('qxWalletMessage').textContent=API_BASE?'Backend URL saved on this device. Checking API…':'Backend URL cleared.';if(API_BASE){try{const r=await fetch(apiUrl('/api/status'),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();$('qxWalletMessage').textContent='Backend reachable · '+(j.project||'QX API')+' · '+(j.status||'status received');}catch(e){$('qxWalletMessage').textContent='Backend URL saved, but API check failed: '+e.message;}}});
+updateApiState();
 $('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener('click',discover);$('qxNetwork').addEventListener('change',renderChoices);$('qxSolDisconnect').addEventListener('click',()=>disconnect('solana'));$('qxBscDisconnect').addEventListener('click',()=>disconnect('bsc'));discover();
 })();
 </script>
