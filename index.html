@@ -67,7 +67,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
  <div class="field"><label for="botRisk">RISK LEVEL</label><select id="botRisk"><option value="low">LOW</option><option value="medium" selected>MEDIUM</option><option value="high">HIGH</option></select></div>
 </div>
 <div class="actions"><button class="btn primary" id="startBtn" disabled>START BOT</button><button class="btn secondary" id="stopBtn" disabled>STOP BOT</button></div>
-<div class="toast" id="engineMessage">The interface is focused on automatic trading controls. Live automated execution remains disabled until secure execution is verified.</div>
+<div class="toast" id="engineMessage">Internal engine status is loading…</div><div class="note" id="engineMetrics">Internal evaluations: waiting for backend metrics</div>
 <div class="note">The bot will select opportunities internally. No token list or manual coin selection is shown. Live execution remains disabled until secure wallet authorization and verified order execution are ready.</div></div>
 </div>
 
@@ -94,6 +94,17 @@ function disconnect(n){const old=connected[n];if(n==='solana'&&old?.provider?.di
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
 
+async function refreshEngineStatus(){
+ try{
+  const r=await fetch(apiUrl('/api/engine/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  if(!r.ok)throw Error('Engine status unavailable');
+  const e=await r.json();
+  $('engineStatus').textContent=e.enabled?'INTERNAL SCAN ENABLED':'ENGINE OFF';
+  $('engineMetrics').textContent='Real provider pairs evaluated today: '+Number(e.pairsEvaluatedToday||0).toLocaleString()+' · Cycles: '+Number(e.cyclesToday||0).toLocaleString()+' · Interval: '+Math.round((e.intervalMs||60000)/1000)+'s';
+  $('engineMessage').textContent=e.lastError?'Market feed issue: '+e.lastError:'Internal market scanning is enabled. Counts include only pairs actually returned by the data provider. Live trading is still disabled.';
+ }catch(_){$('engineMetrics').textContent='Internal engine metrics unavailable';}
+}
+
 async function checkBackend(){
  const state=$('qxApiState');
  try{
@@ -107,14 +118,14 @@ async function checkBackend(){
   const ai=await aiResponse.json();
   if(!aiResponse.ok)throw Error('AI status unavailable');
   $('aiStatusPill').textContent=ai.configured?'AI API CONNECTED':'AI API NOT CONFIGURED';
-  $('engineStatus').textContent=ai.configured?'ANALYSIS READY':'NOT READY';
-  $('engineMessage').textContent=ai.configured?'AI connection is ready. The bot is being prepared for private internal market scanning; live order execution remains disabled.':'Add OPENAI_API_KEY to Render to connect AI analysis. The bot remains safely disabled.';
+  await refreshEngineStatus();
  }catch(error){
   state.textContent='BACKEND CONNECTION FAILED · '+(error.message||'Please refresh the page');
   $('qxWalletMessage').textContent='Backend connection failed. Wallet balance reads are unavailable until the API responds.';
  }
 }
 checkBackend();
+setInterval(refreshEngineStatus,30000);
 $('startBtn').disabled=true;$('stopBtn').disabled=true;
 $('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener('click',discover);$('qxNetwork').addEventListener('change',renderChoices);$('qxSolDisconnect').addEventListener('click',()=>disconnect('solana'));$('qxBscDisconnect').addEventListener('click',()=>disconnect('bsc'));discover();
 })();
