@@ -1,0 +1,17 @@
+
+{
+  "name": "qx-ai-trader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QX AI TRADER API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
