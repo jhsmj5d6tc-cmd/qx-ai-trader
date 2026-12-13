@@ -1,3 +1,21 @@
+QX AI TRADER — COMPLETE UPDATED SOURCE
+IMPORTANT: These files add wallet-signature authentication for dashboard controls only. Live trading remains disabled.
+
+===== FILE: package.json =====
+{
+  "name": "qx-ai-trader",
+  "version": "0.3.0",
+  "private": true,
+  "description": "QX AI TRADER wallet authentication and internal market discovery API",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ethers": "6.15.0", "express": "^4.21.2" }
+}
+
+===== END FILE: package.json =====
+
+===== FILE: server.js =====
 'use strict';
 
 // QX AI TRADER API
@@ -7,6 +25,8 @@
 
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
+const { verifyMessage } = require('ethers');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -15,6 +35,12 @@ const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-sol';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const QX_AI_MONTHLY_LIMIT_USD = 5;
+// Reserve a conservative maximum per request before calling OpenAI. Actual
+// usage is settled from the provider's token-usage report where available.
+const QX_AI_RESERVATION_USD = 0.05;
 const ZEROX_API_KEY = process.env.ZEROX_API_KEY || '';
 const BSC_CHAIN_ID = 56;
 const BSC_NATIVE_TOKEN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -51,7 +77,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Accept');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Accept,Authorization');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(origin && CORS_ORIGINS.has(origin) ? 204 : 403);
   next();
@@ -65,6 +91,184 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '32kb', strict: true }));
+
+// Server-only monthly AI budget guard. The service-role key is never returned
+// to the browser. Supabase serializes reservations so concurrent requests
+// cannot overspend the configured $5 monthly ceiling.
+function aiBudgetConfigured() {
+  return Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+}
+async function supabaseBudgetRpc(functionName, args) {
+  if (!aiBudgetConfigured()) throw new Error('AI_BUDGET_GUARD_NOT_CONFIGURED');
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'content-type': 'application/json',
+      accept: 'application/json'
+    },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(8000)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    console.error('Supabase AI budget RPC failed:', functionName, response.status);
+    throw new Error('AI_BUDGET_SERVICE_UNAVAILABLE');
+  }
+  return payload;
+}
+async function reserveAiBudget() {
+  const requestId = crypto.randomUUID();
+  const result = await supabaseBudgetRpc('qx_ai_budget_reserve', {
+    p_request_id: requestId,
+    p_model: OPENAI_MODEL,
+    p_reserved_usd: QX_AI_RESERVATION_USD,
+    p_monthly_limit_usd: QX_AI_MONTHLY_LIMIT_USD
+  });
+  const row = Array.isArray(result) ? result[0] : result;
+  if (!row || row.allowed !== true) {
+    const error = new Error('AI_MONTHLY_BUDGET_EXHAUSTED');
+    error.code = 'AI_MONTHLY_BUDGET_EXHAUSTED';
+    throw error;
+  }
+  return requestId;
+}
+async function settleAiBudget(requestId, usage) {
+  let actualUsd = QX_AI_RESERVATION_USD; // Conservative fallback if usage is absent.
+  if (usage && Number.isFinite(usage.input_tokens) && Number.isFinite(usage.output_tokens)) {
+    const inputTokens = Math.max(0, usage.input_tokens);
+    const outputTokens = Math.max(0, usage.output_tokens);
+    const cachedTokens = Math.min(inputTokens, Math.max(0,
+      Number(usage.input_tokens_details && usage.input_tokens_details.cached_tokens) || 0));
+    // Standard GPT-6.2 Sol rates per 1M tokens: input $2, cached input $0.10,
+    // output $10. Add a 10% cushion for price/usage rounding.
+    actualUsd = (((inputTokens - cachedTokens) * 2) + (cachedTokens * 0.10) + (outputTokens * 10)) / 1000000;
+    actualUsd = Math.ceil(actualUsd * 1.10 * 100000000) / 100000000;
+    actualUsd = Math.min(QX_AI_RESERVATION_USD, Math.max(0.00000001, actualUsd));
+  }
+  const settled = await supabaseBudgetRpc('qx_ai_budget_settle', {
+    p_request_id: requestId,
+    p_actual_usd: actualUsd
+  });
+  if (settled !== true) throw new Error('AI_BUDGET_SETTLEMENT_FAILED');
+}
+async function callOpenAIWithBudget(requestBody) {
+  const requestId = await reserveAiBudget();
+  let settlementAttempted = false;
+  try {
+    const upstream = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${OPENAI_API_KEY}` },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify(requestBody)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    settlementAttempted = true;
+    await settleAiBudget(requestId, payload.usage);
+    return { upstream, payload };
+  } catch (error) {
+    if (!settlementAttempted) {
+      settlementAttempted = true;
+      try { await settleAiBudget(requestId, null); }
+      catch (settlementError) { console.error('AI budget reservation remains pending:', settlementError.message); }
+    }
+    throw error;
+  }
+}
+
+// Wallet ownership authentication. A wallet signature proves control of the
+// address for dashboard actions; it is NOT a delegated trading authorization.
+const authChallenges = new Map();
+const walletSessions = new Map();
+const AUTH_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const AUTH_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_AUTH_RECORDS = 10000;
+function normalizeNetworkAddress(network, address) {
+  if (network === 'solana' && validSolanaAddress(address)) return address;
+  if (network === 'bsc' && validEvmAddress(address)) return address.toLowerCase();
+  return null;
+}
+function authMessage(challenge) {
+  return [
+    'QX AI TRADER wallet authentication',
+    `Network: ${challenge.network}`,
+    `Address: ${challenge.address}`,
+    `Nonce: ${challenge.nonce}`,
+    `Issued At: ${challenge.issuedAt}`,
+    `Expires At: ${new Date(challenge.expiresAt).toISOString()}`,
+    'Purpose: Authenticate dashboard controls only; no transaction or token approval.'
+  ].join('\n');
+}
+function pruneAuthRecords() {
+  const now = Date.now();
+  for (const [key, item] of authChallenges) if (item.expiresAt <= now) authChallenges.delete(key);
+  for (const [key, item] of walletSessions) if (item.expiresAt <= now) walletSessions.delete(key);
+  while (authChallenges.size > MAX_AUTH_RECORDS) authChallenges.delete(authChallenges.keys().next().value);
+  while (walletSessions.size > MAX_AUTH_RECORDS) walletSessions.delete(walletSessions.keys().next().value);
+}
+function requireWalletSession(req, res, next) {
+  pruneAuthRecords();
+  const header = req.headers.authorization || '';
+  const match = /^Bearer ([A-Za-z0-9_-]{32,})$/.exec(header);
+  if (!match) return res.status(401).json({ error: 'WALLET_AUTH_REQUIRED', message: 'Connect and sign the wallet authentication message first.' });
+  const session = walletSessions.get(match[1]);
+  if (!session || session.expiresAt <= Date.now()) {
+    if (session) walletSessions.delete(match[1]);
+    return res.status(401).json({ error: 'WALLET_SESSION_INVALID', message: 'Wallet session expired or was revoked. Reconnect to continue.' });
+  }
+  req.walletSession = session;
+  next();
+}
+function sessionOwnsNetworkWallet(req, network, address) {
+  const normalized = normalizeNetworkAddress(network, address);
+  return Boolean(normalized && req.walletSession && req.walletSession.network === network && req.walletSession.address === normalized);
+}
+app.post('/api/auth/challenge', (req, res) => {
+  pruneAuthRecords();
+  const network = req.body && req.body.network;
+  const address = normalizeNetworkAddress(network, req.body && req.body.address);
+  if (!address) return res.status(400).json({ error: 'INVALID_WALLET', message: 'Provide a valid Solana or BNB Chain address.' });
+  const id = crypto.randomBytes(18).toString('base64url');
+  const challenge = { id, network, address, nonce: crypto.randomBytes(24).toString('base64url'), issuedAt: new Date().toISOString(), expiresAt: Date.now() + AUTH_CHALLENGE_TTL_MS };
+  authChallenges.set(id, challenge);
+  pruneAuthRecords();
+  return res.json({ challengeId: id, message: authMessage(challenge), expiresAt: new Date(challenge.expiresAt).toISOString() });
+});
+app.post('/api/auth/verify', async (req, res) => {
+  pruneAuthRecords();
+  const { challengeId, signature } = req.body || {};
+  const challenge = typeof challengeId === 'string' ? authChallenges.get(challengeId) : null;
+  if (!challenge || challenge.expiresAt <= Date.now()) return res.status(401).json({ error: 'CHALLENGE_EXPIRED', message: 'Request a new wallet authentication challenge.' });
+  // Consume before verification: each nonce is strictly one-time, including failures.
+  authChallenges.delete(challengeId);
+  if (typeof signature !== 'string' || signature.length > 2048) return res.status(400).json({ error: 'INVALID_SIGNATURE' });
+  const message = authMessage(challenge);
+  let valid = false;
+  try {
+    if (challenge.network === 'bsc') {
+      valid = verifyMessage(message, signature).toLowerCase() === challenge.address;
+    } else {
+      const sig = Buffer.from(signature, 'base64');
+      const pub = decodeBase58(challenge.address);
+      if (sig.length === 64 && pub.length === 32) {
+        const derPrefix = Buffer.from('302a300506032b6570032100', 'hex');
+        const key = crypto.createPublicKey({ key: Buffer.concat([derPrefix, pub]), format: 'der', type: 'spki' });
+        valid = crypto.verify(null, Buffer.from(message, 'utf8'), key, sig);
+      }
+    }
+  } catch (_) { valid = false; }
+  if (!valid) return res.status(401).json({ error: 'WALLET_SIGNATURE_INVALID', message: 'Wallet signature did not match the requested address.' });
+  const token = crypto.randomBytes(32).toString('base64url');
+  walletSessions.set(token, { network: challenge.network, address: challenge.address, createdAt: Date.now(), expiresAt: Date.now() + AUTH_SESSION_TTL_MS });
+  pruneAuthRecords();
+  return res.json({ ok: true, token, network: challenge.network, address: challenge.address, expiresAt: new Date(Date.now() + AUTH_SESSION_TTL_MS).toISOString(), scope: 'dashboard-controls-only' });
+});
+app.post('/api/auth/logout', requireWalletSession, (req, res) => {
+  const token = (req.headers.authorization || '').slice(7);
+  walletSessions.delete(token);
+  return res.json({ ok: true, revoked: true });
+});
 
 // Small per-process throttle for public API endpoints. Use an edge/WAF limiter
 // as well when deploying multiple instances.
@@ -167,7 +371,9 @@ app.get('/api/status', (_req, res) => {
     project: 'QX AI TRADER', status: 'online',
     mode: 'internal-ai-analysis-only',
     aiEngineConfigured: Boolean(OPENAI_API_KEY),
-    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
+    aiBudgetGuardConfigured: aiBudgetConfigured(),
+    aiMonthlyBudgetUsd: QX_AI_MONTHLY_LIMIT_USD,
+    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
     bscSwapBuildReady: false, bscLiveTradingEnabled: false,
@@ -178,6 +384,8 @@ app.get('/api/status', (_req, res) => {
 app.get('/api/ai/status', (_req, res) => {
   res.json({
     configured: Boolean(OPENAI_API_KEY),
+    budgetGuardConfigured: aiBudgetConfigured(),
+    monthlyBudgetUsd: QX_AI_MONTHLY_LIMIT_USD,
     model: OPENAI_API_KEY ? OPENAI_MODEL : null,
     analysisEnabled: Boolean(OPENAI_API_KEY),
     internalMarketScanningEnabled: true,
@@ -204,16 +412,15 @@ app.post('/api/ai/analyze', async (req, res) => {
     return res.status(400).json({ error: 'INVALID_OR_STALE_MARKET_SNAPSHOT', message: 'Provide a complete market snapshot with a timestamp no older than two minutes.' });
   }
   try {
-    const upstream = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${OPENAI_API_KEY}` },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
+    const { upstream, payload } = await callOpenAIWithBudget({
         model: OPENAI_MODEL,
         store: false,
         max_output_tokens: 350,
         instructions: 'You are the risk-first analysis component of QX AI TRADER. Analyze only the supplied market snapshot. Never claim certainty or guaranteed profit. Prefer HOLD when data is insufficient, liquidity is weak, or risk is elevated. This is analysis only, not an order. Return only the requested JSON.',
-        input: `Analyze this market snapshot. Return a cautious decision. Snapshot: ${JSON.stringify(s)}`,
+        input: `Analyze this market snapshot. Return a cautious decision. Snapshot: ${JSON.stringify({
+          network: s.network, symbol: s.symbol, price: s.price, change24h: s.change24h,
+          volume24h: s.volume24h, liquidity: s.liquidity, marketCap: s.marketCap, ageMinutes: s.ageMinutes
+        })}`,
         text: { format: { type: 'json_schema', name: 'qx_trade_analysis', strict: true, schema: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -225,9 +432,7 @@ app.post('/api/ai/analyze', async (req, res) => {
           },
           required: ['decision', 'confidence', 'riskLevel', 'reason', 'invalidation']
         } } }
-      })
     });
-    const payload = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       console.error('OpenAI analysis request failed:', upstream.status, payload.error?.code || 'provider_error');
       return res.status(502).json({ error: 'AI_PROVIDER_ERROR', message: 'AI analysis provider is temporarily unavailable. Please retry.' });
@@ -240,6 +445,13 @@ app.post('/api/ai/analyze', async (req, res) => {
     }
     return res.json({ analysis, generatedAt: new Date().toISOString(), execution: 'DISABLED', advisoryOnly: true });
   } catch (error) {
+    if (error.code === 'AI_MONTHLY_BUDGET_EXHAUSTED') {
+      return res.status(429).json({ error: 'AI_MONTHLY_BUDGET_EXHAUSTED', message: 'The $5 monthly AI budget has been reached.' });
+    }
+    if (error.message === 'AI_BUDGET_GUARD_NOT_CONFIGURED' || error.message === 'AI_BUDGET_SERVICE_UNAVAILABLE' || error.message === 'AI_BUDGET_SETTLEMENT_FAILED') {
+      console.error('AI budget guard unavailable:', error.message);
+      return res.status(503).json({ error: 'AI_BUDGET_GUARD_UNAVAILABLE', message: 'AI analysis is paused because the monthly budget guard is unavailable.' });
+    }
     console.error('AI analysis unavailable:', error.name || 'Error');
     return res.status(502).json({ error: 'AI_ANALYSIS_UNAVAILABLE', message: 'AI analysis is temporarily unavailable. Please retry.' });
   }
@@ -272,7 +484,9 @@ let internalEngine = {
   pairsEvaluatedToday: 0,
   pairsQualifiedToday: 0,
   day: new Date().toISOString().slice(0, 10),
-  intervalMs: INTERNAL_ENGINE_INTERVAL_MS
+  intervalMs: INTERNAL_ENGINE_INTERVAL_MS,
+  tradeSizeUsd: 10,
+  riskProfile: 'medium'
 };
 let internalEngineTimer = null;
 let internalEngineCycleInFlight = false;
@@ -404,6 +618,35 @@ function marketScanSummary(data) {
   };
 }
 
+// These controls manage market discovery only. They do not authorize, build,
+// sign, broadcast, or execute any trade. Preferences are process-memory only.
+app.post('/api/engine/config', requireWalletSession, (req, res) => {
+  const body = req.body || {};
+  const tradeSizeUsd = Number(body.tradeSizeUsd);
+  const riskProfile = body.riskProfile;
+  if (!Number.isFinite(tradeSizeUsd) || tradeSizeUsd < 1 || tradeSizeUsd > 100000 ||
+      !['low', 'medium', 'high'].includes(riskProfile)) {
+    return res.status(400).json({ error: 'INVALID_ENGINE_CONFIG', message: 'Trade size must be between 1 and 100000 USD and risk must be low, medium, or high.' });
+  }
+  internalEngine.tradeSizeUsd = tradeSizeUsd;
+  internalEngine.riskProfile = riskProfile;
+  return res.json({ ok: true, tradeSizeUsd, riskProfile, message: 'Preferences saved for this server session. They do not authorize or execute trades.' });
+});
+
+app.post('/api/engine/start', requireWalletSession, (_req, res) => {
+  if (internalEngine.enabled) return res.json({ ok: true, enabled: true, message: 'Internal market discovery is already running. Live trading remains disabled.' });
+  internalEngine.enabled = true;
+  startInternalEngine();
+  return res.json({ ok: true, enabled: true, message: 'Internal market discovery started. No trades will be executed.' });
+});
+
+app.post('/api/engine/stop', requireWalletSession, (_req, res) => {
+  internalEngine.enabled = false;
+  if (internalEngineTimer) clearInterval(internalEngineTimer);
+  internalEngineTimer = null;
+  return res.json({ ok: true, enabled: false, message: 'Internal market discovery stopped. No active or pending trade execution exists.' });
+});
+
 app.get('/api/engine/status', (_req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   if (internalEngine.day !== today) {
@@ -420,6 +663,8 @@ app.get('/api/engine/status', (_req, res) => {
     pairsEvaluatedToday: internalEngine.pairsEvaluatedToday,
     pairsQualifiedToday: internalEngine.pairsQualifiedToday,
     intervalMs: internalEngine.intervalMs,
+    tradeSizeUsd: internalEngine.tradeSizeUsd,
+    riskProfile: internalEngine.riskProfile,
     counterType: 'REAL_PROVIDER_PAIRS_ONLY',
     persistence: 'PROCESS_MEMORY_ONLY',
     liveExecutionEnabled: false,
@@ -579,11 +824,7 @@ app.post('/api/ai/internal-scan', async (req, res) => {
       transactions24h: candidate.transactions24h,
       volumeLiquidityRatio: candidate.volumeLiquidityRatio
     };
-    const upstream = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${OPENAI_API_KEY}` },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
+    const { upstream, payload } = await callOpenAIWithBudget({
         model: OPENAI_MODEL,
         store: false,
         max_output_tokens: 300,
@@ -599,9 +840,7 @@ app.post('/api/ai/internal-scan', async (req, res) => {
           },
           required: ['decision', 'confidence', 'riskLevel', 'reason']
         } } }
-      })
     });
-    const payload = await upstream.json().catch(() => ({}));
     if (!upstream.ok) throw new Error(`AI_PROVIDER_HTTP_${upstream.status}`);
     const outputText = (payload.output || []).flatMap(item => item.content || [])
       .filter(part => part.type === 'output_text').map(part => part.text).join('');
@@ -633,6 +872,12 @@ app.post('/api/ai/internal-scan', async (req, res) => {
   } catch (error) {
     console.error('Internal AI scan failed:', error.message);
     internalAnalysisDaily.count = Math.max(0, internalAnalysisDaily.count - 1);
+    if (error.code === 'AI_MONTHLY_BUDGET_EXHAUSTED') {
+      return res.status(429).json({ error: 'AI_MONTHLY_BUDGET_EXHAUSTED', message: 'The $5 monthly AI budget has been reached.' });
+    }
+    if (['AI_BUDGET_GUARD_NOT_CONFIGURED','AI_BUDGET_SERVICE_UNAVAILABLE','AI_BUDGET_SETTLEMENT_FAILED'].includes(error.message)) {
+      return res.status(503).json({ error: 'AI_BUDGET_GUARD_UNAVAILABLE', message: 'Internal AI analysis is paused because the monthly budget guard is unavailable.' });
+    }
     return res.status(502).json({ error: 'INTERNAL_ANALYSIS_UNAVAILABLE', message: 'Internal AI analysis is temporarily unavailable. No trade was placed.' });
   } finally {
     internalAnalysisInFlight = null;
@@ -672,7 +917,8 @@ app.get('/api/wallet/bsc/:address', async (req, res) => {
 // Returns an unsigned 0x Swap API v2 quote for BNB Smart Chain (chainId 56).
 // The quote must contain the requested 0.50% integrator fee and target the
 // official BSC AllowanceHolder. This endpoint never signs or broadcasts.
-app.post('/api/bsc/build', async (req, res) => {
+app.post('/api/bsc/build', requireWalletSession, async (req, res) => {
+  if (!sessionOwnsNetworkWallet(req, 'bsc', req.body && req.body.taker)) return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'BNB live trading is disabled until secure transaction construction and fee settlement are implemented.' });
   if (!ZEROX_API_KEY) {
     return res.status(503).json({ error: 'ZEROX_API_KEY_MISSING', message: 'Configure ZEROX_API_KEY in the server environment. Do not put it in the frontend.' });
@@ -761,7 +1007,8 @@ app.post('/api/bsc/build', async (req, res) => {
 
 // Returns an unsigned Jupiter Swap V2 build. The fee token account is checked
 // on-chain for mint + owner + initialization before requesting the build.
-app.post('/api/solana/build', async (req, res) => {
+app.post('/api/solana/build', requireWalletSession, async (req, res) => {
+  if (!sessionOwnsNetworkWallet(req, 'solana', req.body && req.body.taker)) return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Solana live trading is disabled until SOL-native fee settlement and transaction verification are implemented.' });
   if (!JUPITER_API_KEY) {
     return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY in the server environment.' });
@@ -851,3 +1098,190 @@ app.listen(PORT, () => {
   console.log('BNB live swaps are disabled.');
   console.log('Server-side signing, broadcasting, and live swaps are disabled.');
 });
+===== END FILE: server.js =====
+
+===== FILE: index.html =====
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080811">
+<title>QX AI TRADER</title>
+<style>
+:root{--bg:#080811;--panel:#11111f;--panel2:#19172b;--border:#302b46;--purple:#9865ff;--green:#32d6a0;--red:#ff647c;--muted:#9996ad;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font-family:Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}
+.app{max-width:1450px;margin:auto;padding:0 22px}header{height:75px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.brand{font-size:25px;font-weight:900;color:var(--purple);letter-spacing:2px}.brand span{color:white}.header-right{display:flex;align-items:center;gap:12px}
+.pill{border:1px solid var(--border);padding:8px 12px;border-radius:30px;color:var(--muted);font-size:11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:6px}
+select,input{background:#0b0b15;color:white;border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}main{padding:30px 0 55px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}h1{font-size:29px;margin:0 0 8px}.sub{color:var(--muted);font-size:13px}
+.mode{color:#c8aaff;background:#1b1530;border:1px solid #49366e;padding:10px 14px;border-radius:9px;font-size:11px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:25px}.card{background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:19px;min-width:0}
+.label{font-size:10px;color:var(--muted);letter-spacing:1px;margin-bottom:13px}.big{font-size:26px;font-weight:800;overflow-wrap:anywhere}.green{color:var(--green)}.red{color:var(--red)}.purple{color:var(--purple)}
+.layout{display:grid;grid-template-columns:1fr;gap:16px;margin-top:17px}.section{margin-top:18px}.section-title{font-size:16px;font-weight:700;margin:0 0 15px}
+.engine{display:flex;align-items:center;justify-content:space-between;gap:12px}.engine-status{font-size:23px;font-weight:800}.actions{display:flex;gap:10px;margin-top:18px}
+.btn{padding:13px 18px;border:0;border-radius:9px;font-size:12px;font-weight:800}.primary{background:var(--purple);color:white}.secondary{background:#29263a;color:white;border:1px solid #3b3652}.btn:disabled{opacity:.4;cursor:not-allowed}
+.note{font-size:11px;line-height:1.7;color:var(--muted);margin-top:14px}.networks{display:flex;gap:10px;flex-wrap:wrap}.network{background:var(--panel2);border:1px solid var(--border);padding:12px 15px;border-radius:9px;font-size:12px}
+.trade-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:8px}.field label{font-size:10px;color:var(--muted)}.full{grid-column:1/-1}input,select{width:100%}
+.summary{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:14px}table{width:100%;border-collapse:collapse;min-width:600px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid var(--border);font-size:11px;white-space:nowrap}th{color:var(--muted);font-weight:500}
+.table-wrap{overflow-x:auto}.empty{text-align:center;color:var(--muted);padding:25px}.signal{background:var(--panel2);border:1px solid var(--border);padding:14px;border-radius:10px;margin-top:11px}.signal strong{display:block;margin-bottom:7px;font-size:12px}.signal p{font-size:11px;color:var(--muted);line-height:1.7;margin:0}
+.toast{font-size:12px;color:#c7b1ff;margin-top:12px;min-height:18px}footer{text-align:center;color:var(--muted);font-size:10px;padding:23px;border-top:1px solid var(--border)}
+.mini-btn{padding:7px 10px;background:#29263a;border:1px solid #3b3652;color:white;border-radius:7px;font-size:10px}
+@media(max-width:850px){.metrics{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}}
+@media(max-width:480px){.app{padding:0 12px}header{height:65px}.brand{font-size:21px}h1{font-size:24px}.card{padding:15px}.big{font-size:22px}.actions .btn{flex:1;padding:13px 8px}}
+
+
+</style>
+
+</head>
+<body>
+<div class="app">
+<header><div class="brand">QX <span>AI TRADER</span></div><div class="header-right"><div class="pill"><span class="dot"></span><span id="systemState">API CONNECTING</span></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="ar">AR</option></select></div></header>
+<main>
+<div class="top"><div><h1>QX AI TRADER</h1><div class="sub">AI-powered automated trading workspace</div></div><div class="mode">AI BOT · NON-CUSTODIAL</div></div>
+
+
+<div class="section card" id="qxWalletPanel">
+ <div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Connect Wallet</div><div class="note" style="margin:0">One connection flow · choose Solana or BNB Chain, then choose your wallet</div></div><span class="market-status">NON-CUSTODIAL CONNECTION</span></div>
+ <div class="signal" style="margin-top:14px">
+  <strong>BACKEND API</strong>
+  <p id="qxApiState">Connecting to QX backend…</p>
+ </div>
+ <div class="trade-form" style="margin-top:14px">
+  <div class="field"><label for="qxNetwork">1 · NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
+  <div class="field"><label for="qxProvider">2 · COMPATIBLE WALLET</label><select id="qxProvider"><option value="">Detecting wallets…</option></select></div>
+ </div>
+ <div class="actions"><button class="btn primary" id="qxConnect">CONNECT WALLET</button><button class="btn secondary" id="qxRefresh">REFRESH WALLETS</button></div>
+ <div class="toast" id="qxWalletMessage" aria-live="polite">Choose a network and a compatible wallet. This page never asks for your recovery phrase or private key.</div>
+ <div class="trade-form" style="margin-top:12px">
+  <div class="signal"><strong>◎ SOLANA</strong><p id="qxSolState">NOT CONNECTED</p><p id="qxSolAddress">—</p><p id="qxSolBalance">— SOL</p><button class="mini-btn" id="qxSolDisconnect">DISCONNECT</button></div>
+  <div class="signal"><strong>◆ BNB CHAIN</strong><p id="qxBscState">NOT CONNECTED</p><p id="qxBscAddress">—</p><p id="qxBscBalance">— BNB</p><button class="mini-btn" id="qxBscDisconnect">DISCONNECT</button></div>
+ </div>
+ <div class="note">Wallet connection only reads public addresses and native balances. AI analysis is separate; live trading stays disabled until market data and secure execution are verified.</div>
+</div>
+
+
+<div class="layout"><div>
+<div class="card"><div class="section-title">AI BOT</div>
+<div class="engine"><div><div class="label">ENGINE STATUS</div><div class="engine-status purple" id="engineStatus">NOT READY</div></div><div class="pill" id="aiStatusPill">AI CHECKING</div></div>
+<div class="trade-form" style="margin-top:16px">
+ <div class="field"><label for="botAmount">TRADE SIZE (USD)</label><input id="botAmount" type="number" min="5" step="1" value="25"></div>
+ <div class="field"><label for="botRisk">RISK LEVEL</label><select id="botRisk"><option value="low">LOW</option><option value="medium" selected>MEDIUM</option><option value="high">HIGH</option></select></div>
+</div>
+<div class="actions"><button class="btn primary" id="startBtn" type="button">START ENGINE</button><button class="btn secondary" id="stopBtn" type="button" disabled>STOP ENGINE</button></div>
+<div class="toast" id="engineMessage">Internal engine status is loading…</div><div class="note" id="engineMetrics">Internal evaluations: waiting for backend metrics</div>
+<div class="note">The engine discovers and evaluates market pairs internally. No token list or manual coin selection is shown. These controls start and stop discovery only; live trading is not enabled.</div></div>
+</div>
+
+</div></div>
+
+</main><footer>QX AI TRADER · AI AUTOMATED TRADING</footer></div>
+
+<script>
+(()=>{'use strict';
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};
+const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
+const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
+function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
+function addEvm(name,p){if(!p||typeof p.request!=='function'||providers.bsc.some(x=>x.provider===p))return;providers.bsc.push({id:'evm-'+providers.bsc.length,name,provider:p})}
+function scanSol(){providers.solana.length=0;const w=window;addSol('Phantom',w.phantom?.solana);addSol('Solflare',w.solflare);addSol('Backpack',w.backpack);addSol('Glow',w.glowSolana);addSol('Coin98',w.coin98?.solana);addSol('OKX Wallet',w.okxwallet?.solana);addSol('Trust Wallet',w.trustwallet?.solana);addSol('Solana Wallet',w.solana);if(Array.isArray(w.solana?.providers))w.solana.providers.forEach((p,i)=>addSol(p.name||'Solana provider '+(i+1),p))}
+function scanEvm(){providers.bsc.length=0;const w=window,root=w.ethereum;if(root?.providers?.length)root.providers.forEach((p,i)=>addEvm(p.isMetaMask?'MetaMask':p.isCoinbaseWallet?'Coinbase Wallet':p.isRabby?'Rabby':p.isTrust?'Trust Wallet':p.isBinance?'Binance Wallet':p.isBraveWallet?'Brave Wallet':'EVM wallet '+(i+1),p));addEvm('MetaMask',root?.isMetaMask?root:null);addEvm('Coinbase Wallet',w.coinbaseWalletExtension);addEvm('Trust Wallet',w.trustwallet?.ethereum);addEvm('Binance Wallet',w.BinanceChain);addEvm('OKX Wallet',w.okxwallet?.ethereum||w.okxwallet);addEvm('Rabby',w.rabby);addEvm('Brave Wallet',root?.isBraveWallet?root:null)}
+function registerStandardWallet(wallet){if(!wallet||!Array.isArray(wallet.accounts)||!wallet.features?.['standard:connect'])return;const adapter={connect:async()=>{const result=await wallet.features['standard:connect'].connect();const account=result?.accounts?.[0]||wallet.accounts?.[0];return{publicKey:{toString:()=>account?.address||''}}},disconnect:async()=>{try{await wallet.features['standard:disconnect']?.disconnect()}catch(_){}}};addSol(wallet.name||'Solana wallet',adapter);if($('qxNetwork').value==='solana')renderChoices()}
+function renderChoices(){const n=$('qxNetwork').value,list=providers[n],sel=$('qxProvider'),old=sel.value;sel.innerHTML='';if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No compatible wallet detected';sel.append(o);return}list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.append(o)});if(list.some(p=>p.id===old))sel.value=old}
+function discover(){scanSol();scanEvm();renderChoices();window.dispatchEvent(new Event('eip6963:requestProvider'));setTimeout(renderChoices,450)}
+async function authenticateWallet(network,provider,address){
+ const challengeResponse=await fetch(apiUrl('/api/auth/challenge'),{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({network,address})});
+ const challenge=await challengeResponse.json().catch(()=>({}));if(!challengeResponse.ok)throw Error(challenge.message||challenge.error||'Wallet authentication challenge failed');
+ let signature;
+ if(network==='solana'){
+  if(typeof provider.signMessage!=='function')throw Error('This Solana wallet does not support message signing. Choose a wallet with signMessage support.');
+  const bytes=new TextEncoder().encode(challenge.message);const signed=await provider.signMessage(bytes);
+  const raw=signed?.signature||signed;if(!raw)throw Error('Wallet did not return a message signature');
+  signature= btoa(String.fromCharCode(...new Uint8Array(raw)));
+ }else{
+  signature=await provider.request({method:'personal_sign',params:[challenge.message,address]});
+ }
+ const verifyResponse=await fetch(apiUrl('/api/auth/verify'),{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({challengeId:challenge.challengeId,signature})});
+ const verified=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(verified.message||verified.error||'Wallet signature verification failed');
+ authTokens[network]=verified.token;return verified;
+}
+function activeAuthNetwork(){return authTokens.bsc?'bsc':authTokens.solana?'solana':null}
+function authHeaders(network,extra={}){return {...extra,...(authTokens[network]?{authorization:'Bearer '+authTokens[network]}:{})}}
+async function revokeWalletSession(network){const token=authTokens[network];authTokens[network]=null;if(!token)return;try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json'}})}catch(_){}}
+async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
+function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}}
+async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected and authenticated. No private key is shared.';if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
+function chosenProviderFor(n){return connected[n]?.provider||null}
+function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();$('qxWalletMessage').textContent='Wallet disconnected.'}
+window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
+window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
+
+async function refreshEngineStatus(){
+ try{
+  const r=await fetch(apiUrl('/api/engine/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  if(!r.ok)throw Error('Engine status unavailable');
+  const e=await r.json();
+  $('engineStatus').textContent=e.enabled?(e.running?'SCANNING':'ENGINE ON'):'ENGINE OFF';
+  if(Number.isFinite(Number(e.tradeSizeUsd)))$('botAmount').value=String(e.tradeSizeUsd);
+  if(['low','medium','high'].includes(e.riskProfile))$('botRisk').value=e.riskProfile;
+  $('engineMetrics').textContent='Real provider pairs evaluated today: '+Number(e.pairsEvaluatedToday||0).toLocaleString()+' · Qualified: '+Number(e.pairsQualifiedToday||0).toLocaleString()+' · Cycles: '+Number(e.cyclesToday||0).toLocaleString()+' · Interval: '+Math.round((e.intervalMs||60000)/1000)+'s';
+  $('startBtn').disabled=!!e.enabled;
+  $('stopBtn').disabled=!e.enabled;
+  $('engineMessage').textContent=e.lastError?'Market feed issue: '+e.lastError:(e.enabled?'Internal market discovery is running. Counts include actual provider pairs only. Live trading is disabled.':'Internal market discovery is stopped. Live trading is disabled.');
+ }catch(_){$('engineMetrics').textContent='Internal engine metrics unavailable';}
+}
+
+async function saveEngineConfig(){
+ const authNetwork=activeAuthNetwork();if(!authNetwork)throw Error('Connect and authenticate a wallet before controlling the engine.');
+ const amount=Number($('botAmount').value),risk=$('botRisk').value;
+ const response=await fetch(apiUrl('/api/engine/config'),{method:'POST',headers:authHeaders(authNetwork,{accept:'application/json','content-type':'application/json'}),body:JSON.stringify({tradeSizeUsd:amount,riskProfile:risk})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(result.message||result.error||'Could not save preferences');
+ $('engineMessage').textContent='Preferences saved for this server session. They do not authorize or execute trades.';
+ return result;
+}
+
+async function setEngine(action){
+ const authNetwork=activeAuthNetwork();if(!authNetwork){$('engineMessage').textContent='Connect and authenticate a wallet before controlling the engine.';return}
+ const start=$('startBtn'),stop=$('stopBtn');start.disabled=true;stop.disabled=true;
+ try{
+  if(action==='start')await saveEngineConfig();
+  const response=await fetch(apiUrl('/api/engine/'+action),{method:'POST',headers:authHeaders(authNetwork,{accept:'application/json','content-type':'application/json'}),body:'{}'});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(result.message||result.error||'Engine control failed');
+  $('engineMessage').textContent=result.message||'Engine state updated.';
+  await refreshEngineStatus();
+ }catch(error){$('engineMessage').textContent=error.message||'Engine control failed';start.disabled=false;stop.disabled=false;}
+}
+
+async function checkBackend(){
+ const state=$('qxApiState');
+ try{
+  const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');
+  state.textContent='CONNECTED · QX AI TRADER API · ONLINE';
+  $('qxWalletMessage').textContent='Backend connected. Choose a network and compatible wallet.';
+  const aiResponse=await fetch(apiUrl('/api/ai/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  const ai=await aiResponse.json();
+  if(!aiResponse.ok)throw Error('AI status unavailable');
+  $('aiStatusPill').textContent=ai.configured?'AI API CONNECTED':'AI API NOT CONFIGURED';
+  await refreshEngineStatus();
+ }catch(error){
+  state.textContent='BACKEND CONNECTION FAILED · '+(error.message||'Please refresh the page');
+  $('qxWalletMessage').textContent='Backend connection failed. Wallet balance reads are unavailable until the API responds.';
+ }
+}
+checkBackend();
+setInterval(refreshEngineStatus,30000);
+$('startBtn').addEventListener('click',()=>setEngine('start'));$('stopBtn').addEventListener('click',()=>setEngine('stop'));
+$('botAmount').addEventListener('change',()=>saveEngineConfig().catch(e=>$('engineMessage').textContent=e.message));
+$('botRisk').addEventListener('change',()=>saveEngineConfig().catch(e=>$('engineMessage').textContent=e.message));
+$('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener('click',discover);$('qxNetwork').addEventListener('change',renderChoices);$('qxSolDisconnect').addEventListener('click',()=>disconnect('solana'));$('qxBscDisconnect').addEventListener('click',()=>disconnect('bsc'));discover();
+})();
+</script>
+
+</body></html>
+===== END FILE: index.html =====
