@@ -13,6 +13,10 @@ const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const ZEROX_API_KEY = process.env.ZEROX_API_KEY || '';
+const BSC_CHAIN_ID = 56;
+const BSC_NATIVE_TOKEN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+const BSC_ALLOWANCE_HOLDER = '0x0000000000001ff3684f28c67538d4d072c22734';
 const PLATFORM_FEE_BPS = 50; // 50 bps = 0.50% per executed swap, when fee config is valid.
 const OWNER_FEE_WALLETS = Object.freeze({
   solana: '5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj',
@@ -67,6 +71,12 @@ function validSolanaAddress(value) {
 }
 function validEvmAddress(value) {
   return typeof value === 'string' && /^0x[a-fA-F0-9]{40}$/.test(value);
+}
+function validBscToken(value) {
+  return value === BSC_NATIVE_TOKEN || validEvmAddress(value);
+}
+function isHexData(value) {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]+$/.test(value);
 }
 function validUnsignedAmount(value) {
   return typeof value === 'string' && /^[1-9][0-9]{0,39}$/.test(value);
@@ -133,6 +143,7 @@ app.get('/api/status', (_req, res) => {
     fees: { buy: 0.50, sell: 0.50, unit: 'percent', basisPoints: PLATFORM_FEE_BPS },
     feeWallets: OWNER_FEE_WALLETS,
     solanaSwapBuildReady: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    bscSwapBuildReady: Boolean(ZEROX_API_KEY),
     bscLiveTradingEnabled: false,
     notice: 'Build-only mode. No server-side signing, broadcasting, or fee transfer.'
   });
@@ -165,6 +176,90 @@ app.get('/api/wallet/bsc/:address', async (req, res) => {
     return res.json({ network: 'BNB Chain', chainId: 56, address, balance, unit: 'BNB' });
   } catch (error) {
     return res.status(502).json({ error: 'BSC_RPC_UNAVAILABLE', message: error.message });
+  }
+});
+
+// Returns an unsigned 0x Swap API v2 quote for BNB Smart Chain (chainId 56).
+// The quote must contain the requested 0.50% integrator fee and target the
+// official BSC AllowanceHolder. This endpoint never signs or broadcasts.
+app.post('/api/bsc/build', async (req, res) => {
+  if (!ZEROX_API_KEY) {
+    return res.status(503).json({ error: 'ZEROX_API_KEY_MISSING', message: 'Configure ZEROX_API_KEY in the server environment. Do not put it in the frontend.' });
+  }
+  const { sellToken, buyToken, sellAmount, taker, feeToken, slippageBps = 50 } = req.body || {};
+  if (!validBscToken(sellToken) || !validBscToken(buyToken) ||
+      sellToken.toLowerCase() === buyToken.toLowerCase() ||
+      !validEvmAddress(taker) || !validUnsignedAmount(sellAmount)) {
+    return res.status(400).json({ error: 'INVALID_BSC_SWAP_PARAMETERS' });
+  }
+  if (!validBscToken(feeToken) ||
+      (feeToken.toLowerCase() !== sellToken.toLowerCase() && feeToken.toLowerCase() !== buyToken.toLowerCase())) {
+    return res.status(400).json({ error: 'INVALID_FEE_TOKEN', message: 'feeToken must equal sellToken or buyToken.' });
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 300) {
+    return res.status(400).json({ error: 'INVALID_SLIPPAGE', message: 'Slippage must be between 10 and 300 bps.' });
+  }
+
+  try {
+    const chainId = await rpcRequest(BSC_RPC_URL, 'eth_chainId', []);
+    if (chainId !== '0x38') throw new Error('BSC_RPC_WRONG_CHAIN');
+
+    // Reject fake/non-contract ERC-20 addresses before requesting a firm quote.
+    for (const token of new Set([sellToken, buyToken].filter(t => t.toLowerCase() !== BSC_NATIVE_TOKEN))) {
+      const code = await rpcRequest(BSC_RPC_URL, 'eth_getCode', [token, 'latest']);
+      if (typeof code !== 'string' || code === '0x' || /^0x0+$/.test(code)) {
+        throw new Error('BSC_TOKEN_CONTRACT_NOT_FOUND');
+      }
+    }
+
+    const params = new URLSearchParams({
+      chainId: String(BSC_CHAIN_ID),
+      sellToken,
+      buyToken,
+      sellAmount,
+      taker,
+      swapFeeRecipient: OWNER_FEE_WALLETS.bsc,
+      swapFeeBps: String(PLATFORM_FEE_BPS),
+      swapFeeToken: feeToken,
+      slippageBps: String(slippageBps)
+    });
+    const upstream = await fetch(`https://api.0x.org/swap/allowance-holder/quote?${params.toString()}`, {
+      headers: { '0x-api-key': ZEROX_API_KEY, '0x-version': 'v2', accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      return res.status(502).json({ error: 'ZEROX_QUOTE_FAILED', upstreamStatus: upstream.status,
+        details: payload && payload.message ? payload.message : payload });
+    }
+
+    const tx = payload.transaction || {};
+    const fee = payload.fees && payload.fees.integratorFee;
+    if (!validEvmAddress(tx.to) || tx.to.toLowerCase() !== BSC_ALLOWANCE_HOLDER ||
+        !isHexData(tx.data) || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]*$/.test(tx.value) ||
+        !fee || typeof fee.amount !== 'string' || !/^[0-9]+$/.test(fee.amount) || BigInt(fee.amount) <= 0n ||
+        typeof fee.token !== 'string' || fee.token.toLowerCase() !== feeToken.toLowerCase()) {
+      return res.status(502).json({ error: 'ZEROX_QUOTE_VALIDATION_FAILED',
+        message: 'The quote did not contain a verifiable 0.50% platform fee and expected BNB AllowanceHolder transaction. No build was returned.' });
+    }
+    if (payload.chainId !== undefined && Number(payload.chainId) !== BSC_CHAIN_ID) {
+      return res.status(502).json({ error: 'ZEROX_WRONG_CHAIN' });
+    }
+
+    return res.json({
+      network: 'BNB Chain', chainId: BSC_CHAIN_ID,
+      mode: 'unsigned-build-only', realTradingEnabled: false,
+      platformFeeBps: PLATFORM_FEE_BPS, platformFeePercent: 0.50,
+      feeRecipient: OWNER_FEE_WALLETS.bsc,
+      fee: { amount: fee.amount, token: fee.token, type: fee.type || 'volume' },
+      allowanceTarget: payload.allowanceTarget || (payload.issues && payload.issues.allowance && payload.issues.allowance.spender) || BSC_ALLOWANCE_HOLDER,
+      quote: payload,
+      warning: 'Unsigned quote only. Review token approvals, fee, slippage, gas and transaction details; obtain explicit wallet approval before signing and broadcasting.'
+    });
+  } catch (error) {
+    const known = new Set(['BSC_RPC_WRONG_CHAIN', 'BSC_TOKEN_CONTRACT_NOT_FOUND']);
+    const status = known.has(error.message) ? 422 : 502;
+    return res.status(status).json({ error: known.has(error.message) ? error.message : 'BSC_BUILD_UNAVAILABLE', message: error.message });
   }
 });
 
@@ -233,7 +328,8 @@ app.get('/api/config/public', (_req, res) => {
     platformFees: { buyPercent: 0.50, sellPercent: 0.50, basisPoints: PLATFORM_FEE_BPS },
     liveTradingEnabled: false,
     solanaBuildEndpoint: '/api/solana/build',
-    bscBuildEnabled: false
+    bscBuildEnabled: Boolean(ZEROX_API_KEY),
+    bscBuildEndpoint: '/api/bsc/build'
   });
 });
 
@@ -252,5 +348,6 @@ app.use((error, _req, res, _next) => {
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
   console.log('Solana swap builds are unsigned and require on-chain verified fee token accounts.');
-  console.log('Live signing, broadcasting, and BNB swap execution remain disabled.');
+  console.log(`BNB unsigned quote builds ${ZEROX_API_KEY ? 'enabled' : 'disabled (ZEROX_API_KEY missing)'}.`);
+  console.log('Live signing, broadcasting, and swap execution remain disabled.');
 });
