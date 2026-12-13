@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -59,6 +58,15 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
  <div class="note">Wallet connection only reads public addresses and native balances. AI analysis is separate; live trading stays disabled until market data and secure execution are verified.</div>
 </div>
 
+
+<div class="section card" id="marketScanner">
+ <div class="section-title">Live Market Scanner · Solana / BNB</div>
+ <div class="actions" style="margin-top:0"><button class="btn primary" id="scanMarketsBtn">SCAN MARKETS</button><span class="pill" id="scanState">NOT SCANNED</span></div>
+ <div class="note">Real token-pair data from DEX Screener. The scanner filters for liquidity, volume and trading activity. Analysis is advisory only.</div>
+ <div id="marketResults" class="signal"><p>Press SCAN MARKETS to load current qualifying pairs.</p></div>
+ <div id="marketAiResult" class="signal" aria-live="polite"><strong>AI ANALYSIS</strong><p>Select a market and request an AI risk assessment.</p></div>
+</div>
+
 <div class="layout"><div>
 <div class="card"><div class="section-title">AI BOT</div>
 <div class="engine"><div><div class="label">ENGINE STATUS</div><div class="engine-status purple" id="engineStatus">NOT READY</div></div><div class="pill" id="aiStatusPill">AI CHECKING</div></div>
@@ -67,7 +75,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
  <div class="field"><label for="botRisk">RISK LEVEL</label><select id="botRisk"><option value="low">LOW</option><option value="medium" selected>MEDIUM</option><option value="high">HIGH</option></select></div>
 </div>
 <div class="actions"><button class="btn primary" id="startBtn" disabled>START BOT</button><button class="btn secondary" id="stopBtn" disabled>STOP BOT</button></div>
-<div class="toast" id="engineMessage">AI analysis, live market scanning, and secure execution are not connected yet.</div>
+<div class="toast" id="engineMessage">AI market analysis and market scanning are available. Live automated execution remains disabled.</div>
 <div class="note">The bot stays disabled until live market data, the AI strategy, secure wallet authorization, and verified order execution are connected.</div></div>
 </div>
 
@@ -93,6 +101,90 @@ async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x
 function disconnect(n){const old=connected[n];if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
+
+let marketCandidates = [];
+function formatUsd(v) {
+  const n = Number(v || 0);
+  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
+  return '$' + n.toFixed(n < 1 ? 6 : 2);
+}
+async function scanMarkets() {
+  const button = $('scanMarketsBtn'), state = $('scanState'), root = $('marketResults');
+  button.disabled = true; state.textContent = 'SCANNING…'; root.textContent = 'Loading verified market pairs…';
+  try {
+    const response = await fetch(apiUrl('/api/market/scan'), {cache:'no-store', headers:{accept:'application/json'}});
+    const data = await response.json();
+    if (!response.ok) throw Error(data.message || data.error || 'Market scan failed');
+    marketCandidates = Array.isArray(data.results) ? data.results : [];
+    state.textContent = marketCandidates.length + ' PAIRS · ' + new Date(data.scannedAt).toLocaleTimeString();
+    root.replaceChildren();
+    if (!marketCandidates.length) {
+      root.textContent = 'No pairs currently meet the minimum liquidity, volume and activity filters.';
+      return;
+    }
+    const list = document.createElement('div');
+    list.style.display = 'grid'; list.style.gap = '9px';
+    marketCandidates.forEach((item, index) => {
+      const card = document.createElement('div');
+      card.className = 'signal';
+      const heading = document.createElement('strong');
+      heading.textContent = (item.symbol || 'UNKNOWN') + ' · ' + item.network.toUpperCase();
+      const details = document.createElement('p');
+      details.textContent = 'Price ' + formatUsd(item.priceUsd) + ' · 24h ' + Number(item.change24h).toFixed(2) + '% · Liquidity ' + formatUsd(item.liquidityUsd) + ' · Volume ' + formatUsd(item.volume24hUsd) + ' · Txns ' + Number(item.transactions24h).toLocaleString();
+      const action = document.createElement('button');
+      action.className = 'mini-btn'; action.textContent = 'AI ANALYZE';
+      action.addEventListener('click', () => analyzeMarket(index));
+      card.append(heading, details, action);
+      if (item.pairUrl) {
+        const link = document.createElement('a'); link.href = item.pairUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'View pair'; link.style.color = '#b99aff'; link.style.fontSize = '11px'; link.style.marginLeft = '10px';
+        card.append(link);
+      }
+      list.append(card);
+    });
+    root.append(list);
+  } catch (error) {
+    state.textContent = 'SCAN FAILED';
+    root.textContent = error.message || 'Market data is temporarily unavailable.';
+  } finally { button.disabled = false; }
+}
+async function analyzeMarket(index) {
+  const item = marketCandidates[index];
+  if (!item) return;
+  const output = $('marketAiResult');
+  output.textContent = 'AI is assessing ' + item.symbol + '…';
+  if (typeof item.ageMinutes !== 'number') {
+    output.textContent = 'AI assessment skipped: token-pair age is unavailable, so the market snapshot is incomplete.';
+    return;
+  }
+  try {
+    const snapshot = {
+      network: item.network, symbol: item.symbol, price: item.priceUsd,
+      change24h: item.change24h, volume24h: item.volume24hUsd,
+      liquidity: item.liquidityUsd, marketCap: item.marketCapUsd,
+      ageMinutes: item.ageMinutes, observedAt: item.observedAt
+    };
+    const response = await fetch(apiUrl('/api/ai/analyze'), {
+      method:'POST', headers:{'content-type':'application/json',accept:'application/json'},
+      body:JSON.stringify({snapshot})
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.message || data.error || 'AI analysis failed');
+    const a = data.analysis;
+    const title = document.createElement('strong');
+    title.textContent = item.symbol + ' · ' + a.decision + ' · CONFIDENCE ' + a.confidence + '% · RISK ' + a.riskLevel;
+    const reason = document.createElement('p'); reason.textContent = a.reason;
+    const invalidation = document.createElement('p'); invalidation.textContent = 'Invalidation: ' + a.invalidation;
+    const disclaimer = document.createElement('p'); disclaimer.textContent = 'Advisory only. No order was placed.';
+    output.replaceChildren(title, reason, invalidation, disclaimer);
+  } catch (error) {
+    output.textContent = error.message || 'AI analysis is temporarily unavailable.';
+  }
+}
+$('scanMarketsBtn').addEventListener('click', scanMarkets);
+
 async function checkBackend(){
  const state=$('qxApiState');
  try{
@@ -107,7 +199,7 @@ async function checkBackend(){
   if(!aiResponse.ok)throw Error('AI status unavailable');
   $('aiStatusPill').textContent=ai.configured?'AI API CONNECTED':'AI API NOT CONFIGURED';
   $('engineStatus').textContent=ai.configured?'ANALYSIS READY':'NOT READY';
-  $('engineMessage').textContent=ai.configured?'AI analysis API is connected. Market scanner and secure execution are still pending.':'Add OPENAI_API_KEY to Render to connect AI analysis. The bot remains safely disabled.';
+  $('engineMessage').textContent=ai.configured?'AI analysis is connected. Scan markets and request risk assessments; live order execution remains disabled.':'Add OPENAI_API_KEY to Render to connect AI analysis. The bot remains safely disabled.';
  }catch(error){
   state.textContent='BACKEND CONNECTION FAILED · '+(error.message||'Please refresh the page');
   $('qxWalletMessage').textContent='Backend connection failed. Wallet balance reads are unavailable until the API responds.';
