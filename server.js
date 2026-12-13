@@ -226,7 +226,10 @@ app.post('/api/ai/analyze', async (req, res) => {
       })
     });
     const payload = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) return res.status(502).json({ error: 'AI_PROVIDER_ERROR', message: payload.error?.message || `AI provider returned HTTP ${upstream.status}.` });
+    if (!upstream.ok) {
+      console.error('OpenAI analysis request failed:', upstream.status, payload.error?.code || 'provider_error');
+      return res.status(502).json({ error: 'AI_PROVIDER_ERROR', message: 'AI analysis provider is temporarily unavailable. Please retry.' });
+    }
     const outputText = (payload.output || []).flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text).join('');
     if (!outputText) return res.status(502).json({ error: 'AI_EMPTY_RESPONSE' });
     const analysis = JSON.parse(outputText);
@@ -235,7 +238,8 @@ app.post('/api/ai/analyze', async (req, res) => {
     }
     return res.json({ analysis, generatedAt: new Date().toISOString(), execution: 'DISABLED', advisoryOnly: true });
   } catch (error) {
-    return res.status(502).json({ error: 'AI_ANALYSIS_UNAVAILABLE', message: error.name === 'AbortError' ? 'AI request timed out.' : error.message });
+    console.error('AI analysis unavailable:', error.name || 'Error');
+    return res.status(502).json({ error: 'AI_ANALYSIS_UNAVAILABLE', message: 'AI analysis is temporarily unavailable. Please retry.' });
   }
 });
 
@@ -321,8 +325,8 @@ async function performMarketScan() {
     .filter(item => item && ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()) &&
       typeof item.tokenAddress === 'string' && item.tokenAddress.length > 10);
   const addressesByChain = {
-    solana: [...new Set(candidates.filter(x => x.chainId === 'solana').map(x => x.tokenAddress))],
-    bsc: [...new Set(candidates.filter(x => x.chainId === 'bsc').map(x => x.tokenAddress))]
+    solana: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'solana').map(x => x.tokenAddress))],
+    bsc: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'bsc').map(x => x.tokenAddress))]
   };
   const pairResults = [];
   for (const chain of ['solana', 'bsc']) {
@@ -381,7 +385,7 @@ app.get('/api/market/scan', async (_req, res) => {
   }
   if (marketScanInFlight) {
     try { const data = await marketScanInFlight; return res.json({ ...data, cached: false, sharedRequest: true, execution: 'DISABLED' }); }
-    catch (error) { return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: error.message }); }
+    catch (_error) { return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: 'Market data is temporarily unavailable. Please retry.' }); }
   }
   marketScanInFlight = performMarketScan();
   try {
@@ -389,7 +393,8 @@ app.get('/api/market/scan', async (_req, res) => {
     marketScanCache = { at: Date.now(), data };
     return res.json({ ...data, cached: false, execution: 'DISABLED' });
   } catch (error) {
-    return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: error.message });
+    console.error('Market scan failed:', error.message);
+    return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: 'Market data is temporarily unavailable. Please retry.' });
   } finally {
     marketScanInFlight = null;
   }
