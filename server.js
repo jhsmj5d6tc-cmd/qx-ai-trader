@@ -1,7 +1,7 @@
-'use strict';
+use strict';
 
 // QX AI TRADER API
-// Wallet connection + balance reads + verified unsigned Solana swap builds.
+// Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
 // This server NEVER stores wallet private keys, signs transactions, broadcasts
 // swaps, or transfers platform fees. The connected wallet must review and sign.
 
@@ -84,6 +84,17 @@ function validUnsignedAmount(value) {
 function feeAccountForMint(mint) {
   const account = SOLANA_FEE_ACCOUNTS[mint];
   return validSolanaAddress(account) ? account : null;
+}
+
+// Check that the provider's integer fee is within one smallest token unit
+// of the requested basis-point rate, using the amount denominated in feeToken.
+function feeMatchesBps(feeAmount, baseAmount, bps) {
+  if (typeof feeAmount !== 'string' || !/^[0-9]+$/.test(feeAmount) ||
+      typeof baseAmount !== 'string' || !/^[1-9][0-9]*$/.test(baseAmount)) return false;
+  const actual = BigInt(feeAmount) * 10000n;
+  const expected = BigInt(baseAmount) * BigInt(bps);
+  const difference = actual > expected ? actual - expected : expected - actual;
+  return difference <= 10000n;
 }
 
 function decodeBase58(value) {
@@ -235,15 +246,20 @@ app.post('/api/bsc/build', async (req, res) => {
 
     const tx = payload.transaction || {};
     const fee = payload.fees && payload.fees.integratorFee;
-    if (!validEvmAddress(tx.to) || tx.to.toLowerCase() !== BSC_ALLOWANCE_HOLDER ||
-        !isHexData(tx.data) || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]*$/.test(tx.value) ||
-        !fee || typeof fee.amount !== 'string' || !/^[0-9]+$/.test(fee.amount) || BigInt(fee.amount) <= 0n ||
-        typeof fee.token !== 'string' || fee.token.toLowerCase() !== feeToken.toLowerCase()) {
-      return res.status(502).json({ error: 'ZEROX_QUOTE_VALIDATION_FAILED',
-        message: 'The quote did not contain a verifiable 0.50% platform fee and expected BNB AllowanceHolder transaction. No build was returned.' });
-    }
+    const feeBaseAmount = feeToken.toLowerCase() === sellToken.toLowerCase()
+      ? sellAmount
+      : payload.buyAmount;
+
     if (payload.chainId !== undefined && Number(payload.chainId) !== BSC_CHAIN_ID) {
       return res.status(502).json({ error: 'ZEROX_WRONG_CHAIN' });
+    }
+    if (!validEvmAddress(tx.to) || tx.to.toLowerCase() !== BSC_ALLOWANCE_HOLDER ||
+        !isHexData(tx.data) || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]*$/.test(tx.value) ||
+        !fee || typeof fee.amount !== 'string' || BigInt(fee.amount) <= 0n ||
+        typeof fee.token !== 'string' || fee.token.toLowerCase() !== feeToken.toLowerCase() ||
+        !feeMatchesBps(fee.amount, feeBaseAmount, PLATFORM_FEE_BPS)) {
+      return res.status(502).json({ error: 'ZEROX_QUOTE_VALIDATION_FAILED',
+        message: 'The quote did not pass the 0.50% platform fee and expected BNB AllowanceHolder checks. No build was returned.' });
     }
 
     return res.json({
