@@ -1,4 +1,4 @@
-use strict';
+'use strict';
 
 // QX AI TRADER API
 // Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
@@ -148,15 +148,16 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
 app.get('/api/status', (_req, res) => {
   res.json({
     project: 'QX AI TRADER', status: 'online',
-    mode: 'wallet-connect-paper-trading-and-unsigned-swap-builds',
-    realTradingEnabled: false, walletConnection: true, balanceReading: true,
+    mode: 'paper-engine-with-client-wallet-signed-solana-swaps',
+    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     fees: { buy: 0.50, sell: 0.50, unit: 'percent', basisPoints: PLATFORM_FEE_BPS },
     feeWallets: OWNER_FEE_WALLETS,
     solanaSwapBuildReady: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
     bscSwapBuildReady: Boolean(ZEROX_API_KEY),
     bscLiveTradingEnabled: false,
-    notice: 'Build-only mode. No server-side signing, broadcasting, or fee transfer.'
+    notice: 'The server only builds and validates quotes. Solana signing and submission happen in the connected wallet after explicit user approval.'
   });
 });
 
@@ -342,7 +343,9 @@ app.get('/api/config/public', (_req, res) => {
       bsc: { name: 'BNB Smart Chain', chainId: 56, feeWallet: OWNER_FEE_WALLETS.bsc }
     },
     platformFees: { buyPercent: 0.50, sellPercent: 0.50, basisPoints: PLATFORM_FEE_BPS },
-    liveTradingEnabled: false,
+    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    serverSideSigningEnabled: false,
+    bscLiveTradingEnabled: false,
     solanaBuildEndpoint: '/api/solana/build',
     bscBuildEnabled: Boolean(ZEROX_API_KEY),
     bscBuildEndpoint: '/api/bsc/build'
@@ -365,5 +368,5 @@ app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
   console.log('Solana swap builds are unsigned and require on-chain verified fee token accounts.');
   console.log(`BNB unsigned quote builds ${ZEROX_API_KEY ? 'enabled' : 'disabled (ZEROX_API_KEY missing)'}.`);
-  console.log('Live signing, broadcasting, and swap execution remain disabled.');
+  console.log('Server-side signing and broadcasting remain disabled; Solana swaps require explicit connected-wallet approval.');
 });
