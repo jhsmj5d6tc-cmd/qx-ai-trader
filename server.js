@@ -1,7 +1,3 @@
-QX AI TRADER — SERVER.JS (SAFE BACKEND UPDATE)
-
-Replace the complete server.js with the full source below.
-
 'use strict';
 
 // QX AI TRADER API
@@ -17,6 +13,8 @@ const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-sol';
 const ZEROX_API_KEY = process.env.ZEROX_API_KEY || '';
 const BSC_CHAIN_ID = 56;
 const BSC_NATIVE_TOKEN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -167,15 +165,78 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
 app.get('/api/status', (_req, res) => {
   res.json({
     project: 'QX AI TRADER', status: 'online',
-    mode: 'paper-trading-only',
+    mode: 'ai-analysis-only',
+    aiEngineConfigured: Boolean(OPENAI_API_KEY),
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
-    solanaSwapBuildReady: false,
-    manualSolanaSwapEnabled: false,
-    bscSwapBuildReady: false,
-    bscLiveTradingEnabled: false,
-    notice: 'Paper trading and wallet balance reads only. Live swap construction is disabled on both networks.'
+    solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
+    bscSwapBuildReady: false, bscLiveTradingEnabled: false,
+    notice: 'AI analysis only. Live order execution is disabled on both networks.'
   });
+});
+
+app.get('/api/ai/status', (_req, res) => {
+  res.json({
+    configured: Boolean(OPENAI_API_KEY),
+    model: OPENAI_API_KEY ? OPENAI_MODEL : null,
+    analysisEnabled: Boolean(OPENAI_API_KEY),
+    autonomousTradingEnabled: false,
+    liveExecutionEnabled: false,
+    message: OPENAI_API_KEY ? 'AI analysis is configured; live trading remains disabled.' : 'Add OPENAI_API_KEY to the server environment to enable AI analysis.'
+  });
+});
+
+// AI produces a structured advisory from a validated market snapshot only.
+// It cannot sign, submit, or execute transactions.
+app.post('/api/ai/analyze', async (req, res) => {
+  if (!OPENAI_API_KEY) return res.status(503).json({ error: 'AI_NOT_CONFIGURED', message: 'OPENAI_API_KEY is not configured on the server.' });
+  const s = req.body && req.body.snapshot;
+  const numeric = ['price', 'change24h', 'volume24h', 'liquidity', 'marketCap', 'ageMinutes'];
+  if (!s || typeof s !== 'object' || Array.isArray(s) ||
+      !['solana', 'bsc'].includes(s.network) ||
+      typeof s.symbol !== 'string' || !/^[A-Za-z0-9._-]{1,20}$/.test(s.symbol) ||
+      numeric.some(k => typeof s[k] !== 'number' || !Number.isFinite(s[k])) ||
+      s.price <= 0 || s.volume24h < 0 || s.liquidity < 0 || s.marketCap < 0 || s.ageMinutes < 0 ||
+      typeof s.observedAt !== 'string' || !Number.isFinite(Date.parse(s.observedAt)) ||
+      Date.now() - Date.parse(s.observedAt) > 120000 || Date.parse(s.observedAt) > Date.now() + 30000) {
+    return res.status(400).json({ error: 'INVALID_OR_STALE_MARKET_SNAPSHOT', message: 'Provide a complete market snapshot with a timestamp no older than two minutes.' });
+  }
+  try {
+    const upstream = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${OPENAI_API_KEY}` },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        model: OPENAI_MODEL,
+        store: false,
+        max_output_tokens: 350,
+        instructions: 'You are the risk-first analysis component of QX AI TRADER. Analyze only the supplied market snapshot. Never claim certainty or guaranteed profit. Prefer HOLD when data is insufficient, liquidity is weak, or risk is elevated. This is analysis only, not an order. Return only the requested JSON.',
+        input: `Analyze this market snapshot. Return a cautious decision. Snapshot: ${JSON.stringify(s)}`,
+        text: { format: { type: 'json_schema', name: 'qx_trade_analysis', strict: true, schema: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            decision: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] },
+            confidence: { type: 'integer', minimum: 0, maximum: 100 },
+            riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+            reason: { type: 'string' },
+            invalidation: { type: 'string' }
+          },
+          required: ['decision', 'confidence', 'riskLevel', 'reason', 'invalidation']
+        } } }
+      })
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ error: 'AI_PROVIDER_ERROR', message: payload.error?.message || `AI provider returned HTTP ${upstream.status}.` });
+    const outputText = (payload.output || []).flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text).join('');
+    if (!outputText) return res.status(502).json({ error: 'AI_EMPTY_RESPONSE' });
+    const analysis = JSON.parse(outputText);
+    if (!['BUY', 'SELL', 'HOLD'].includes(analysis.decision) || !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 || !['LOW', 'MEDIUM', 'HIGH'].includes(analysis.riskLevel) || typeof analysis.reason !== 'string' || typeof analysis.invalidation !== 'string') {
+      return res.status(502).json({ error: 'AI_RESPONSE_VALIDATION_FAILED' });
+    }
+    return res.json({ analysis, generatedAt: new Date().toISOString(), execution: 'DISABLED', advisoryOnly: true });
+  } catch (error) {
+    return res.status(502).json({ error: 'AI_ANALYSIS_UNAVAILABLE', message: error.name === 'AbortError' ? 'AI request timed out.' : error.message });
+  }
 });
 
 app.get('/api/wallet/solana/:address', async (req, res) => {
