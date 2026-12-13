@@ -78,7 +78,6 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 
 <div class="actions"><button class="btn primary" id="buildSolSwap">GET QUOTE</button><button class="btn secondary" id="signSolSwap" disabled>APPROVE & SWAP</button></div>
 <div class="signal" id="swapReview" hidden><strong>SWAP REVIEW</strong><p id="swapReviewText">Build a quote to review the transaction.</p></div>
-<div class="field full" id="feeConsentWrap" style="margin-top:12px;display:none"><label style="display:flex;gap:9px;align-items:flex-start;font-size:11px;line-height:1.6"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"> I agree to the QX platform service fee on executed trades, as described in the activation terms. No monthly subscription. This consent is saved on this device and will not be requested again unless the fee terms change.</label></div>
 <div class="toast" id="swapMessage" aria-live="polite">Connect a Solana wallet to request a quote. No transaction is sent until you approve it in your wallet.</div>
 <div class="note">Wallet connection never exposes your recovery phrase or private key. Live swaps are temporarily disabled until secure SOL-only settlement is implemented and verified. BNB swaps remain disabled.</div>
 </div>
@@ -155,7 +154,6 @@ load();render();
 const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
-const FEE_CONSENT_KEY='qx_fee_consent_terms',FEE_CONSENT_VALUE='qx-sol-only-v1';
 let pendingSolanaSwap=null,solanaBusy=false;
 const SOLANA_RPC='https://api.mainnet-beta.solana.com';
 function swapMsg(text){$('swapMessage').textContent=text}
@@ -184,20 +182,19 @@ async function buildSolanaQuote(){
   new w.PublicKey(inputMint);new w.PublicKey(outputMint);if(inputMint===outputMint)throw Error('Input and output token must be different.');
   if(!Number.isInteger(outputDecimals)||outputDecimals<0||outputDecimals>18)throw Error('Output token decimals must be between 0 and 18.');
   if(!Number.isInteger(slippageBps)||slippageBps<10||slippageBps>300)throw Error('Slippage must be between 10 and 300 bps.');
-  const amount=parseUnits($('swapAmount').value,inputDecimals);const feeAmount=(BigInt(amount)*50n/10000n).toString();
+  const amount=parseUnits($('swapAmount').value,inputDecimals);
   swapMsg('Requesting and validating a Solana quote…');
   const response=await fetch(apiUrl('/api/solana/build'),{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,feeMint:inputMint,slippageBps})});
   const result=await response.json();if(!response.ok)throw Error(result.message||result.error||'Swap quote unavailable.');
-  if(!result.build||!result.verifiedFeeAccount||result.platformFeeBps!==50)throw Error('Server did not return a verified 0.50% fee build.');
-  const b=result.build;pendingSolanaSwap={result,amount,feeAmount,inputMint,outputMint,inputDecimals,outputDecimals,slippageBps,walletAddress:wallet.address};
-  const review='Wallet: '+short(wallet.address)+'\nInput: '+formatUnits(b.inAmount||amount,inputDecimals)+'\nEstimated output: '+formatUnits(b.outAmount||'0',outputDecimals)+'\nMinimum output: '+formatUnits(b.otherAmountThreshold||'0',outputDecimals)+'\nQX platform fee: '+formatUnits(feeAmount,inputDecimals)+' input tokens (0.50%)\nSlippage: '+(slippageBps/100).toFixed(2)+'%\nFee account verified: '+short(result.verifiedFeeAccount.account);
+  if(!result.build)throw Error('Server did not return a valid swap build.');
+  const b=result.build;pendingSolanaSwap={result,amount,inputMint,outputMint,inputDecimals,outputDecimals,slippageBps,walletAddress:wallet.address};
+  const review='Wallet: '+short(wallet.address)+'\nInput: '+formatUnits(b.inAmount||amount,inputDecimals)+'\nEstimated output: '+formatUnits(b.outAmount||'0',outputDecimals)+'\nMinimum output: '+formatUnits(b.otherAmountThreshold||'0',outputDecimals)+'\nSlippage: '+(slippageBps/100).toFixed(2)+'%';
   $('swapReviewText').textContent=review;$('swapReview').hidden=false;$('signSolSwap').disabled=false;swapMsg('Quote ready. Review every amount and fee, then approve only if correct in your wallet.');
  }catch(e){swapMsg(e.message||'Unable to build the swap quote.');}finally{solanaBusy=false;btn.disabled=false;refreshFeePreview()}
 }
 async function signAndSendSolanaSwap(){
  if(solanaBusy||!pendingSolanaSwap)return;const wallet=connected.solana;if(!wallet||wallet.address!==pendingSolanaSwap.walletAddress){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Wallet changed. Build a new quote.');return}
  if(typeof wallet.provider.signTransaction!=='function'){swapMsg('This wallet connection supports balance reading but not transaction signing here. Open Phantom and reconnect.');return}
- if(localStorage.getItem(FEE_CONSENT_KEY)!==FEE_CONSENT_VALUE){if(!$('feeConsent').checked){$('feeConsentWrap').style.display='block';swapMsg('Please accept the one-time 0.50% platform fee disclosure before the first live swap.');return}localStorage.setItem(FEE_CONSENT_KEY,FEE_CONSENT_VALUE);$('feeConsentWrap').style.display='none'}
  const w=window.solanaWeb3,btn=$('signSolSwap');if(!w){swapMsg('Solana transaction library did not load.');return}
  solanaBusy=true;btn.disabled=true;$('buildSolSwap').disabled=true;let submittedSignature=null;
  try{
@@ -225,8 +222,7 @@ async function signAndSendSolanaSwap(){
   $('swapReviewText').textContent+='\n\nSTATUS: CONFIRMED\nSIGNATURE: '+signature;
  }catch(e){if(submittedSignature){swapMsg('Transaction was sent but confirmation could not be verified here. Do not submit again yet. Check: https://solscan.io/tx/'+submittedSignature);$('swapReviewText').textContent+='\n\nSTATUS: SENT · CONFIRMATION PENDING\nSIGNATURE: '+submittedSignature;}else{swapMsg(e.code===4001?'Wallet signing was rejected. No transaction was sent.':(e.message||'Swap failed or could not be confirmed.'));}}finally{solanaBusy=false;btn.disabled=!pendingSolanaSwap;$('buildSolSwap').disabled=false}
 }
-$('buildSolSwap').disabled=true;$('signSolSwap').disabled=true;swapMsg('Trading temporarily unavailable while QX secure SOL-only fee settlement is being completed. No transaction will be built or sent.');
-$('feeConsentWrap').style.display='none';
+$('buildSolSwap').disabled=true;$('signSolSwap').disabled=true;swapMsg('Live swaps are currently disabled. No transaction will be built or sent.');
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
 function addEvm(name,p){if(!p||typeof p.request!=='function'||providers.bsc.some(x=>x.provider===p))return;providers.bsc.push({id:'evm-'+providers.bsc.length,name,provider:p})}
 function scanSol(){providers.solana.length=0;const w=window;addSol('Phantom',w.phantom?.solana);addSol('Solflare',w.solflare);addSol('Backpack',w.backpack);addSol('Glow',w.glowSolana);addSol('Coin98',w.coin98?.solana);addSol('OKX Wallet',w.okxwallet?.solana);addSol('Trust Wallet',w.trustwallet?.solana);addSol('Solana Wallet',w.solana);if(Array.isArray(w.solana?.providers))w.solana.providers.forEach((p,i)=>addSol(p.name||'Solana provider '+(i+1),p))}
