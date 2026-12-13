@@ -44,9 +44,9 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 
 <div class="section card" id="qxWalletPanel">
  <div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Connect Wallet</div><div class="note" style="margin:0">One connection flow · choose Solana or BNB Chain, then choose your wallet</div></div><span class="market-status">NON-CUSTODIAL CONNECTION</span></div>
- <div class="trade-form" style="margin-top:14px">
-  <div class="field full"><label for="qxApiBase">BACKEND API URL (REQUIRED WHEN HOSTED ON GITHUB PAGES)</label><input id="qxApiBase" type="url" placeholder="https://your-qx-api-host.example.com" autocomplete="url" spellcheck="false"></div>
-  <div class="actions full"><button class="btn secondary" id="qxSaveApi" type="button">SAVE API CONNECTION</button><span class="note" id="qxApiState">API not configured · wallet balances and swaps need your hosted backend.</span></div>
+ <div class="signal" style="margin-top:14px">
+  <strong>BACKEND API</strong>
+  <p id="qxApiState">Connecting to QX backend…</p>
  </div>
  <div class="trade-form" style="margin-top:14px">
   <div class="field"><label for="qxNetwork">1 · NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
@@ -119,8 +119,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <script>
 (()=>{"use strict";
 const FEE_RATE=.005, STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
-const API_KEY="qx_ai_api_base";
-let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||"").replace(/\/+$/,'');
+const API_BASE="https://qx-ai-trader.onrender.com";
 const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id), money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -191,7 +190,7 @@ load();updateFee();render();refreshMarket();setInterval(()=>{if(Date.now()-lastM
 
 <script>
 (()=>{'use strict';
-const API_KEY='qx_ai_api_base';let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||'').replace(/\/+$/,'');const apiUrl=path=>API_BASE+path;
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 const FEE_CONSENT_KEY='qx_fee_consent_rate',FEE_CONSENT_VALUE='0.50';
@@ -281,10 +280,21 @@ async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x
 function disconnect(n){const old=connected[n];if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;if(n==='solana'){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Solana wallet disconnected. Connect again to trade.')}render();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
-function updateApiState(){const el=$('qxApiState');if(!el)return;el.textContent=API_BASE?'Backend configured: '+API_BASE:'API not configured · wallet balances and swaps need your hosted backend.';}
-$('qxApiBase').value=API_BASE;
-$('qxSaveApi').addEventListener('click',async()=>{const raw=$('qxApiBase').value.trim();if(raw){let u;try{u=new URL(raw);if(!['https:','http:'].includes(u.protocol))throw Error('Use an HTTP or HTTPS URL.');}catch(_){$('qxWalletMessage').textContent='Enter a valid backend URL, including https://';return;}API_BASE=u.origin+u.pathname.replace(/\/+$/,'');}else API_BASE='';localStorage.setItem(API_KEY,API_BASE);window.QX_API_BASE=API_BASE;updateApiState();$('qxWalletMessage').textContent=API_BASE?'Backend URL saved on this device. Checking API…':'Backend URL cleared.';if(API_BASE){try{const r=await fetch(apiUrl('/api/status'),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();$('qxWalletMessage').textContent='Backend reachable · '+(j.project||'QX API')+' · '+(j.status||'status received');}catch(e){$('qxWalletMessage').textContent='Backend URL saved, but API check failed: '+e.message;}}});
-updateApiState();
+async function checkBackend(){
+ const state=$('qxApiState');
+ try{
+  const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');
+  state.textContent='CONNECTED · QX AI TRADER API · ONLINE';
+  $('qxWalletMessage').textContent='Backend connected. Choose a network and compatible wallet.';
+ }catch(error){
+  state.textContent='BACKEND CONNECTION FAILED · '+(error.message||'Please refresh the page');
+  $('qxWalletMessage').textContent='Backend connection failed. Wallet balance reads are unavailable until the API responds.';
+ }
+}
+checkBackend();
 $('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener('click',discover);$('qxNetwork').addEventListener('change',renderChoices);$('qxSolDisconnect').addEventListener('click',()=>disconnect('solana'));$('qxBscDisconnect').addEventListener('click',()=>disconnect('bsc'));discover();
 })();
 </script>
