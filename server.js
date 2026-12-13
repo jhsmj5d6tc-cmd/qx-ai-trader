@@ -257,6 +257,25 @@ const MARKET_SCAN_CONFIG = Object.freeze({
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
+// The internal worker polls real provider snapshots. Counters only include
+// pairs actually returned by the provider; no synthetic/inflated evaluations.
+const INTERNAL_ENGINE_INTERVAL_MS = Math.max(30000, Number(process.env.QX_ENGINE_INTERVAL_MS || 60000));
+const INTERNAL_ENGINE_ENABLED = process.env.QX_INTERNAL_ENGINE_ENABLED !== 'false';
+let internalEngine = {
+  enabled: INTERNAL_ENGINE_ENABLED,
+  running: false,
+  startedAt: null,
+  lastCycleAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  cyclesToday: 0,
+  pairsEvaluatedToday: 0,
+  pairsQualifiedToday: 0,
+  day: new Date().toISOString().slice(0, 10),
+  intervalMs: INTERNAL_ENGINE_INTERVAL_MS
+};
+let internalEngineTimer = null;
+let internalEngineCycleInFlight = false;
 let internalAnalysisCache = { at: 0, data: null };
 let internalAnalysisInFlight = null;
 let internalAnalysisDaily = { day: new Date().toISOString().slice(0, 10), count: 0 };
@@ -385,6 +404,76 @@ function marketScanSummary(data) {
   };
 }
 
+app.get('/api/engine/status', (_req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  if (internalEngine.day !== today) {
+    internalEngine = { ...internalEngine, day: today, cyclesToday: 0, pairsEvaluatedToday: 0, pairsQualifiedToday: 0 };
+  }
+  res.json({
+    enabled: internalEngine.enabled,
+    running: internalEngine.running,
+    startedAt: internalEngine.startedAt,
+    lastCycleAt: internalEngine.lastCycleAt,
+    lastSuccessAt: internalEngine.lastSuccessAt,
+    lastError: internalEngine.lastError,
+    cyclesToday: internalEngine.cyclesToday,
+    pairsEvaluatedToday: internalEngine.pairsEvaluatedToday,
+    pairsQualifiedToday: internalEngine.pairsQualifiedToday,
+    intervalMs: internalEngine.intervalMs,
+    counterType: 'REAL_PROVIDER_PAIRS_ONLY',
+    persistence: 'PROCESS_MEMORY_ONLY',
+    liveExecutionEnabled: false,
+    note: 'Counters reset on process restart or UTC day change. Render Free may sleep; this worker is not guaranteed to run 24/7.'
+  });
+});
+
+async function runInternalEngineCycle() {
+  if (!internalEngine.enabled || internalEngineCycleInFlight) return;
+  internalEngineCycleInFlight = true;
+  internalEngine.running = true;
+  internalEngine.lastCycleAt = new Date().toISOString();
+  const today = new Date().toISOString().slice(0, 10);
+  if (internalEngine.day !== today) {
+    internalEngine.day = today;
+    internalEngine.cyclesToday = 0;
+    internalEngine.pairsEvaluatedToday = 0;
+    internalEngine.pairsQualifiedToday = 0;
+  }
+  try {
+    let data;
+    if (marketScanInFlight) {
+      data = await marketScanInFlight;
+    } else {
+      marketScanInFlight = performMarketScan();
+      try { data = await marketScanInFlight; }
+      finally { marketScanInFlight = null; }
+    }
+    marketScanCache = { at: Date.now(), data };
+    internalEngine.cyclesToday += 1;
+    internalEngine.pairsEvaluatedToday += Math.max(0, Number(data.pairsEvaluated) || 0);
+    internalEngine.pairsQualifiedToday += Math.max(0, Number(data.qualifyingPairs) || 0);
+    internalEngine.lastSuccessAt = new Date().toISOString();
+    internalEngine.lastError = null;
+  } catch (error) {
+    internalEngine.lastError = String(error && error.message || 'MARKET_SCAN_FAILED').slice(0, 160);
+    console.error('QX internal engine cycle failed:', internalEngine.lastError);
+  } finally {
+    internalEngineCycleInFlight = false;
+    internalEngine.running = false;
+  }
+}
+
+function startInternalEngine() {
+  if (!internalEngine.enabled || internalEngineTimer) return;
+  internalEngine.startedAt = new Date().toISOString();
+  console.log(`QX internal engine enabled; polling interval ${internalEngine.intervalMs}ms.`);
+  // First scan starts immediately; later scans run on the configured interval.
+  runInternalEngineCycle().catch(error => console.error('QX engine startup scan failed:', error.message));
+  internalEngineTimer = setInterval(() => {
+    runInternalEngineCycle().catch(error => console.error('QX engine cycle failed:', error.message));
+  }, internalEngine.intervalMs);
+}
+
 app.get('/api/market/status', (_req, res) => {
   res.json({
     configured: true,
@@ -392,7 +481,9 @@ app.get('/api/market/status', (_req, res) => {
     networks: ['solana', 'bsc'],
     scannerEnabled: true,
     scannerVisibility: 'INTERNAL_ONLY',
-    autoRefreshEnabled: false,
+    autoRefreshEnabled: internalEngine.enabled,
+    engineRunning: internalEngine.running,
+    engineIntervalMs: internalEngine.intervalMs,
     executionEnabled: false,
     cachedScanAvailable: Boolean(marketScanCache.data),
     lastScanAt: marketScanCache.at ? new Date(marketScanCache.at).toISOString() : null,
@@ -754,6 +845,7 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
+  startInternalEngine();
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
   console.log('BNB live swaps are disabled.');
