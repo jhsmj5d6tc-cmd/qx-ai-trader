@@ -165,13 +165,13 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
 app.get('/api/status', (_req, res) => {
   res.json({
     project: 'QX AI TRADER', status: 'online',
-    mode: 'ai-analysis-only',
+    mode: 'internal-ai-analysis-only',
     aiEngineConfigured: Boolean(OPENAI_API_KEY),
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
     bscSwapBuildReady: false, bscLiveTradingEnabled: false,
-    notice: 'AI analysis only. Live order execution is disabled on both networks.'
+    notice: 'Internal market discovery and AI analysis only. Token details are hidden; live order execution is disabled on both networks.'
   });
 });
 
@@ -180,6 +180,8 @@ app.get('/api/ai/status', (_req, res) => {
     configured: Boolean(OPENAI_API_KEY),
     model: OPENAI_API_KEY ? OPENAI_MODEL : null,
     analysisEnabled: Boolean(OPENAI_API_KEY),
+    internalMarketScanningEnabled: true,
+    tokenDetailsVisibleToClient: false,
     autonomousTradingEnabled: false,
     liveExecutionEnabled: false,
     message: OPENAI_API_KEY ? 'AI analysis is configured; live trading remains disabled.' : 'Add OPENAI_API_KEY to the server environment to enable AI analysis.'
@@ -253,8 +255,12 @@ const MARKET_SCAN_CONFIG = Object.freeze({
   maxResults: Math.min(30, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 15))),
   batchSize: 30
 });
-let marketScanCache = { at: 0, data: null };
+let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
+let internalAnalysisCache = { at: 0, data: null };
+let internalAnalysisInFlight = null;
+let internalAnalysisDaily = { day: new Date().toISOString().slice(0, 10), count: 0 };
+const INTERNAL_AI_DAILY_LIMIT = 40;
 
 function finiteNumber(value, fallback = 0) {
   const n = Number(value);
@@ -365,38 +371,180 @@ async function performMarketScan() {
   };
 }
 
+function marketScanSummary(data) {
+  return {
+    scannedAt: data.scannedAt,
+    networks: data.networks,
+    candidatesDiscovered: data.candidatesDiscovered,
+    pairsEvaluated: data.pairsEvaluated,
+    qualifyingPairs: data.qualifyingPairs,
+    filters: data.filters,
+    // Deliberately omit token names, symbols, addresses, pair URLs and prices.
+    resultsVisible: false,
+    execution: 'DISABLED'
+  };
+}
+
 app.get('/api/market/status', (_req, res) => {
   res.json({
     configured: true,
     source: 'DEX Screener public API',
     networks: ['solana', 'bsc'],
     scannerEnabled: true,
+    scannerVisibility: 'INTERNAL_ONLY',
     autoRefreshEnabled: false,
     executionEnabled: false,
     cachedScanAvailable: Boolean(marketScanCache.data),
     lastScanAt: marketScanCache.at ? new Date(marketScanCache.at).toISOString() : null,
-    message: 'Market scanner endpoint is available. A scan runs when requested; no trades are executed.'
+    message: 'Markets are evaluated internally. Token names, symbols and addresses are not returned to the user interface.'
   });
 });
 
+// Public status endpoint returns aggregate scan statistics only. The actual
+// candidate list remains in process memory and is never sent to the browser.
 app.get('/api/market/scan', async (_req, res) => {
   if (marketScanCache.data && Date.now() - marketScanCache.at < 30000) {
-    return res.json({ ...marketScanCache.data, cached: true, execution: 'DISABLED' });
+    return res.json({ ...marketScanSummary(marketScanCache.data), cached: true });
   }
   if (marketScanInFlight) {
-    try { const data = await marketScanInFlight; return res.json({ ...data, cached: false, sharedRequest: true, execution: 'DISABLED' }); }
-    catch (_error) { return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: 'Market data is temporarily unavailable. Please retry.' }); }
+    try {
+      const data = await marketScanInFlight;
+      return res.json({ ...marketScanSummary(data), cached: false, sharedRequest: true });
+    } catch (_error) {
+      return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: 'Market data is temporarily unavailable. Please retry.' });
+    }
   }
   marketScanInFlight = performMarketScan();
   try {
     const data = await marketScanInFlight;
     marketScanCache = { at: Date.now(), data };
-    return res.json({ ...data, cached: false, execution: 'DISABLED' });
+    return res.json({ ...marketScanSummary(data), cached: false });
   } catch (error) {
     console.error('Market scan failed:', error.message);
     return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: 'Market data is temporarily unavailable. Please retry.' });
   } finally {
     marketScanInFlight = null;
+  }
+});
+
+// Internal AI opportunity assessment. It analyses the strongest qualifying
+// candidate on the server and returns no token identity or market pair details.
+// This endpoint is analysis-only: it cannot build, sign or submit a transaction.
+app.post('/api/ai/internal-scan', async (req, res) => {
+  if (!OPENAI_API_KEY) {
+    return res.status(503).json({ error: 'AI_NOT_CONFIGURED', message: 'AI analysis is not configured on the server.' });
+  }
+  if (internalAnalysisCache.data && Date.now() - internalAnalysisCache.at < 60000) {
+    return res.json({ ...internalAnalysisCache.data, cached: true });
+  }
+  if (internalAnalysisInFlight) {
+    try { return res.json({ ...(await internalAnalysisInFlight), cached: false, sharedRequest: true }); }
+    catch (_error) { return res.status(502).json({ error: 'INTERNAL_ANALYSIS_UNAVAILABLE', message: 'Internal analysis is temporarily unavailable.' }); }
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  if (internalAnalysisDaily.day !== today) internalAnalysisDaily = { day: today, count: 0 };
+  if (internalAnalysisDaily.count >= INTERNAL_AI_DAILY_LIMIT) {
+    return res.status(429).json({ error: 'AI_DAILY_LIMIT_REACHED', message: 'The daily internal AI analysis limit has been reached.' });
+  }
+  internalAnalysisDaily.count += 1;
+
+  internalAnalysisInFlight = (async () => {
+    let scan = marketScanCache.data;
+    if (!scan || Date.now() - marketScanCache.at > 30000) {
+      if (marketScanInFlight) scan = await marketScanInFlight;
+      else {
+        marketScanInFlight = performMarketScan();
+        try {
+          scan = await marketScanInFlight;
+          marketScanCache = { at: Date.now(), data: scan };
+        } finally {
+          marketScanInFlight = null;
+        }
+      }
+    }
+    const candidate = (scan.results || []).find(item =>
+      Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
+      Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+      Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
+      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10
+    );
+    if (!candidate) {
+      return {
+        decision: 'HOLD', confidence: 0, riskLevel: 'HIGH',
+        reason: 'No candidate passed the internal market-data filters.',
+        candidatesEvaluated: 0, qualifyingPairs: scan.qualifyingPairs,
+        generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false
+      };
+    }
+
+    const snapshot = {
+      network: candidate.network,
+      price: candidate.priceUsd,
+      change24h: candidate.change24h,
+      volume24h: candidate.volume24hUsd,
+      liquidity: candidate.liquidityUsd,
+      marketCap: candidate.marketCapUsd,
+      ageMinutes: candidate.ageMinutes == null ? 0 : candidate.ageMinutes,
+      transactions24h: candidate.transactions24h,
+      volumeLiquidityRatio: candidate.volumeLiquidityRatio
+    };
+    const upstream = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${OPENAI_API_KEY}` },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        model: OPENAI_MODEL,
+        store: false,
+        max_output_tokens: 300,
+        instructions: 'You are the risk-first internal opportunity filter for QX AI TRADER. Evaluate only this anonymous numeric market snapshot. Return HOLD if evidence is incomplete, risk is elevated, liquidity or activity is weak, or the signal is not compelling. Never promise profit. This is not an order and cannot execute trades. Return only the JSON schema.',
+        input: `Assess this anonymous candidate snapshot: ${JSON.stringify(snapshot)}`,
+        text: { format: { type: 'json_schema', name: 'qx_internal_opportunity', strict: true, schema: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            decision: { type: 'string', enum: ['BUY', 'HOLD'] },
+            confidence: { type: 'integer', minimum: 0, maximum: 100 },
+            riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+            reason: { type: 'string' }
+          },
+          required: ['decision', 'confidence', 'riskLevel', 'reason']
+        } } }
+      })
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) throw new Error(`AI_PROVIDER_HTTP_${upstream.status}`);
+    const outputText = (payload.output || []).flatMap(item => item.content || [])
+      .filter(part => part.type === 'output_text').map(part => part.text).join('');
+    if (!outputText) throw new Error('AI_EMPTY_RESPONSE');
+    const analysis = JSON.parse(outputText);
+    if (!['BUY', 'HOLD'].includes(analysis.decision) ||
+        !Number.isInteger(analysis.confidence) || analysis.confidence < 0 || analysis.confidence > 100 ||
+        !['LOW', 'MEDIUM', 'HIGH'].includes(analysis.riskLevel) || typeof analysis.reason !== 'string') {
+      throw new Error('AI_RESPONSE_VALIDATION_FAILED');
+    }
+    // A BUY label is informational only; the execution gate always remains closed.
+    return {
+      decision: analysis.decision,
+      confidence: analysis.confidence,
+      riskLevel: analysis.riskLevel,
+      reason: analysis.reason.slice(0, 400),
+      candidatesEvaluated: 1,
+      qualifyingPairs: scan.qualifyingPairs,
+      generatedAt: new Date().toISOString(),
+      execution: 'DISABLED',
+      tokenDetailsReturned: false
+    };
+  })();
+
+  try {
+    const data = await internalAnalysisInFlight;
+    internalAnalysisCache = { at: Date.now(), data };
+    return res.json({ ...data, cached: false });
+  } catch (error) {
+    console.error('Internal AI scan failed:', error.message);
+    internalAnalysisDaily.count = Math.max(0, internalAnalysisDaily.count - 1);
+    return res.status(502).json({ error: 'INTERNAL_ANALYSIS_UNAVAILABLE', message: 'Internal AI analysis is temporarily unavailable. No trade was placed.' });
+  } finally {
+    internalAnalysisInFlight = null;
   }
 });
 
@@ -606,7 +754,8 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
-  console.log('Live swaps are disabled until SOL-native fee settlement is implemented and tested.');
+  console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
+  console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
   console.log('BNB live swaps are disabled.');
   console.log('Server-side signing, broadcasting, and live swaps are disabled.');
 });
