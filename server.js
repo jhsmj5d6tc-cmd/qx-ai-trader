@@ -239,6 +239,162 @@ app.post('/api/ai/analyze', async (req, res) => {
   }
 });
 
+// Public market scanner: discovers recent Solana/BNB token profiles, then
+// resolves their actual DEX pairs and ranks only pairs with usable market data.
+// This is discovery/advisory data only; it never creates or executes orders.
+const MARKET_SCAN_CONFIG = Object.freeze({
+  minLiquidityUsd: Math.max(0, Number(process.env.QX_MIN_LIQUIDITY_USD || 10000)),
+  minVolume24hUsd: Math.max(0, Number(process.env.QX_MIN_VOLUME24H_USD || 25000)),
+  minTransactions24h: Math.max(0, Number(process.env.QX_MIN_TXNS24H || 20)),
+  maxResults: Math.min(30, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 15))),
+  batchSize: 30
+});
+let marketScanCache = { at: 0, data: null };
+let marketScanInFlight = null;
+
+function finiteNumber(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+function normalizeMarketPair(pair) {
+  if (!pair || !['solana', 'bsc'].includes(String(pair.chainId || '').toLowerCase())) return null;
+  const price = finiteNumber(pair.priceUsd, NaN);
+  const liquidity = finiteNumber(pair.liquidity && pair.liquidity.usd);
+  const volume24h = finiteNumber(pair.volume && pair.volume.h24);
+  const txns = pair.txns && pair.txns.h24 || {};
+  const buys = finiteNumber(txns.buys);
+  const sells = finiteNumber(txns.sells);
+  const change24h = finiteNumber(pair.priceChange && pair.priceChange.h24);
+  const marketCap = finiteNumber(pair.marketCap || pair.fdv);
+  const createdAt = finiteNumber(pair.pairCreatedAt);
+  const ageMinutes = createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
+  if (!Number.isFinite(price) || price <= 0 || !pair.baseToken || !pair.baseToken.address || !pair.pairAddress) return null;
+  if (liquidity < MARKET_SCAN_CONFIG.minLiquidityUsd || volume24h < MARKET_SCAN_CONFIG.minVolume24hUsd || buys + sells < MARKET_SCAN_CONFIG.minTransactions24h) return null;
+  if (ageMinutes !== null && ageMinutes < 10) return null;
+  const quoteSymbol = pair.quoteToken && pair.quoteToken.symbol || '';
+  const volumeLiquidityRatio = liquidity > 0 ? volume24h / liquidity : 0;
+  const activity = buys + sells;
+  const score = Math.round(Math.min(100,
+    Math.log10(Math.max(1, liquidity)) * 7 +
+    Math.log10(Math.max(1, volume24h)) * 6 +
+    Math.min(20, activity / 10) +
+    Math.max(-10, Math.min(10, change24h / 3))
+  ));
+  return {
+    network: String(pair.chainId).toLowerCase() === 'bsc' ? 'bsc' : 'solana',
+    dex: String(pair.dexId || ''),
+    pairAddress: pair.pairAddress,
+    tokenAddress: pair.baseToken.address,
+    name: String(pair.baseToken.name || '').slice(0, 80),
+    symbol: String(pair.baseToken.symbol || '').slice(0, 24),
+    quoteSymbol: String(quoteSymbol).slice(0, 16),
+    priceUsd: price,
+    change24h,
+    volume24hUsd: volume24h,
+    liquidityUsd: liquidity,
+    marketCapUsd: marketCap,
+    buys24h: buys,
+    sells24h: sells,
+    transactions24h: activity,
+    ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+    volumeLiquidityRatio: Number(volumeLiquidityRatio.toFixed(3)),
+    score,
+    pairUrl: typeof pair.url === 'string' ? pair.url : null,
+    imageUrl: pair.info && typeof pair.info.imageUrl === 'string' ? pair.info.imageUrl : null,
+    observedAt: new Date().toISOString()
+  };
+}
+
+async function fetchDexJson(url) {
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (response.status === 429) throw new Error('DEXSCREENER_RATE_LIMITED');
+  if (!response.ok) throw new Error(`DEXSCREENER_HTTP_${response.status}`);
+  return response.json();
+}
+
+async function performMarketScan() {
+  const profiles = await fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1');
+  const candidates = (Array.isArray(profiles) ? profiles : [])
+    .filter(item => item && ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()) &&
+      typeof item.tokenAddress === 'string' && item.tokenAddress.length > 10);
+  const addressesByChain = {
+    solana: [...new Set(candidates.filter(x => x.chainId === 'solana').map(x => x.tokenAddress))],
+    bsc: [...new Set(candidates.filter(x => x.chainId === 'bsc').map(x => x.tokenAddress))]
+  };
+  const pairResults = [];
+  for (const chain of ['solana', 'bsc']) {
+    const addresses = addressesByChain[chain];
+    for (let i = 0; i < addresses.length; i += MARKET_SCAN_CONFIG.batchSize) {
+      const batch = addresses.slice(i, i + MARKET_SCAN_CONFIG.batchSize);
+      if (!batch.length) continue;
+      const data = await fetchDexJson(`https://api.dexscreener.com/tokens/v1/${chain}/${batch.map(encodeURIComponent).join(',')}`);
+      if (Array.isArray(data)) pairResults.push(...data);
+    }
+  }
+  const byPair = new Map();
+  for (const pair of pairResults) {
+    const item = normalizeMarketPair(pair);
+    if (!item) continue;
+    const old = byPair.get(item.pairAddress);
+    if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
+  }
+  const results = [...byPair.values()]
+    .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
+    .slice(0, MARKET_SCAN_CONFIG.maxResults);
+  return {
+    source: 'DEX Screener public API',
+    scannedAt: new Date().toISOString(),
+    networks: ['solana', 'bsc'],
+    candidatesDiscovered: candidates.length,
+    pairsEvaluated: pairResults.length,
+    qualifyingPairs: results.length,
+    filters: {
+      minLiquidityUsd: MARKET_SCAN_CONFIG.minLiquidityUsd,
+      minVolume24hUsd: MARKET_SCAN_CONFIG.minVolume24hUsd,
+      minTransactions24h: MARKET_SCAN_CONFIG.minTransactions24h,
+      minPairAgeMinutes: 10
+    },
+    results
+  };
+}
+
+app.get('/api/market/status', (_req, res) => {
+  res.json({
+    configured: true,
+    source: 'DEX Screener public API',
+    networks: ['solana', 'bsc'],
+    scannerEnabled: true,
+    autoRefreshEnabled: false,
+    executionEnabled: false,
+    cachedScanAvailable: Boolean(marketScanCache.data),
+    lastScanAt: marketScanCache.at ? new Date(marketScanCache.at).toISOString() : null,
+    message: 'Market scanner endpoint is available. A scan runs when requested; no trades are executed.'
+  });
+});
+
+app.get('/api/market/scan', async (_req, res) => {
+  if (marketScanCache.data && Date.now() - marketScanCache.at < 30000) {
+    return res.json({ ...marketScanCache.data, cached: true, execution: 'DISABLED' });
+  }
+  if (marketScanInFlight) {
+    try { const data = await marketScanInFlight; return res.json({ ...data, cached: false, sharedRequest: true, execution: 'DISABLED' }); }
+    catch (error) { return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: error.message }); }
+  }
+  marketScanInFlight = performMarketScan();
+  try {
+    const data = await marketScanInFlight;
+    marketScanCache = { at: Date.now(), data };
+    return res.json({ ...data, cached: false, execution: 'DISABLED' });
+  } catch (error) {
+    return res.status(502).json({ error: 'MARKET_SCAN_UNAVAILABLE', message: error.message });
+  } finally {
+    marketScanInFlight = null;
+  }
+});
+
 app.get('/api/wallet/solana/:address', async (req, res) => {
   const address = req.params.address;
   if (!validSolanaAddress(address)) return res.status(400).json({ error: 'INVALID_SOLANA_ADDRESS' });
