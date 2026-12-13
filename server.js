@@ -39,6 +39,21 @@ try {
 }
 
 app.disable('x-powered-by');
+// GitHub Pages hosts the static UI separately from this Node API. Allow only
+// explicitly configured browser origins; never use wildcard credentialed CORS.
+const CORS_ORIGINS = new Set((process.env.CORS_ORIGINS || 'https://jhsmj5d6tc-cmd.github.io,http://localhost:3000,http://127.0.0.1:3000')
+  .split(',').map(value => value.trim()).filter(Boolean));
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && CORS_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Accept');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(origin && CORS_ORIGINS.has(origin) ? 204 : 403);
+  next();
+});
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',
