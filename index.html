@@ -1,3 +1,8 @@
+QX AI TRADER — CLEANED SOURCE (MARKET LIST REMOVED)
+
+FILE 1 — index.html
+Replace the complete index.html with this full file:
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -24,7 +29,7 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 .summary{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:14px}table{width:100%;border-collapse:collapse;min-width:600px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid var(--border);font-size:11px;white-space:nowrap}th{color:var(--muted);font-weight:500}
 .table-wrap{overflow-x:auto}.empty{text-align:center;color:var(--muted);padding:25px}.signal{background:var(--panel2);border:1px solid var(--border);padding:14px;border-radius:10px;margin-top:11px}.signal strong{display:block;margin-bottom:7px;font-size:12px}.signal p{font-size:11px;color:var(--muted);line-height:1.7;margin:0}
 .toast{font-size:12px;color:#c7b1ff;margin-top:12px;min-height:18px}footer{text-align:center;color:var(--muted);font-size:10px;padding:23px;border-top:1px solid var(--border)}
-.market-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.market-status{font-size:11px;color:var(--muted)}.token-name{font-weight:700}.token-sub{font-size:10px;color:var(--muted);margin-top:4px}.change-up{color:var(--green)}.change-down{color:var(--red)}.token-img{width:25px;height:25px;border-radius:50%;vertical-align:middle;margin-right:8px;background:#28243a}.mini-btn{padding:7px 10px;background:#29263a;border:1px solid #3b3652;color:white;border-radius:7px;font-size:10px}
+.mini-btn{padding:7px 10px;background:#29263a;border:1px solid #3b3652;color:white;border-radius:7px;font-size:10px}
 @media(max-width:850px){.metrics{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}}
 @media(max-width:480px){.app{padding:0 12px}header{height:65px}.brand{font-size:21px}h1{font-size:24px}.card{padding:15px}.big{font-size:22px}.actions .btn{flex:1;padding:13px 8px}}
 </style>
@@ -32,14 +37,14 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 </head>
 <body>
 <div class="app">
-<header><div class="brand">QX <span>AI TRADER</span></div><div class="header-right"><div class="pill"><span class="dot"></span><span id="systemState">MARKET CONNECTING</span></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="ar">AR</option></select></div></header>
+<header><div class="brand">QX <span>AI TRADER</span></div><div class="header-right"><div class="pill"><span class="dot"></span><span id="systemState">API CONNECTING</span></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="ar">AR</option></select></div></header>
 <main>
-<div class="top"><div><h1>Trading Intelligence</h1><div class="sub">Your autonomous trading command center</div></div><div class="mode">PAPER ENGINE · MANUAL SOLANA SWAPS</div></div>
+<div class="top"><div><h1>Trading Intelligence</h1><div class="sub">Wallet-connected trading workspace</div></div><div class="mode">PAPER SIMULATOR · MANUAL SOLANA SWAPS</div></div>
 <div class="metrics">
 <div class="card"><div class="label">PORTFOLIO VALUE</div><div class="big" id="portfolio">$1,000.00</div></div>
 <div class="card"><div class="label">AVAILABLE CASH</div><div class="big" id="cash">$1,000.00</div></div>
 <div class="card"><div class="label">REALIZED PROFIT / LOSS</div><div class="big green" id="pnl">$0.00</div></div>
-<div class="card"><div class="label">TOTAL SIMULATED TRADES</div><div class="big purple" id="tradeCount">0</div></div>
+<div class="card"><div class="label">SIMULATED TRADES</div><div class="big purple" id="tradeCount">0</div></div>
 </div>
 
 <div class="section card" id="qxWalletPanel">
@@ -79,12 +84,6 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 <div class="note">Only the connected wallet signs. The app never receives your recovery phrase or private key. The fee account for the input token must be configured on the server; if it is missing or invalid, the swap build is blocked. BNB swaps remain disabled.</div>
 </div>
 
-<div class="section card">
-<div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Live Market Scanner</div><div class="note" style="margin:0">Real-time market snapshots from DEX Screener · Solana & BNB Chain</div></div><div><span class="market-status" id="marketStatus">Loading market data…</span> <button class="mini-btn" id="refreshMarket">REFRESH</button></div></div>
-<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>ASSET</th><th>CHAIN</th><th>PRICE USD</th><th>24H</th><th>LIQUIDITY</th><th>VOLUME 24H</th><th>TXNS 24H</th><th>ACTION</th></tr></thead><tbody id="marketRows"><tr><td colspan="8" class="empty">Fetching live market data…</td></tr></tbody></table></div>
-<div class="note">Market data is informational, may be delayed or incomplete, and is not an AI-generated buy/sell recommendation. Tokens are filtered for liquidity; this scanner does not execute trades.</div>
-</div>
-
 <div class="layout"><div>
 <div class="card"><div class="section-title">AI Engine Control</div><div class="engine"><div><div class="label">ENGINE STATUS</div><div class="engine-status purple" id="engineStatus">STOPPED</div></div><div class="pill">PAPER SIMULATION</div></div>
 <div class="actions"><button class="btn primary" id="startBtn">START ENGINE</button><button class="btn secondary" id="stopBtn" disabled>STOP ENGINE</button></div>
@@ -100,13 +99,12 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 </div>
 <div class="summary"><span>Estimated platform fee (0.50%)</span><strong id="feeEstimate">$0.01</strong></div>
 <div class="actions"><button class="btn primary" id="executeBtn">SIMULATE ORDER</button></div>
-<div class="note">Paper trading only. Selecting an asset from the live scanner fills its latest available market price. Manual price entry remains available.</div><div class="toast" id="tradeMessage"></div>
+<div class="note">Paper trading only. No market list is displayed. Enter the asset symbol and price manually; this panel is simulation only.</div><div class="toast" id="tradeMessage"></div>
 </div>
 <div class="section card"><div class="section-title">Open Positions</div><div class="table-wrap"><table><thead><tr><th>ASSET</th><th>NETWORK</th><th>QUANTITY</th><th>AVERAGE PRICE</th></tr></thead><tbody id="positions"><tr><td colspan="4" class="empty">No open positions</td></tr></tbody></table></div></div>
 </div>
 <div>
 <div class="card"><div class="section-title">Analysis Center</div>
-<div class="signal"><strong>MARKET DATA</strong><p id="marketAnalysis">Connecting to DEX Screener public market endpoints.</p></div>
 <div class="signal"><strong>STRATEGY STATUS</strong><p>No verified AI strategy is connected. Market snapshots are not trading signals.</p></div>
 <div class="signal"><strong>RISK MANAGEMENT</strong><p>Paper balance and position checks are enabled. No live orders or wallet access.</p></div></div>
 <div class="card section"><div class="section-title">Platform Fee Structure</div><div class="summary"><span>Buy fee</span><strong>0.50%</strong></div><div class="summary"><span>Sell fee</span><strong>0.50%</strong></div><div class="summary"><span>Monthly subscription</span><strong>FREE</strong></div><div class="note">Fees are simulated only. No real fee is collected.</div></div>
@@ -114,16 +112,16 @@ select,input{background:#0b0b15;color:white;border:1px solid var(--border);borde
 </div></div>
 
 <div class="section card"><div class="section-title">Transaction History</div><div class="table-wrap"><table><thead><tr><th>TIME</th><th>ASSET</th><th>NETWORK</th><th>SIDE</th><th>AMOUNT</th><th>FEE</th><th>STATUS</th></tr></thead><tbody id="history"><tr><td colspan="7" class="empty">No transactions yet</td></tr></tbody></table></div></div>
-</main><footer>QX AI TRADER · LIVE MARKET DATA · MANUAL SOLANA SWAPS</footer></div>
+</main><footer>QX AI TRADER · WALLET CONNECT · MANUAL SOLANA SWAPS</footer></div>
 
 <script>
 (()=>{"use strict";
-const FEE_RATE=.005, STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
+const FEE_RATE=.005, STORAGE_KEY="qx_ai_trader_v2";
 const API_BASE="https://qx-ai-trader.onrender.com";
 const apiUrl=path=>API_BASE+path;
 const $=id=>document.getElementById(id), money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let running=false, market=[], lastMarketAt=0, refreshBusy=false;
+let running=false;
 let state={cash:1000,realized:0,fees:0,trades:[],positions:{}};
 function load(){try{const s=JSON.parse(localStorage.getItem(STORAGE_KEY));if(s&&Number.isFinite(s.cash)&&s.positions&&Array.isArray(s.trades)&&Number.isFinite(s.realized))state=s;}catch(e){}}
 function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(e){}}
@@ -135,39 +133,6 @@ const pos=Object.entries(state.positions);$("positions").innerHTML=pos.length?po
 $("history").innerHTML=state.trades.length?state.trades.slice().reverse().slice(0,50).map(t=>`<tr><td>${safe(t.time)}</td><td>${safe(t.asset)}</td><td>${safe(t.network)}</td><td class="${t.side==="BUY"?"green":"red"}">${safe(t.side)}</td><td>${money(t.amount)}</td><td>${money(t.fee)}</td><td>SIMULATED</td></tr>`).join(""):'<tr><td colspan="7" class="empty">No transactions yet</td></tr>';
 }
 function msg(id,t){$(id).textContent=t;}
-const searches=[["solana","SOL/USDC"],["solana","BONK"],["solana","JUP"],["solana","WIF"],["solana","RAY"],["bsc","BNB/USDT"],["bsc","CAKE"],["bsc","FLOKI"],["bsc","XVS"]];
-async function searchPairs(chain,q){
-const url="https://api.dexscreener.com/latest/dex/search?q="+encodeURIComponent(q);
-const res=await fetch(url,{headers:{accept:"application/json"}});
-if(!res.ok)throw new Error("Market API returned HTTP "+res.status);
-const data=await res.json();return (data.pairs||[]).filter(p=>p.chainId===chain&&p.baseToken&&Number(p.priceUsd)>0&&Number(p.liquidity?.usd||0)>=10000);
-}
-function bestPerAsset(pairs){
-const map=new Map();for(const p of pairs){const key=p.chainId+":"+p.baseToken.symbol;const old=map.get(key);if(!old||Number(p.liquidity?.usd||0)>Number(old.liquidity?.usd||0))map.set(key,p);}return [...map.values()].sort((a,b)=>Number(b.volume?.h24||0)-Number(a.volume?.h24||0)).slice(0,30);
-}
-function fmtCompact(n){n=Number(n||0);if(n>=1e9)return "$"+(n/1e9).toFixed(2)+"B";if(n>=1e6)return "$"+(n/1e6).toFixed(2)+"M";if(n>=1e3)return "$"+(n/1e3).toFixed(1)+"K";return "$"+n.toFixed(0);}
-function fmtPrice(n){n=Number(n);if(!Number.isFinite(n))return "—";return n>=1?money(n):"$"+n.toPrecision(5);}
-function renderMarket(){
-if(!market.length)return;
-$("marketRows").innerHTML=market.map((p,i)=>{const ch=Number(p.priceChange?.h24||0),sym=p.baseToken.symbol||"?",img=p.info?.imageUrl||"",chain=p.chainId==="solana"?"Solana":"BNB Chain";
-return `<tr><td><span class="token-name">${img?`<img class="token-img" src="${safe(img)}" loading="lazy" onerror="this.style.display='none'">`:""}${safe(sym)}</span><div class="token-sub">${safe(p.baseToken.name||"")} · ${safe(p.dexId||"DEX")}</div></td><td>${chain}</td><td>${fmtPrice(p.priceUsd)}</td><td class="${ch>=0?"change-up":"change-down"}">${ch>=0?"+":""}${ch.toFixed(2)}%</td><td>${fmtCompact(p.liquidity?.usd)}</td><td>${fmtCompact(p.volume?.h24)}</td><td>${Number(p.txns?.h24?.buys||0)+Number(p.txns?.h24?.sells||0)}</td><td><button class="mini-btn" data-index="${i}">USE PRICE</button></td></tr>`;}).join("");
-$("marketRows").querySelectorAll("button[data-index]").forEach(btn=>btn.addEventListener("click",()=>{const p=market[Number(btn.dataset.index)];$("network").value=p.chainId;$("asset").value=p.baseToken.symbol;$("price").value=Number(p.priceUsd);msg("tradeMessage","Market price filled. This remains a paper-trading order.");$("price").focus();}));
-}
-async function refreshMarket(){
-if(refreshBusy)return;refreshBusy=true;$("marketStatus").textContent="Refreshing…";
-try{
-const results=await Promise.allSettled(searches.map(([c,q])=>searchPairs(c,q)));
-const all=results.filter(r=>r.status==="fulfilled").flatMap(r=>r.value);
-const errors=results.filter(r=>r.status==="rejected");
-market=bestPerAsset(all);lastMarketAt=Date.now();renderMarket();
-$("systemState").textContent=market.length?"LIVE DATA CONNECTED":"MARKET DATA EMPTY";
-$("marketStatus").textContent=market.length?`${market.length} liquid pairs · updated ${new Date().toLocaleTimeString()}`:"No qualifying pairs returned";
-$("marketAnalysis").textContent=market.length?`Received ${market.length} liquid market pairs across Solana and BNB Chain from DEX Screener. This is market data only, not an AI signal.`:"No market pairs passed the liquidity filter. Try refresh later.";
-if(errors.length)msg("marketStatus",`${market.length} pairs · ${errors.length} query errors · partial results`);
-}catch(e){$("systemState").textContent="MARKET DATA ERROR";$("marketStatus").textContent="Unable to load market data";$("marketAnalysis").textContent="Market API request failed. Check connection or retry."; }
-finally{refreshBusy=false;}
-}
-$("refreshMarket").addEventListener("click",refreshMarket);
 $("startBtn").addEventListener("click",()=>{running=true;msg("engineMessage","Paper trading enabled. No real orders will be placed.");render();});
 $("stopBtn").addEventListener("click",()=>{running=false;msg("engineMessage","Paper trading stopped.");render();});
 function updateFee(){const a=Number($("amount").value);$("feeEstimate").textContent=money(a>0?a*FEE_RATE:0);}
@@ -184,7 +149,7 @@ else{if(!p||p.quantity+1e-10<qty){msg("tradeMessage","Insufficient simulated ass
 state.fees+=fee;state.trades.push({time:new Date().toLocaleString(),asset,network:network==="solana"?"Solana":"BNB Chain",side:side.toUpperCase(),amount,fee,price,quantity:qty});if(state.trades.length>500)state.trades.shift();save();render();msg("tradeMessage",side.toUpperCase()+" simulation completed. Fee: "+money(fee));
 });
 $("language").addEventListener("change",()=>{const ar=$("language").value==="ar";document.documentElement.lang=ar?"ar":"en";document.documentElement.dir=ar?"rtl":"ltr";});
-load();updateFee();render();refreshMarket();setInterval(()=>{if(Date.now()-lastMarketAt>=REFRESH_MS)refreshMarket();},REFRESH_MS);
+load();updateFee();render();
 })();
 </script>
 
@@ -300,3 +265,395 @@ $('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener
 </script>
 
 </body></html>
+
+
+FILE 2 — server.js
+Replace the complete server.js with this full file:
+
+'use strict';
+
+// QX AI TRADER API
+// Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
+// This server NEVER stores wallet private keys, signs transactions, broadcasts
+// swaps, or transfers platform fees. The connected wallet must review and sign.
+
+const express = require('express');
+const path = require('path');
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
+const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
+const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const ZEROX_API_KEY = process.env.ZEROX_API_KEY || '';
+const BSC_CHAIN_ID = 56;
+const BSC_NATIVE_TOKEN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+const BSC_ALLOWANCE_HOLDER = '0x0000000000001ff3684f28c67538d4d072c22734';
+const PLATFORM_FEE_BPS = 50; // 50 bps = 0.50% per executed swap, when fee config is valid.
+const OWNER_FEE_WALLETS = Object.freeze({
+  solana: '5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj',
+  bsc: '0x8d0b6F852D7bBE5B9c97c52C38D3e9184Edb10CE'
+});
+const TOKEN_PROGRAMS = new Set([
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+]);
+
+// Configure pre-created SPL token accounts owned by the Solana fee wallet.
+// Example: SOLANA_FEE_ACCOUNTS='{"So11111111111111111111111111111111111111112":"<token-account>"}'
+// Each account is verified against the RPC on every build. Never put secrets here.
+let SOLANA_FEE_ACCOUNTS = {};
+try {
+  const parsed = JSON.parse(process.env.SOLANA_FEE_ACCOUNTS || '{}');
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) SOLANA_FEE_ACCOUNTS = parsed;
+} catch (_) {
+  console.error('Invalid SOLANA_FEE_ACCOUNTS JSON. Solana fee builds will fail closed.');
+}
+
+app.disable('x-powered-by');
+// GitHub Pages hosts the static UI separately from this Node API. Allow only
+// explicitly configured browser origins; never use wildcard credentialed CORS.
+const CORS_ORIGINS = new Set((process.env.CORS_ORIGINS || 'https://jhsmj5d6tc-cmd.github.io,http://localhost:3000,http://127.0.0.1:3000')
+  .split(',').map(value => value.trim()).filter(Boolean));
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && CORS_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Accept');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(origin && CORS_ORIGINS.has(origin) ? 204 : 403);
+  next();
+});
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store'
+  });
+  next();
+});
+app.use(express.json({ limit: '32kb', strict: true }));
+
+// Small per-process throttle for public API endpoints. Use an edge/WAF limiter
+// as well when deploying multiple instances.
+const rateBuckets = new Map();
+app.use('/api/', (req, res, next) => {
+  const now = Date.now();
+  const key = `${req.ip || 'unknown'}:${req.path}`;
+  const bucket = rateBuckets.get(key) || { start: now, count: 0 };
+  if (now - bucket.start > 60_000) { bucket.start = now; bucket.count = 0; }
+  bucket.count += 1;
+  rateBuckets.set(key, bucket);
+  if (bucket.count > 90) return res.status(429).json({ error: 'RATE_LIMITED', message: 'Please retry in one minute.' });
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (now - v.start > 120_000) rateBuckets.delete(k);
+  }
+  next();
+});
+
+function validSolanaAddress(value) {
+  return typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+}
+function validEvmAddress(value) {
+  return typeof value === 'string' && /^0x[a-fA-F0-9]{40}$/.test(value);
+}
+function validBscToken(value) {
+  return value === BSC_NATIVE_TOKEN || validEvmAddress(value);
+}
+function isHexData(value) {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]+$/.test(value);
+}
+function validUnsignedAmount(value) {
+  return typeof value === 'string' && /^[1-9][0-9]{0,39}$/.test(value);
+}
+function feeAccountForMint(mint) {
+  const account = SOLANA_FEE_ACCOUNTS[mint];
+  return validSolanaAddress(account) ? account : null;
+}
+
+// Check that the provider's integer fee is within one smallest token unit
+// of the requested basis-point rate, using the amount denominated in feeToken.
+function feeMatchesBps(feeAmount, baseAmount, bps) {
+  if (typeof feeAmount !== 'string' || !/^[0-9]+$/.test(feeAmount) ||
+      typeof baseAmount !== 'string' || !/^[1-9][0-9]*$/.test(baseAmount)) return false;
+  const actual = BigInt(feeAmount) * 10000n;
+  const expected = BigInt(baseAmount) * BigInt(bps);
+  const difference = actual > expected ? actual - expected : expected - actual;
+  return difference <= 10000n;
+}
+
+function decodeBase58(value) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = 0n;
+  for (const char of value) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) throw new Error('INVALID_BASE58');
+    number = number * 58n + BigInt(digit);
+  }
+  let hex = number.toString(16);
+  if (hex.length % 2) hex = `0${hex}`;
+  const body = number === 0n ? Buffer.alloc(0) : Buffer.from(hex, 'hex');
+  let zeroes = 0;
+  while (zeroes < value.length && value[zeroes] === '1') zeroes += 1;
+  return Buffer.concat([Buffer.alloc(zeroes), body]);
+}
+
+async function rpcRequest(url, method, params) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    signal: AbortSignal.timeout(12_000)
+  });
+  if (!response.ok) throw new Error(`RPC_HTTP_${response.status}`);
+  const payload = await response.json();
+  if (payload.error) throw new Error(payload.error.message || 'RPC_ERROR');
+  return payload.result;
+}
+
+async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
+  const result = await rpcRequest(SOLANA_RPC_URL, 'getAccountInfo', [accountAddress, { encoding: 'base64', commitment: 'confirmed' }]);
+  const value = result && result.value;
+  if (!value || !Array.isArray(value.data) || typeof value.data[0] !== 'string') {
+    throw new Error('FEE_TOKEN_ACCOUNT_NOT_FOUND');
+  }
+  if (!TOKEN_PROGRAMS.has(value.owner)) throw new Error('FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
+  const raw = Buffer.from(value.data[0], 'base64');
+  // SPL token account base layout: mint[0..32], owner[32..64], state[108].
+  if (raw.length < 165) throw new Error('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  const mintBytes = decodeBase58(expectedMint);
+  const ownerBytes = decodeBase58(OWNER_FEE_WALLETS.solana);
+  if (mintBytes.length !== 32 || ownerBytes.length !== 32) throw new Error('INVALID_SOLANA_ADDRESS_BYTES');
+  if (!raw.subarray(0, 32).equals(mintBytes)) throw new Error('FEE_TOKEN_ACCOUNT_MINT_MISMATCH');
+  if (!raw.subarray(32, 64).equals(ownerBytes)) throw new Error('FEE_TOKEN_ACCOUNT_OWNER_MISMATCH');
+  if (raw[108] !== 1 && raw[108] !== 2) throw new Error('FEE_TOKEN_ACCOUNT_NOT_INITIALIZED');
+  return { account: accountAddress, mint: expectedMint, owner: OWNER_FEE_WALLETS.solana, tokenProgram: value.owner };
+}
+
+app.get('/api/status', (_req, res) => {
+  res.json({
+    project: 'QX AI TRADER', status: 'online',
+    mode: 'paper-engine-with-client-wallet-signed-solana-swaps',
+    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, balanceReading: true,
+    networks: ['Solana', 'BNB Chain'],
+    fees: { buy: 0.50, sell: 0.50, unit: 'percent', basisPoints: PLATFORM_FEE_BPS },
+    feeWallets: OWNER_FEE_WALLETS,
+    solanaSwapBuildReady: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    bscSwapBuildReady: Boolean(ZEROX_API_KEY),
+    bscLiveTradingEnabled: false,
+    notice: 'The server only builds and validates quotes. Solana signing and submission happen in the connected wallet after explicit user approval.'
+  });
+});
+
+app.get('/api/wallet/solana/:address', async (req, res) => {
+  const address = req.params.address;
+  if (!validSolanaAddress(address)) return res.status(400).json({ error: 'INVALID_SOLANA_ADDRESS' });
+  try {
+    const result = await rpcRequest(SOLANA_RPC_URL, 'getBalance', [address, { commitment: 'confirmed' }]);
+    return res.json({ network: 'Solana', address, lamports: result.value, balance: result.value / 1e9, unit: 'SOL' });
+  } catch (error) {
+    return res.status(502).json({ error: 'SOLANA_RPC_UNAVAILABLE', message: error.message });
+  }
+});
+
+app.get('/api/wallet/bsc/:address', async (req, res) => {
+  const address = req.params.address;
+  if (!validEvmAddress(address)) return res.status(400).json({ error: 'INVALID_BSC_ADDRESS' });
+  try {
+    const [chainId, result] = await Promise.all([
+      rpcRequest(BSC_RPC_URL, 'eth_chainId', []),
+      rpcRequest(BSC_RPC_URL, 'eth_getBalance', [address, 'latest'])
+    ]);
+    if (chainId !== '0x38') throw new Error('BSC_RPC_WRONG_CHAIN');
+    const wei = BigInt(result);
+    const whole = wei / 10n ** 18n;
+    const fraction = wei % 10n ** 18n;
+    const balance = `${whole}.${fraction.toString().padStart(18, '0').replace(/0+$/, '') || '0'}`;
+    return res.json({ network: 'BNB Chain', chainId: 56, address, balance, unit: 'BNB' });
+  } catch (error) {
+    return res.status(502).json({ error: 'BSC_RPC_UNAVAILABLE', message: error.message });
+  }
+});
+
+// Returns an unsigned 0x Swap API v2 quote for BNB Smart Chain (chainId 56).
+// The quote must contain the requested 0.50% integrator fee and target the
+// official BSC AllowanceHolder. This endpoint never signs or broadcasts.
+app.post('/api/bsc/build', async (req, res) => {
+  if (!ZEROX_API_KEY) {
+    return res.status(503).json({ error: 'ZEROX_API_KEY_MISSING', message: 'Configure ZEROX_API_KEY in the server environment. Do not put it in the frontend.' });
+  }
+  const { sellToken, buyToken, sellAmount, taker, feeToken, slippageBps = 50 } = req.body || {};
+  if (!validBscToken(sellToken) || !validBscToken(buyToken) ||
+      sellToken.toLowerCase() === buyToken.toLowerCase() ||
+      !validEvmAddress(taker) || !validUnsignedAmount(sellAmount)) {
+    return res.status(400).json({ error: 'INVALID_BSC_SWAP_PARAMETERS' });
+  }
+  if (!validBscToken(feeToken) ||
+      (feeToken.toLowerCase() !== sellToken.toLowerCase() && feeToken.toLowerCase() !== buyToken.toLowerCase())) {
+    return res.status(400).json({ error: 'INVALID_FEE_TOKEN', message: 'feeToken must equal sellToken or buyToken.' });
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 300) {
+    return res.status(400).json({ error: 'INVALID_SLIPPAGE', message: 'Slippage must be between 10 and 300 bps.' });
+  }
+
+  try {
+    const chainId = await rpcRequest(BSC_RPC_URL, 'eth_chainId', []);
+    if (chainId !== '0x38') throw new Error('BSC_RPC_WRONG_CHAIN');
+
+    // Reject fake/non-contract ERC-20 addresses before requesting a firm quote.
+    for (const token of new Set([sellToken, buyToken].filter(t => t.toLowerCase() !== BSC_NATIVE_TOKEN))) {
+      const code = await rpcRequest(BSC_RPC_URL, 'eth_getCode', [token, 'latest']);
+      if (typeof code !== 'string' || code === '0x' || /^0x0+$/.test(code)) {
+        throw new Error('BSC_TOKEN_CONTRACT_NOT_FOUND');
+      }
+    }
+
+    const params = new URLSearchParams({
+      chainId: String(BSC_CHAIN_ID),
+      sellToken,
+      buyToken,
+      sellAmount,
+      taker,
+      swapFeeRecipient: OWNER_FEE_WALLETS.bsc,
+      swapFeeBps: String(PLATFORM_FEE_BPS),
+      swapFeeToken: feeToken,
+      slippageBps: String(slippageBps)
+    });
+    const upstream = await fetch(`https://api.0x.org/swap/allowance-holder/quote?${params.toString()}`, {
+      headers: { '0x-api-key': ZEROX_API_KEY, '0x-version': 'v2', accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      return res.status(502).json({ error: 'ZEROX_QUOTE_FAILED', upstreamStatus: upstream.status,
+        details: payload && payload.message ? payload.message : payload });
+    }
+
+    const tx = payload.transaction || {};
+    const fee = payload.fees && payload.fees.integratorFee;
+    const feeBaseAmount = feeToken.toLowerCase() === sellToken.toLowerCase()
+      ? sellAmount
+      : payload.buyAmount;
+
+    if (payload.chainId !== undefined && Number(payload.chainId) !== BSC_CHAIN_ID) {
+      return res.status(502).json({ error: 'ZEROX_WRONG_CHAIN' });
+    }
+    if (!validEvmAddress(tx.to) || tx.to.toLowerCase() !== BSC_ALLOWANCE_HOLDER ||
+        !isHexData(tx.data) || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]*$/.test(tx.value) ||
+        !fee || typeof fee.amount !== 'string' || BigInt(fee.amount) <= 0n ||
+        typeof fee.token !== 'string' || fee.token.toLowerCase() !== feeToken.toLowerCase() ||
+        !feeMatchesBps(fee.amount, feeBaseAmount, PLATFORM_FEE_BPS)) {
+      return res.status(502).json({ error: 'ZEROX_QUOTE_VALIDATION_FAILED',
+        message: 'The quote did not pass the 0.50% platform fee and expected BNB AllowanceHolder checks. No build was returned.' });
+    }
+
+    return res.json({
+      network: 'BNB Chain', chainId: BSC_CHAIN_ID,
+      mode: 'unsigned-build-only', realTradingEnabled: false,
+      platformFeeBps: PLATFORM_FEE_BPS, platformFeePercent: 0.50,
+      feeRecipient: OWNER_FEE_WALLETS.bsc,
+      fee: { amount: fee.amount, token: fee.token, type: fee.type || 'volume' },
+      allowanceTarget: payload.allowanceTarget || (payload.issues && payload.issues.allowance && payload.issues.allowance.spender) || BSC_ALLOWANCE_HOLDER,
+      quote: payload,
+      warning: 'Unsigned quote only. Review token approvals, fee, slippage, gas and transaction details; obtain explicit wallet approval before signing and broadcasting.'
+    });
+  } catch (error) {
+    const known = new Set(['BSC_RPC_WRONG_CHAIN', 'BSC_TOKEN_CONTRACT_NOT_FOUND']);
+    const status = known.has(error.message) ? 422 : 502;
+    return res.status(status).json({ error: known.has(error.message) ? error.message : 'BSC_BUILD_UNAVAILABLE', message: error.message });
+  }
+});
+
+// Returns an unsigned Jupiter Swap V2 build. The fee token account is checked
+// on-chain for mint + owner + initialization before requesting the build.
+app.post('/api/solana/build', async (req, res) => {
+  if (!JUPITER_API_KEY) {
+    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY in the server environment.' });
+  }
+  const { inputMint, outputMint, amount, taker, feeMint, slippageBps = 50 } = req.body || {};
+  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) || inputMint === outputMint ||
+      !validSolanaAddress(taker) || !validUnsignedAmount(amount)) {
+    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+  }
+  if (feeMint !== inputMint && feeMint !== outputMint) {
+    return res.status(400).json({ error: 'INVALID_FEE_MINT', message: 'feeMint must be the input or output token mint.' });
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 300) {
+    return res.status(400).json({ error: 'INVALID_SLIPPAGE', message: 'Slippage must be between 10 and 300 bps.' });
+  }
+  const feeAccount = feeAccountForMint(feeMint);
+  if (!feeAccount) {
+    return res.status(503).json({ error: 'FEE_TOKEN_ACCOUNT_NOT_CONFIGURED', feeMint,
+      message: 'No configured fee token account for this mint. No swap build was requested.' });
+  }
+  try {
+    const verifiedFeeAccount = await verifySolanaFeeTokenAccount(feeAccount, feeMint);
+    const params = new URLSearchParams({
+      inputMint, outputMint, amount, taker, feeAccount,
+      platformFeeBps: String(PLATFORM_FEE_BPS),
+      slippageBps: String(slippageBps), transactionVersion: '0'
+    });
+    const upstream = await fetch(`https://api.jup.ag/swap/v2/build?${params.toString()}`, {
+      headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status, details: payload });
+    if (!payload.swapInstruction || !payload.blockhashWithMetadata) {
+      return res.status(502).json({ error: 'INVALID_JUPITER_BUILD_RESPONSE' });
+    }
+    return res.json({
+      mode: 'unsigned-build-only', realTradingEnabled: false,
+      platformFeeBps: PLATFORM_FEE_BPS, platformFeePercent: 0.50,
+      feeMint, verifiedFeeAccount, build: payload,
+      warning: 'Unsigned instructions only. Client must inspect, simulate, and obtain explicit wallet signature before broadcast.'
+    });
+  } catch (error) {
+    const known = new Set([
+      'FEE_TOKEN_ACCOUNT_NOT_FOUND', 'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
+      'FEE_TOKEN_ACCOUNT_DATA_INVALID', 'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
+      'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH', 'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED',
+      'INVALID_SOLANA_ADDRESS_BYTES'
+    ]);
+    const status = known.has(error.message) ? 422 : 502;
+    return res.status(status).json({ error: known.has(error.message) ? error.message : 'SOLANA_BUILD_UNAVAILABLE', message: error.message });
+  }
+});
+
+app.get('/api/config/public', (_req, res) => {
+  res.json({
+    networks: {
+      solana: { name: 'Solana Mainnet', feeWalletOwner: OWNER_FEE_WALLETS.solana },
+      bsc: { name: 'BNB Smart Chain', chainId: 56, feeWallet: OWNER_FEE_WALLETS.bsc }
+    },
+    platformFees: { buyPercent: 0.50, sellPercent: 0.50, basisPoints: PLATFORM_FEE_BPS },
+    manualSolanaSwapEnabled: Boolean(JUPITER_API_KEY && Object.keys(SOLANA_FEE_ACCOUNTS).length),
+    serverSideSigningEnabled: false,
+    bscLiveTradingEnabled: false,
+    solanaBuildEndpoint: '/api/solana/build',
+    bscBuildEnabled: Boolean(ZEROX_API_KEY),
+    bscBuildEndpoint: '/api/bsc/build'
+  });
+});
+
+app.get('/', (_req, res, next) => {
+  res.sendFile(path.join(__dirname, 'index.html'), error => { if (error) next(error); });
+});
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'API_ROUTE_NOT_FOUND' });
+  return res.status(404).send('Not found');
+});
+app.use((error, _req, res, _next) => {
+  console.error('QX server error:', error.message);
+  res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+});
+
+app.listen(PORT, () => {
+  console.log(`QX AI TRADER API listening on port ${PORT}`);
+  console.log('Solana swap builds are unsigned and require on-chain verified fee token accounts.');
+  console.log(`BNB unsigned quote builds ${ZEROX_API_KEY ? 'enabled' : 'disabled (ZEROX_API_KEY missing)'}.`);
+  console.log('Server-side signing and broadcasting remain disabled; Solana swaps require explicit connected-wallet approval.');
+});
