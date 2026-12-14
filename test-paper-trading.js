@@ -99,6 +99,18 @@ test(() => {
 }, 'market marks trigger stop-loss signal and daily loss halt');
 
 test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
+  placeOrder(a, { asset:'TOKEN-RESET', side:'buy', referencePriceUsd:10, notionalUsd:50,
+    slippageBps:0, idempotencyKey:key(17) }, now);
+  updateMarks(a, { 'TOKEN-RESET':7.9 }, now);
+  assert.equal(a.status, 'stopped');
+  const nextDay = new Date('2026-12-15T00:01:00.000Z');
+  const resumed = updateMarks(a, { 'TOKEN-RESET':7.9 }, nextDay);
+  assert.equal(resumed.status, 'active');
+  assert.equal(a.stopReason, null);
+}, 'daily loss pause automatically resets on the next UTC day');
+
+test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:20 }, now);
   placeOrder(a, { asset:'TOKEN-DAY', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(11) }, now);
   const nextDay = new Date('2026-12-15T12:00:00.000Z');
