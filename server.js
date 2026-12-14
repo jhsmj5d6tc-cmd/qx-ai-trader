@@ -1273,7 +1273,7 @@ async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) 
       Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
       Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
       Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10
+      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5
     );
     if (!candidate) {
       return {
@@ -1832,7 +1832,7 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10)) &&
+        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5)) &&
         Number(item.change24h) > -2 &&
         (!Number.isFinite(item.change1h) || item.change1h >= -1) &&
         (!Number.isFinite(item.change5m) || item.change5m >= -0.5) &&
