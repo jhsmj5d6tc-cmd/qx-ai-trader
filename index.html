@@ -27,7 +27,7 @@
   <div class="message" id="qxWalletMessage" aria-live="polite">Choose your network and wallet.</div>
   <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
  </section>
- <section class="panel">
+ <section class="panel" id="liveAuthorizationPanel" style="display:none">
   <div class="panel-title">Trading Overview</div>
   <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="1" step="1" placeholder="Enter amount" inputmode="decimal"></div>
   <div class="field"><label for="riskLevel">RISK LEVEL</label><select id="riskLevel"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
