@@ -1,14 +1,15 @@
 {
-  "name": "qx-ai-trader",
-  "version": "0.4.0",
+  "name": "qx-ai-trader-api",
+  "version": "1.0.1",
   "private": true,
-  "description": "QX AI TRADER API",
+  "description": "QX AI TRADER API server",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node --check server.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.0.0"
   },
   "dependencies": {
     "ethers": "6.15.0",
