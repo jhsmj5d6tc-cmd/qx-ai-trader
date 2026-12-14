@@ -108,10 +108,11 @@ function placeOrder(account, input, now = new Date()) {
   const side = input.side;
   if (!['buy','sell'].includes(side)) fail('INVALID_SIDE', 'Side must be buy or sell.');
   const referencePriceUsd = money(input.referencePriceUsd, 'referencePriceUsd');
-  const notionalUsd = money(input.notionalUsd, 'notionalUsd');
+  let notionalUsd = money(input.notionalUsd, 'notionalUsd');
   const slippageBps = Number(input.slippageBps ?? account.maxSlippageBps);
   if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > account.maxSlippageBps) fail('SLIPPAGE_LIMIT_EXCEEDED', 'Requested slippage exceeds the account limit.');
-  if (notionalUsd > account.maxTradeUsd) fail('TRADE_LIMIT_EXCEEDED', 'Order exceeds the per-trade virtual risk limit.');
+  const closingPosition = side === 'sell' && input.closePosition === true;
+  if (notionalUsd > account.maxTradeUsd && !closingPosition) fail('TRADE_LIMIT_EXCEEDED', 'Order exceeds the per-trade virtual risk limit.');
   const today = new Date(now).toISOString().slice(0,10);
   if (today !== account.day) {
     account.day = today;
@@ -122,9 +123,16 @@ function placeOrder(account, input, now = new Date()) {
     fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. New paper buy orders are not allowed.');
   }
   const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
-  const feeUsd = round(notionalUsd * account.feeBps / 10000);
   let quantity = notionalUsd / fillPriceUsd;
   const existing = account.positions[asset];
+  if (closingPosition) {
+    if (!existing || existing.quantity <= 0) fail('NO_PAPER_POSITION', 'No open paper position exists for this asset.');
+    quantity = existing.quantity;
+    // Derive proceeds from the exact held quantity so a full exit cannot
+    // exceed the position because USD micro-unit rounding rounded upward.
+    notionalUsd = Math.max(0.000001, round(quantity * fillPriceUsd));
+  }
+  const feeUsd = round(notionalUsd * account.feeBps / 10000);
   if (side === 'buy') {
     if (!existing && Object.keys(account.positions).length >= account.maxOpenPositions) fail('MAX_OPEN_POSITIONS_REACHED', 'Maximum open paper positions reached.');
     const totalDebit = round(notionalUsd + feeUsd);
@@ -142,7 +150,7 @@ function placeOrder(account, input, now = new Date()) {
     }
   } else {
     if (!existing || existing.quantity <= 0) fail('NO_PAPER_POSITION', 'No open paper position exists for this asset.');
-    let sellQty = notionalUsd / fillPriceUsd;
+    let sellQty = closingPosition ? existing.quantity : notionalUsd / fillPriceUsd;
     // Round-off at USD micro-unit precision can put a full-position exit a
     // fraction above the held quantity. Clamp only that negligible overage.
     const quantityTolerance = Math.max(1e-12, existing.quantity * 1e-6);
