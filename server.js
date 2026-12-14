@@ -1781,7 +1781,7 @@ async function runPaperAutoCycle(session, engine) {
       if (!(notionalUsd > 0)) continue;
       await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
         asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
-        notionalUsd, slippageBps: 50,
+        notionalUsd, slippageBps: 50, closePosition: true,
         idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
       }));
       engine.lastAction = (position.exitSignal || 'DAILY_LOSS_EXIT') + ':' + position.asset.slice(0, 8);
