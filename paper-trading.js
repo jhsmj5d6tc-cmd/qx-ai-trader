@@ -123,7 +123,7 @@ function placeOrder(account, input, now = new Date()) {
   }
   const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
   const feeUsd = round(notionalUsd * account.feeBps / 10000);
-  const quantity = notionalUsd / fillPriceUsd;
+  let quantity = notionalUsd / fillPriceUsd;
   const existing = account.positions[asset];
   if (side === 'buy') {
     if (!existing && Object.keys(account.positions).length >= account.maxOpenPositions) fail('MAX_OPEN_POSITIONS_REACHED', 'Maximum open paper positions reached.');
@@ -142,7 +142,14 @@ function placeOrder(account, input, now = new Date()) {
     }
   } else {
     if (!existing || existing.quantity <= 0) fail('NO_PAPER_POSITION', 'No open paper position exists for this asset.');
-    const sellQty = notionalUsd / fillPriceUsd;
+    let sellQty = notionalUsd / fillPriceUsd;
+    // Round-off at USD micro-unit precision can put a full-position exit a
+    // fraction above the held quantity. Clamp only that negligible overage.
+    const quantityTolerance = Math.max(1e-12, existing.quantity * 1e-6);
+    if (sellQty > existing.quantity && sellQty <= existing.quantity + quantityTolerance) {
+      sellQty = existing.quantity;
+      quantity = existing.quantity;
+    }
     if (sellQty > existing.quantity) fail('SELL_EXCEEDS_POSITION', 'Sell order exceeds the open paper position.');
     const fraction = sellQty / existing.quantity;
     const costReleased = round(existing.costBasisUsd * fraction);
