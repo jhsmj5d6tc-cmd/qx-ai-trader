@@ -1791,7 +1791,7 @@ function paperEngineStatus(session) {
   return { running: Boolean(engine && engine.running), intervalMs: PAPER_AUTO_INTERVAL_MS,
     mode: 'PAPER', liveExecutionEnabled: false };
 }
-async function runPaperAutoCycle(engineSession, engine) {
+async function runPaperAutoCycle(session, engine) {
   if (engine.stopped || session.expiresAt <= Date.now()) {
     engine.stopped = true;
     engine.running = false;
