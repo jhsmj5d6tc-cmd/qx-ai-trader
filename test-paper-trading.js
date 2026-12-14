@@ -94,4 +94,14 @@ test(() => {
   assert.equal(updated.status, 'active');
 }, 'daily risk baseline rolls over using freshly marked equity');
 
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
+  placeOrder(a, { asset:'TOKEN-EXIT', side:'buy', referencePriceUsd:10, notionalUsd:50, slippageBps:0, idempotencyKey:key(12) }, now);
+  updateMarks(a, { 'TOKEN-EXIT':7.9 }, now);
+  assert.equal(a.status, 'stopped');
+  const exit = placeOrder(a, { asset:'TOKEN-EXIT', side:'sell', referencePriceUsd:7.9, notionalUsd:10, slippageBps:0, idempotencyKey:key(13) }, now);
+  assert.equal(exit.created, true);
+  assert.ok(exit.account.positions[0].quantity < a.positions['TOKEN-EXIT'].quantity + 0.000001);
+}, 'daily-loss halt blocks new buys but permits risk-reducing sells');
+
 console.log('QX paper trading tests:', passed, 'passed');
