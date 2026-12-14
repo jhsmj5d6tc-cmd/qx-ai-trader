@@ -135,9 +135,11 @@ async function reserveAiBudget() {
   }
   return requestId;
 }
-async function settleAiBudget(requestId, usage) {
-  let actualUsd = QX_AI_RESERVATION_USD; // Conservative fallback if usage is absent.
-  if (usage && Number.isFinite(usage.input_tokens) && Number.isFinite(usage.output_tokens)) {
+async function settleAiBudget(requestId, usage, actualUsdOverride = null) {
+  let actualUsd = QX_AI_RESERVATION_USD; // Conservative fallback only when provider outcome is unknown.
+  if (Number.isFinite(actualUsdOverride)) {
+    actualUsd = Math.max(0, Math.min(QX_AI_RESERVATION_USD, actualUsdOverride));
+  } else if (usage && Number.isFinite(usage.input_tokens) && Number.isFinite(usage.output_tokens)) {
     const inputTokens = Math.max(0, usage.input_tokens);
     const outputTokens = Math.max(0, usage.output_tokens);
     const cachedTokens = Math.min(inputTokens, Math.max(0,
@@ -146,7 +148,7 @@ async function settleAiBudget(requestId, usage) {
     // output $10. Add a 10% cushion for price/usage rounding.
     actualUsd = (((inputTokens - cachedTokens) * 2) + (cachedTokens * 0.10) + (outputTokens * 10)) / 1000000;
     actualUsd = Math.ceil(actualUsd * 1.10 * 100000000) / 100000000;
-    actualUsd = Math.min(QX_AI_RESERVATION_USD, Math.max(0.00000001, actualUsd));
+    actualUsd = Math.min(QX_AI_RESERVATION_USD, Math.max(0, actualUsd));
   }
   const settled = await supabaseBudgetRpc('qx_ai_budget_settle', {
     p_request_id: requestId,
@@ -165,12 +167,35 @@ async function callOpenAIWithBudget(requestBody) {
       body: JSON.stringify(requestBody)
     });
     const payload = await upstream.json().catch(() => ({}));
+
+    if (!upstream.ok) {
+      const providerError = payload && payload.error && typeof payload.error === 'object' ? payload.error : {};
+      const diagnostic = {
+        status: upstream.status,
+        type: typeof providerError.type === 'string' ? providerError.type.slice(0, 80) : null,
+        code: typeof providerError.code === 'string' ? providerError.code.slice(0, 120) : null,
+        message: typeof providerError.message === 'string' ? providerError.message.slice(0, 240) : null,
+        retryAfter: upstream.headers.get('retry-after'),
+        requestId: upstream.headers.get('x-request-id'),
+        remainingRequests: upstream.headers.get('x-ratelimit-remaining-requests'),
+        remainingTokens: upstream.headers.get('x-ratelimit-remaining-tokens')
+      };
+      console.error('OpenAI API request rejected:', JSON.stringify(diagnostic));
+      // A rejected HTTP response is not a completed model inference. Release
+      // its reservation as zero instead of charging the conservative fallback.
+      settlementAttempted = true;
+      await settleAiBudget(requestId, null, 0);
+      return { upstream, payload };
+    }
+
     settlementAttempted = true;
     await settleAiBudget(requestId, payload.usage);
     return { upstream, payload };
   } catch (error) {
     if (!settlementAttempted) {
       settlementAttempted = true;
+      // If the connection fails before an HTTP response arrives, the provider
+      // outcome is unknown. Keep the conservative reservation to avoid undercounting.
       try { await settleAiBudget(requestId, null); }
       catch (settlementError) { console.error('AI budget reservation remains pending:', settlementError.message); }
     }
@@ -628,6 +653,13 @@ app.post('/api/engine/config', requireWalletSession, (req, res) => {
 });
 
 app.post('/api/engine/start', requireWalletSession, (_req, res) => {
+  // A server-side environment kill switch must not be bypassable by a browser request.
+  if (process.env.QX_INTERNAL_ENGINE_ENABLED === 'false') {
+    internalEngine.enabled = false;
+    if (internalEngineTimer) clearInterval(internalEngineTimer);
+    internalEngineTimer = null;
+    return res.status(423).json({ ok: false, enabled: false, error: 'ENGINE_DISABLED_BY_SERVER', message: 'Internal engine is disabled by server configuration.' });
+  }
   if (internalEngine.enabled) return res.json({ ok: true, enabled: true, message: 'Internal market discovery is already running. Live trading remains disabled.' });
   internalEngine.enabled = true;
   startInternalEngine();
