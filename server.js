@@ -1818,7 +1818,17 @@ async function runPaperAutoCycle(session, engine) {
         (Number.isFinite(market.change1h) && market.change1h <= -4) ||
         (Number(market.sells24h) > Number(market.buys24h) * 1.4)
       );
-      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit) continue;
+      // Scalping exit: close after a small move in either direction, or after
+      // a short maximum holding window. Fees are still fully booked in the ledger.
+      const entryPrice = Number(position.averageEntryPriceUsd);
+      const livePrice = Number(market && market.priceUsd);
+      const movePct = entryPrice > 0 && livePrice > 0
+        ? Math.abs((livePrice / entryPrice - 1) * 100) : 0;
+      const smallMoveExit = movePct >= 0.15;
+      const openedAtMs = Date.parse(position.openedAt || '');
+      const timeExit = Number.isFinite(openedAtMs) && Date.now() - openedAtMs >= 45000;
+      const scalpExit = smallMoveExit || timeExit;
+      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit && !scalpExit) continue;
       const quote = await fetchPaperQuote(session.network, position.asset);
       const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
       if (!(notionalUsd > 0)) continue;
@@ -1827,7 +1837,7 @@ async function runPaperAutoCycle(session, engine) {
         notionalUsd, slippageBps: 50, closePosition: true,
         idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
       }));
-      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : 'MOMENTUM_EXIT:') + position.asset.slice(0, 8);
+      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : smallMoveExit ? 'SCALP_MICRO_EXIT:' : 'SCALP_TIME_EXIT:') + position.asset.slice(0, 8);
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
