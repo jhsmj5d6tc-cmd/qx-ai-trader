@@ -92,11 +92,12 @@ test(() => {
   const marked = updateMarks(a, { 'TOKEN-RISK':7.9 }, now);
   assert.equal(marked.status, 'stopped');
   assert.equal(marked.stopReason, 'DAILY_LOSS_LIMIT_REACHED');
-  assert.equal(marked.positions[0].exitSignal, 'STOP_LOSS');
+  assert.equal(marked.positions[0].exitSignal, null);
+  assert.equal(marked.positions.length, 1);
   assert.throws(() => placeOrder(a, { asset:'TOKEN-NEW', side:'buy', referencePriceUsd:1, notionalUsd:5, idempotencyKey:key(10) }, now), e => e.code === 'PAPER_ACCOUNT_STOPPED');
   const exit = placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, idempotencyKey:key(14) }, now);
   assert.equal(exit.created, true);
-}, 'market marks trigger stop-loss signal and daily loss halt');
+}, 'losing positions remain open while the daily pause blocks new buys');
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
