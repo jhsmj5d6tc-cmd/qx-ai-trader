@@ -6,10 +6,10 @@ const DEFAULTS = Object.freeze({
   startingBalanceUsd: 10000,
   feeBps: 50,
   maxSlippageBps: 50,
-  maxOpenPositions: 5,
-  maxDailyLossUsd: 300,
-  maxTradeUsd: 500,
-  stopLossPct: 5,
+  maxOpenPositions: 50,
+  maxDailyLossUsd: 0,
+  maxTradeUsd: 10000,
+  stopLossPct: 0,
   takeProfitPct: 10
 });
 
@@ -37,8 +37,8 @@ function createAccount(wallet, config = {}, now = new Date()) {
     feeBps: DEFAULTS.feeBps,
     maxSlippageBps: Number(config.maxSlippageBps ?? DEFAULTS.maxSlippageBps),
     maxOpenPositions: Number(config.maxOpenPositions ?? DEFAULTS.maxOpenPositions),
-    maxDailyLossUsd: money(config.maxDailyLossUsd ?? DEFAULTS.maxDailyLossUsd, 'maxDailyLossUsd'),
-    maxTradeUsd: money(config.maxTradeUsd ?? DEFAULTS.maxTradeUsd, 'maxTradeUsd'),
+    maxDailyLossUsd: money(config.maxDailyLossUsd ?? DEFAULTS.maxDailyLossUsd, 'maxDailyLossUsd', true),
+    maxTradeUsd: money(config.maxTradeUsd ?? startingBalanceUsd, 'maxTradeUsd'),
     stopLossPct: Number(config.stopLossPct ?? DEFAULTS.stopLossPct),
     takeProfitPct: Number(config.takeProfitPct ?? DEFAULTS.takeProfitPct),
     status: 'active',
@@ -55,9 +55,9 @@ function createAccount(wallet, config = {}, now = new Date()) {
   };
   if (!Number.isInteger(account.maxSlippageBps) || account.maxSlippageBps < 0 || account.maxSlippageBps > 300) fail('INVALID_SLIPPAGE', 'Paper slippage must be between 0 and 300 bps.');
   if (!Number.isInteger(account.maxOpenPositions) || account.maxOpenPositions < 1 || account.maxOpenPositions > 50) fail('INVALID_MAX_POSITIONS', 'Maximum open positions must be between 1 and 50.');
-  if (account.maxTradeUsd > startingBalanceUsd || account.maxDailyLossUsd > startingBalanceUsd) fail('INVALID_RISK_LIMIT', 'Trade and daily loss limits cannot exceed the virtual starting balance.');
-  if (!Number.isFinite(account.stopLossPct) || account.stopLossPct <= 0 || account.stopLossPct > 90 ||
-      !Number.isFinite(account.takeProfitPct) || account.takeProfitPct <= 0 || account.takeProfitPct > 500) fail('INVALID_EXIT_RULES', 'Stop loss and take profit percentages are invalid.');
+  if (account.maxTradeUsd > startingBalanceUsd || account.maxDailyLossUsd > startingBalanceUsd) fail('INVALID_RISK_LIMIT', 'Trade size cannot exceed the virtual starting balance.');
+  if (!Number.isFinite(account.stopLossPct) || account.stopLossPct < 0 || account.stopLossPct > 90 ||
+      !Number.isFinite(account.takeProfitPct) || account.takeProfitPct <= 0 || account.takeProfitPct > 500) fail('INVALID_EXIT_RULES', 'Exit percentages are invalid.');
   return account;
 }
 function equity(account, marks = {}) {
@@ -95,8 +95,7 @@ function placeOrder(account, input, now = new Date()) {
   if (!account || account.mode !== 'PAPER') fail('PAPER_ACCOUNT_REQUIRED', 'A paper-trading account is required.');
   // A user stop blocks every order. A daily-loss halt blocks new exposure
   // but still permits sells that reduce or close an existing paper position.
-  if (account.status !== 'active' &&
-      !(account.stopReason === 'DAILY_LOSS_LIMIT_REACHED' && input && input.side === 'sell')) {
+  if (account.status !== 'active') {
     fail('PAPER_ACCOUNT_STOPPED', 'Paper trading is stopped. Resume it before placing this order.');
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('INVALID_ORDER', 'Order details are required.');
@@ -119,10 +118,7 @@ function placeOrder(account, input, now = new Date()) {
     account.dayStartEquityUsd = equity(account);
   }
   const before = snapshot(account);
-  if (before.dailyPnlUsd <= -account.maxDailyLossUsd && side === 'buy') {
-    fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. New paper buy orders are not allowed.');
-  }
-  const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
+    const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
   let quantity = notionalUsd / fillPriceUsd;
   const existing = account.positions[asset];
   if (closingPosition) {
@@ -199,19 +195,10 @@ function updateMarks(account, marks = {}, now = new Date()) {
     // automatically clears on the next UTC day; explicit user stops remain.
     account.day = currentDay;
     account.dayStartEquityUsd = equity(account);
-    if (account.stopReason === 'DAILY_LOSS_LIMIT_REACHED') {
-      account.status = 'active';
-      account.stopReason = null;
-    }
-    account.updatedAt = new Date(now).toISOString();
+      account.updatedAt = new Date(now).toISOString();
   }
   const current = equity(account);
   const dailyPnl = round(current - account.dayStartEquityUsd);
-  if (dailyPnl <= -account.maxDailyLossUsd && account.status === 'active') {
-    account.status = 'stopped';
-    account.stopReason = 'DAILY_LOSS_LIMIT_REACHED';
-    account.updatedAt = new Date(now).toISOString();
-  }
   return snapshot(account);
 }
 function stopAccount(account, now = new Date()) {
