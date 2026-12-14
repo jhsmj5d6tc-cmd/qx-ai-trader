@@ -43,7 +43,7 @@
    <div class="field"><label for="stopLossPct">STOP LOSS (%)</label><input id="stopLossPct" type="number" min="0.5" max="50" step="0.5" value="5"></div>
    <div class="field"><label for="takeProfitPct">TAKE PROFIT (%)</label><input id="takeProfitPct" type="number" min="0.5" max="500" step="0.5" value="10"></div>
   </div>
-  <div class="field"><label for="maxOpenPositions">MAXIMUM OPEN POSITIONS</label><select id="maxOpenPositions"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select></div>
+  <div class="field"><label for="maxOpenPositions">MAXIMUM OPEN POSITIONS</label><select id="maxOpenPositions"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option><option>20</option><option selected>50</option></select></div>
   <label style="display:flex;gap:10px;align-items:flex-start;font-size:11px;line-height:1.6;color:var(--muted);margin:14px 0"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"><span>I explicitly approve a 0.50% QX platform fee on each executed buy and each executed sell. No monthly bot fee. This authorization lasts 120 minutes and can be revoked.</span></label>
   <button class="btn primary" id="authorizeBtn" type="button" disabled style="margin-top:10px">AUTHORIZE TRADING LIMITS</button>
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
@@ -165,7 +165,7 @@ async function refreshPaperAccount(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
  $('paperMessage').textContent='Loading persistent virtual account…';
  try{
-  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxDailyLossUsd:300,maxSlippageBps:50,maxOpenPositions:20,stopLossPct:5,takeProfitPct:3.5})});
+  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxDailyLossUsd:300,maxSlippageBps:50,maxOpenPositions:50,stopLossPct:5,takeProfitPct:3.5})});
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
   renderPaper(data);
