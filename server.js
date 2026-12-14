@@ -1553,10 +1553,27 @@ async function updatePaperAccount(req, mutate) {
   }
   throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
 }
+async function refreshPaperAccountMarks(req) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const loaded = await loadPaperAccount(req);
+    const assets = Object.keys(loaded.state.positions || {});
+    const quotes = await Promise.all(assets.map(async asset => {
+      try { return [asset, await fetchPaperQuote(req.walletSession.network, asset)]; }
+      catch (_) { return [asset, null]; }
+    }));
+    const marks = {};
+    for (const [asset, quote] of quotes) if (quote) marks[asset] = quote.priceUsd;
+    paperTrading.updateMarks(loaded.state, marks);
+    if (await savePaperAccount(req, loaded.version, loaded.state)) {
+      return { ...paperTrading.snapshot(loaded.state), version: loaded.version + 1 };
+    }
+  }
+  throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
+}
 app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
-    const loaded = await loadPaperAccount(req);
-    return res.json({ ...paperTrading.snapshot(loaded.state), version: loaded.version });
+    const account = await refreshPaperAccountMarks(req);
+    return res.json(account);
   } catch (error) {
     console.error('Paper account load failed:', error.message);
     return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE', message: 'Paper trading database is not ready. No real trade was attempted.' });
