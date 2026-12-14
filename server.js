@@ -1551,7 +1551,7 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
 /* Persistent demo-only paper trading. These endpoints never build, sign,
  * approve, broadcast, or submit a blockchain transaction. Prices are fetched
  * server-side from DexScreener; browser-supplied prices are never trusted. */
-async function fetchPaperQuote(network, asset) {
+async function fetchPaperQuoteUncached(network, asset) {
   const validAsset = network === 'solana' ? validSolanaAddress(asset) : network === 'bsc' ? validEvmAddress(asset) : false;
   if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
   const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
@@ -1578,6 +1578,25 @@ async function fetchPaperQuote(network, asset) {
     source: 'DexScreener',
     fetchedAt: new Date().toISOString()
   };
+}
+const paperQuoteCache = new Map();
+const paperQuoteInFlight = new Map();
+async function fetchPaperQuote(network, asset) {
+  const key = network + ':' + asset.toLowerCase();
+  const cached = paperQuoteCache.get(key);
+  if (cached && Date.now() - cached.at < 5000) return cached.quote;
+  if (paperQuoteInFlight.has(key)) return paperQuoteInFlight.get(key);
+  const pending = fetchPaperQuoteUncached(network, asset).then(quote => {
+    paperQuoteCache.set(key, { at: Date.now(), quote });
+    if (paperQuoteCache.size > 500) {
+      for (const [cacheKey, entry] of paperQuoteCache) {
+        if (Date.now() - entry.at > 30000) paperQuoteCache.delete(cacheKey);
+      }
+    }
+    return quote;
+  }).finally(() => paperQuoteInFlight.delete(key));
+  paperQuoteInFlight.set(key, pending);
+  return pending;
 }
 function paperInitialState(req) {
   const body = req.body || {};
