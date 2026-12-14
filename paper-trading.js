@@ -38,7 +38,7 @@ function createAccount(wallet, config = {}, now = new Date()) {
     maxSlippageBps: Number(config.maxSlippageBps ?? DEFAULTS.maxSlippageBps),
     maxOpenPositions: Number(config.maxOpenPositions ?? DEFAULTS.maxOpenPositions),
     maxDailyLossUsd: money(config.maxDailyLossUsd ?? DEFAULTS.maxDailyLossUsd, 'maxDailyLossUsd', true),
-    maxTradeUsd: Math.min(money(config.maxTradeUsd ?? startingBalanceUsd, 'maxTradeUsd'), round(startingBalanceUsd * 0.10)),
+    maxTradeUsd: money(config.maxTradeUsd ?? startingBalanceUsd, 'maxTradeUsd'),
     stopLossPct: Number(config.stopLossPct ?? DEFAULTS.stopLossPct),
     takeProfitPct: Number(config.takeProfitPct ?? DEFAULTS.takeProfitPct),
     status: 'active',
