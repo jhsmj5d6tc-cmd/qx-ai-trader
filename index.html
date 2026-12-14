@@ -165,7 +165,7 @@ async function refreshPaperAccount(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
  $('paperMessage').textContent='Loading persistent virtual account…';
  try{
-  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxDailyLossUsd:300,maxSlippageBps:50,maxOpenPositions:5,stopLossPct:5,takeProfitPct:4})});
+  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxDailyLossUsd:300,maxSlippageBps:50,maxOpenPositions:20,stopLossPct:5,takeProfitPct:3.5})});
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
   renderPaper(data);
@@ -199,7 +199,7 @@ async function pollPaperLive(){
    renderPaperEngine(data.engine);
    if(Number.isFinite(Number(data.totalTradeCount)))$('paperTradeCount').textContent=String(data.totalTradeCount);
   }
-  if(Date.now()-paperLiveLastOrdersAt>=5000){
+  if(Date.now()-paperLiveLastOrdersAt>=10000){
    paperLiveLastOrdersAt=Date.now();
    const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'});
    if(historyResponse.ok){
@@ -225,7 +225,7 @@ function connectMarketStream(){
 }
 connectMarketStream();
 setInterval(pollPaperLive,1000);
-setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]&&Date.now()-walletLiveLastAt>=5000){walletLiveLastAt=Date.now();readBalance(n)}}},1000);
+setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]&&Date.now()-walletLiveLastAt>=10000){walletLiveLastAt=Date.now();readBalance(n)}}},1000);
 setInterval(refreshAuthorizationStatus,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();const n=selectedNetwork();if(connected[n])readBalance(n)}});
 
