@@ -24,7 +24,9 @@ test(() => {
   assert.equal(buy.order.status, 'filled_paper');
   assert.equal(buy.order.fillPriceUsd, 10.05);
   assert.equal(buy.order.feeUsd, 0.5);
-  assert.equal(buy.account.cashUsd, 9899.5);\n  assert.equal(buy.account.totalPnlUsd, -0.5);\n  assert.equal(buy.account.equityUsd - buy.account.virtualStartingBalanceUsd, buy.account.totalPnlUsd);
+  assert.equal(buy.account.cashUsd, 9899.5);
+  assert.equal(buy.account.totalPnlUsd, -0.5);
+  assert.equal(buy.account.equityUsd - buy.account.virtualStartingBalanceUsd, buy.account.totalPnlUsd);
   assert.equal(buy.account.positions.length, 1);
   assert.equal(buy.order.signed, false);
   assert.equal(buy.order.broadcast, false);
