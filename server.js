@@ -752,10 +752,10 @@ app.post('/api/ai/analyze', requireWalletSession, async (req, res) => {
 // resolves their actual DEX pairs and ranks only pairs with usable market data.
 // This is discovery/advisory data only; it never creates or executes orders.
 const MARKET_SCAN_CONFIG = Object.freeze({
-  minLiquidityUsd: Math.max(5000, Number(process.env.QX_MIN_LIQUIDITY_USD || 7500)),
-  minVolume24hUsd: Math.max(10000, Number(process.env.QX_MIN_VOLUME24H_USD || 15000)),
-  minTransactions24h: Math.max(8, Number(process.env.QX_MIN_TXNS24H || 12)),
-  maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 30))),
+  minLiquidityUsd: Math.max(5000, Number(process.env.QX_MIN_LIQUIDITY_USD || 5000)),
+  minVolume24hUsd: Math.max(10000, Number(process.env.QX_MIN_VOLUME24H_USD || 10000)),
+  minTransactions24h: Math.max(5, Number(process.env.QX_MIN_TXNS24H || 8)),
+  maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 50))),
   batchSize: 30
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
@@ -842,7 +842,7 @@ function normalizeMarketPair(pair) {
   const ageMinutes = createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
   if (!Number.isFinite(price) || price <= 0 || !pair.baseToken || !pair.baseToken.address || !pair.pairAddress) return null;
   if (liquidity < MARKET_SCAN_CONFIG.minLiquidityUsd || volume24h < MARKET_SCAN_CONFIG.minVolume24hUsd || buys + sells < MARKET_SCAN_CONFIG.minTransactions24h) return null;
-  if (ageMinutes !== null && ageMinutes < 10) return null;
+  if (ageMinutes !== null && ageMinutes < 5) return null;
   const quoteSymbol = pair.quoteToken && pair.quoteToken.symbol || '';
   const volumeLiquidityRatio = liquidity > 0 ? volume24h / liquidity : 0;
   const activity = buys + sells;
@@ -1761,7 +1761,7 @@ async function refreshPaperAccountMarks(req) {
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
-const PAPER_AUTO_INTERVAL_MS = Math.max(1000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 1000));
+const PAPER_AUTO_INTERVAL_MS = Math.max(500, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 750));
 
 function paperEngineKey(session) { return session.network + ':' + session.address; }
 function paperEngineStatus(session) {
@@ -1780,10 +1780,10 @@ async function runPaperAutoCycle(session, engine) {
   engine.inFlight = true;
   const req = { walletSession: session };
   try {
-    // Mark positions every 5 seconds, not on every 1-second decision loop.
+    // Refresh position marks every 10 seconds; the dashboard snapshot remains on a 1-second cadence.
     // This avoids a Supabase write on every engine tick while keeping the dashboard live.
     let account;
-    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 5000) {
+    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 10000) {
       account = await refreshPaperAccountMarks(req);
       engine.lastMarksAt = Date.now();
     } else {
@@ -1833,10 +1833,10 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
         (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10)) &&
-        Number(item.change24h) > 0 &&
-        (!Number.isFinite(item.change1h) || item.change1h >= 0) &&
-        (!Number.isFinite(item.change5m) || item.change5m >= 0) &&
-        Number(item.buys24h) > Number(item.sells24h))
+        Number(item.change24h) > -2 &&
+        (!Number.isFinite(item.change1h) || item.change1h >= -1) &&
+        (!Number.isFinite(item.change5m) || item.change5m >= -0.5) &&
+        Number(item.buys24h) >= Number(item.sells24h) * 0.8)
       .sort((a, b) => b.score - a.score)[0];
     if (!candidate) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
@@ -1912,7 +1912,11 @@ app.get('/api/paper/engine/status', requireWalletSession, (req, res) => {
 });
 app.post('/api/paper/start', requireWalletSession, async (req, res) => {
   try {
-    const state = await updatePaperAccount(req, account => paperTrading.resumeAccount(account));
+    const state = await updatePaperAccount(req, account => {
+      account.maxOpenPositions = 20;
+      account.takeProfitPct = Math.min(Number(account.takeProfitPct) || 3.5, 3.5);
+      return paperTrading.resumeAccount(account);
+    });
     const engine = startPaperAutoEngine(req.walletSession);
     return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession),
       message: 'Autonomous paper engine started. Only simulated orders are permitted.' });
