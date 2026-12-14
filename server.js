@@ -9,7 +9,124 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
-const { validateDryRunIntent } = require('./qx-solana-dry-run');
+
+const DRY_RUN_PLATFORM_FEE_BPS = 50;
+const BPS_DENOMINATOR = 10000;
+const MAX_SLIPPAGE_BPS = 100;
+const RISK_LIMITS = Object.freeze({
+  low: 0.02,
+  medium: 0.05,
+  high: 0.10
+});
+
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  throw error;
+}
+
+function isSolanaAddress(value) {
+  return typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+}
+
+function parsePositiveMoney(value, field) {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > 100000000) {
+    fail('INVALID_' + field.toUpperCase(), `${field} must be a positive finite amount.`);
+  }
+  // Store decimal USD values with at most six fractional digits.
+  return Math.round((n + Number.EPSILON) * 1e6) / 1e6;
+}
+
+function calculatePlatformFee(notionalUsd) {
+  const notional = parsePositiveMoney(notionalUsd, 'notionalUsd');
+  const fee = Math.round(notional * DRY_RUN_PLATFORM_FEE_BPS) / BPS_DENOMINATOR;
+  return {
+    bps: DRY_RUN_PLATFORM_FEE_BPS,
+    percent: 0.5,
+    amountUsd: Math.round((fee + Number.EPSILON) * 1e6) / 1e6
+  };
+}
+
+function validateDryRunIntent(input, authenticatedWallet) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    fail('INVALID_INTENT', 'A dry-run intent object is required.');
+  }
+  if (!isSolanaAddress(authenticatedWallet)) {
+    fail('INVALID_AUTHENTICATED_WALLET', 'A valid authenticated Solana wallet is required.');
+  }
+  if (input.network !== 'solana') {
+    fail('UNSUPPORTED_NETWORK', 'This dry-run executor currently accepts Solana only.');
+  }
+  if (input.wallet !== undefined && input.wallet !== authenticatedWallet) {
+    fail('WALLET_SESSION_ADDRESS_MISMATCH', 'The intent wallet must match the authenticated wallet.');
+  }
+  if (!isSolanaAddress(input.tokenMint)) {
+    fail('INVALID_TOKEN_MINT', 'A valid Solana token mint is required.');
+  }
+  if (!['buy', 'sell'].includes(input.side)) {
+    fail('INVALID_SIDE', 'Side must be buy or sell.');
+  }
+
+  const budgetUsd = parsePositiveMoney(input.budgetUsd, 'budgetUsd');
+  if (budgetUsd < 50) fail('BUDGET_BELOW_MINIMUM', 'Dry-run budget must be at least 50 USD.');
+  const notionalUsd = parsePositiveMoney(input.notionalUsd, 'notionalUsd');
+  const riskProfile = input.riskProfile;
+  if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) {
+    fail('INVALID_RISK_PROFILE', 'Risk profile must be low, medium, or high.');
+  }
+  const maxTradeUsd = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
+  if (notionalUsd > maxTradeUsd) {
+    fail('TRADE_EXCEEDS_RISK_CAP', `Trade exceeds the ${riskProfile} risk cap of ${maxTradeUsd.toFixed(2)} USD.`);
+  }
+
+  const dailyLossUsd = input.maxDailyLossUsd === undefined
+    ? Math.round(budgetUsd * 0.03 * 100) / 100
+    : parsePositiveMoney(input.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (dailyLossUsd > budgetUsd) {
+    fail('DAILY_LOSS_EXCEEDS_BUDGET', 'Maximum daily loss cannot exceed the configured budget.');
+  }
+
+  const slippageBps = input.maxSlippageBps === undefined ? 50 : Number(input.maxSlippageBps);
+  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > MAX_SLIPPAGE_BPS) {
+    fail('INVALID_SLIPPAGE', `Maximum slippage must be between 10 and ${MAX_SLIPPAGE_BPS} bps.`);
+  }
+
+  const idempotencyKey = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
+  if (!/^[A-Za-z0-9:_-]{16,128}$/.test(idempotencyKey)) {
+    fail('INVALID_IDEMPOTENCY_KEY', 'A unique idempotency key (16-128 safe characters) is required.');
+  }
+
+  const fee = calculatePlatformFee(notionalUsd);
+  return Object.freeze({
+    network: 'solana',
+    wallet: authenticatedWallet,
+    tokenMint: input.tokenMint,
+    side: input.side,
+    budgetUsd,
+    notionalUsd,
+    riskProfile,
+    maxTradeUsd,
+    maxDailyLossUsd: dailyLossUsd,
+    maxSlippageBps: slippageBps,
+    platformFeeBps: DRY_RUN_PLATFORM_FEE_BPS,
+    estimatedPlatformFeeUsd: fee.amountUsd,
+    feeWallet: typeof input.feeWallet === 'string' && isSolanaAddress(input.feeWallet) ? input.feeWallet : null,
+    idempotencyKey,
+    executionMode: 'dry_run',
+    status: 'dry_run',
+    realTradingEnabled: false,
+    signed: false,
+    broadcast: false,
+    fundsMoved: false
+  });
+}
+
+function makeIdempotencyKey(wallet, tokenMint, side, notionalUsd, cycleId) {
+  const stable = [wallet, tokenMint, side, String(notionalUsd), String(cycleId)].join('|');
+  return crypto.createHash('sha256').update(stable).digest('hex');
+}
+// Solana dry-run validation is embedded below; no extra JS file is required.
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
