@@ -90,7 +90,7 @@ test(() => {
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
-  placeOrder(a, { asset:'TOKEN-RISK', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(9) }, now);
+  placeOrder(a, { asset:'TOKEN-RISK', side:'buy', referencePriceUsd:10, notionalUsd:10, idempotencyKey:key(9) }, now);
   const marked = updateMarks(a, { 'TOKEN-RISK':7.9 }, now);
   assert.equal(marked.status, 'active');
   assert.equal(marked.stopReason, null);
@@ -116,7 +116,7 @@ test(() => {
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:20 }, now);
-  placeOrder(a, { asset:'TOKEN-DAY', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(11) }, now);
+  placeOrder(a, { asset:'TOKEN-DAY', side:'buy', referencePriceUsd:10, notionalUsd:10, idempotencyKey:key(11) }, now);
   const nextDay = new Date('2026-12-15T12:00:00.000Z');
   const updated = updateMarks(a, { 'TOKEN-DAY':9 }, nextDay);
   assert.equal(a.day, '2026-12-15');
@@ -126,7 +126,7 @@ test(() => {
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
-  placeOrder(a, { asset:'TOKEN-EXIT', side:'buy', referencePriceUsd:10, notionalUsd:50, slippageBps:0, idempotencyKey:key(12) }, now);
+  placeOrder(a, { asset:'TOKEN-EXIT', side:'buy', referencePriceUsd:10, notionalUsd:10, slippageBps:0, idempotencyKey:key(12) }, now);
   updateMarks(a, { 'TOKEN-EXIT':7.9 }, now);
   assert.equal(a.status, 'active');
   const exit = placeOrder(a, { asset:'TOKEN-EXIT', side:'sell', referencePriceUsd:7.9, notionalUsd:10, slippageBps:0, idempotencyKey:key(13) }, now);
