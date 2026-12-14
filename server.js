@@ -988,7 +988,8 @@ async function runInternalAiAnalysis(scanOverride = null) {
         decision: 'HOLD', confidence: 0, riskLevel: 'HIGH',
         reason: 'No candidate passed the internal market-data filters.',
         candidatesEvaluated: 0, qualifyingPairs: scan.qualifyingPairs,
-        generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false
+        generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
+        internalCandidate: null
       };
     }
     const snapshot = {
@@ -997,9 +998,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
       liquidity: candidate.liquidityUsd, marketCap: candidate.marketCapUsd,
       ageMinutes: candidate.ageMinutes == null ? 0 : candidate.ageMinutes,
       transactions24h: candidate.transactions24h,
-      volumeLiquidityRatio: candidate.volumeLiquidityRatio,
-      configuredTradeSizeUsd: internalEngine.tradeSizeUsd,
-      configuredRiskProfile: internalEngine.riskProfile
+      volumeLiquidityRatio: candidate.volumeLiquidityRatio
     };
     const { upstream, payload } = await callOpenAIWithBudget({
       model: OPENAI_MODEL, store: false, max_output_tokens: 300,
@@ -1030,7 +1029,13 @@ async function runInternalAiAnalysis(scanOverride = null) {
       decision: analysis.decision, confidence: analysis.confidence,
       riskLevel: analysis.riskLevel, reason: analysis.reason.slice(0, 400),
       candidatesEvaluated: 1, qualifyingPairs: scan.qualifyingPairs,
-      generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false
+      generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
+      // Private server-side reference; never return this field to the browser.
+      internalCandidate: {
+        network: candidate.network,
+        tokenMint: candidate.tokenAddress,
+        observedAt: candidate.observedAt
+      }
     };
   })();
   try {
@@ -1047,7 +1052,8 @@ async function runInternalAiAnalysis(scanOverride = null) {
 app.post('/api/ai/internal-scan', requireWalletSession, async (_req, res) => {
   try {
     const result = await runInternalAiAnalysis();
-    return res.json({ ...result, cached: Boolean(result.cached) });
+    const { internalCandidate, ...publicResult } = result;
+    return res.json({ ...publicResult, cached: Boolean(result.cached) });
   } catch (error) {
     if (error.message === 'AI_NOT_CONFIGURED') return res.status(503).json({ error: 'AI_NOT_CONFIGURED' });
     if (error.message === 'AI_DAILY_LIMIT_REACHED' || error.code === 'AI_MONTHLY_BUDGET_EXHAUSTED') {
@@ -1058,6 +1064,101 @@ app.post('/api/ai/internal-scan', requireWalletSession, async (_req, res) => {
     }
     console.error('Internal AI scan failed:', error.message);
     return res.status(502).json({ error: 'INTERNAL_ANALYSIS_UNAVAILABLE', message: 'Internal analysis is temporarily unavailable. No trade was placed.' });
+  }
+});
+
+// One authenticated AI decision can create a database-only Solana dry-run
+// intent. It never obtains a swap quote, signs, broadcasts, or moves funds.
+// Capital and risk are supplied per request, so one wallet cannot overwrite
+// another wallet's process-wide preferences.
+app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (!OWNER_FEE_WALLETS.solana || !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+    return res.status(503).json({ error: 'SOLANA_FEE_WALLET_NOT_CONFIGURED' });
+  }
+  try {
+    const body = req.body || {};
+    const budgetUsd = Number(body.budgetUsd);
+    const notionalUsd = Number(body.tradeSizeUsd);
+    const riskProfile = body.riskProfile;
+    if (!Number.isFinite(budgetUsd) || budgetUsd < 50 || budgetUsd > 100000 ||
+        !Number.isFinite(notionalUsd) || notionalUsd <= 0 ||
+        !['low', 'medium', 'high'].includes(riskProfile)) {
+      return res.status(400).json({ error: 'INVALID_DRY_RUN_CONFIGURATION', message: 'Provide budgetUsd (50-100000), tradeSizeUsd, and riskProfile (low, medium, high).' });
+    }
+
+    const analysis = await runInternalAiAnalysis();
+    if (analysis.decision !== 'BUY' || analysis.confidence < 70 || analysis.riskLevel === 'HIGH') {
+      return res.json({
+        ok: true, decision: analysis.decision, confidence: analysis.confidence,
+        riskLevel: analysis.riskLevel, reason: analysis.reason,
+        intentCreated: false, status: 'no_trade', realTradingEnabled: false
+      });
+    }
+    const candidate = analysis.internalCandidate;
+    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenMint)) {
+      return res.json({
+        ok: true, decision: analysis.decision, confidence: analysis.confidence,
+        riskLevel: analysis.riskLevel, intentCreated: false,
+        status: 'network_not_ready', realTradingEnabled: false
+      });
+    }
+
+    const cycleBucket = Math.floor(Date.now() / (10 * 60 * 1000));
+    const idempotencyKey = makeIdempotencyKey(
+      req.walletSession.address, candidate.tokenMint, 'buy', notionalUsd, cycleBucket
+    );
+    const intent = validateDryRunIntent({
+      network: 'solana', wallet: req.walletSession.address,
+      tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
+      notionalUsd, riskProfile,
+      maxDailyLossUsd: body.maxDailyLossUsd,
+      maxSlippageBps: body.maxSlippageBps,
+      idempotencyKey, feeWallet: OWNER_FEE_WALLETS.solana
+    }, req.walletSession.address);
+
+    const saved = await supabaseRpc('qx_record_solana_dry_run_intent', {
+      p_wallet: intent.wallet,
+      p_token_mint: intent.tokenMint,
+      p_side: intent.side,
+      p_notional_usd: intent.notionalUsd,
+      p_budget_usd: intent.budgetUsd,
+      p_max_trade_usd: intent.maxTradeUsd,
+      p_max_daily_loss_usd: intent.maxDailyLossUsd,
+      p_max_slippage_bps: intent.maxSlippageBps,
+      p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
+      p_fee_wallet: OWNER_FEE_WALLETS.solana,
+      p_idempotency_key: intent.idempotencyKey
+    });
+    const trade = saved && saved.trade;
+    if (!trade || !trade.id) throw new Error('DRY_RUN_DATABASE_INVALID_RESPONSE');
+    return res.status(saved.created ? 201 : 200).json({
+      ok: true, decision: analysis.decision, confidence: analysis.confidence,
+      riskLevel: analysis.riskLevel, intentCreated: saved.created === true,
+      tradeId: trade.id, sessionId: trade.session_id,
+      status: 'dry_run', network: 'solana',
+      estimatedNotionalUsd: intent.notionalUsd,
+      estimatedPlatformFeeUsd: intent.estimatedPlatformFeeUsd,
+      platformFeeBps: 50, maxTradeUsd: intent.maxTradeUsd,
+      maxDailyLossUsd: intent.maxDailyLossUsd,
+      maxSlippageBps: intent.maxSlippageBps,
+      realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
+    });
+  } catch (error) {
+    if (error.message === 'AI_NOT_CONFIGURED') return res.status(503).json({ error: 'AI_NOT_CONFIGURED' });
+    if (error.message === 'AI_DAILY_LIMIT_REACHED' || error.code === 'AI_MONTHLY_BUDGET_EXHAUSTED') {
+      return res.status(429).json({ error: error.message });
+    }
+    if (['AI_BUDGET_GUARD_NOT_CONFIGURED','AI_BUDGET_SERVICE_UNAVAILABLE','AI_BUDGET_SETTLEMENT_FAILED'].includes(error.message)) {
+      return res.status(503).json({ error: 'AI_BUDGET_GUARD_UNAVAILABLE' });
+    }
+    if (error && error.code) {
+      return res.status(400).json({ error: error.code, message: error.message });
+    }
+    console.error('AI dry-run intent failed:', error.message);
+    return res.status(503).json({ error: 'AI_DRY_RUN_UNAVAILABLE', message: 'No order was placed and no funds moved.' });
   }
 });
 
