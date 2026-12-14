@@ -1711,7 +1711,8 @@ async function loadPaperAccount(req) {
   // Migrate older persisted accounts to discretionary sizing with no loss halt.
   state.maxTradeUsd = Number(state.startingBalanceUsd || 0);
   state.maxDailyLossUsd = 0;
-  state.maxOpenPositions = 50;
+  state.maxOpenPositions = 500;
+  if (typeof state.botEnabled !== 'boolean') state.botEnabled = false;
   state.stopLossPct = 0;
   // A 4% target clears the simulator's round-trip fee/slippage drag more realistically than 10%.
   state.takeProfitPct = 4;
@@ -1883,8 +1884,10 @@ async function runPaperAutoCycle(session, engine) {
 function startPaperAutoEngine(session) {
   const key = paperEngineKey(session);
   const existing = paperAutoEngines.get(key);
-  if (existing && !existing.stopped) return existing;
-  const engine = { running: true, stopped: false, inFlight: false, timer: null,
+  if (existing && !existing.stopped && existing.session && existing.session.expiresAt > Date.now()) return existing;
+  if (existing && existing.timer) clearInterval(existing.timer);
+  if (existing) paperAutoEngines.delete(key);
+  const engine = { session, running: true, stopped: false, inFlight: false, timer: null,
     startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null };
   paperAutoEngines.set(key, engine);
   runPaperAutoCycle(session, engine).catch(error => {
@@ -1921,6 +1924,7 @@ app.post('/api/paper/start', requireWalletSession, async (req, res) => {
   try {
     const state = await updatePaperAccount(req, account => {
       account.maxOpenPositions = 500;
+      account.botEnabled = true;
       account.takeProfitPct = Math.min(Number(account.takeProfitPct) || 3.5, 3.5);
       return paperTrading.resumeAccount(account);
     });
@@ -1938,6 +1942,7 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
     if (req.query.view === 'dashboard') {
       const loaded = await loadPaperAccount(req);
+      if (loaded.state.botEnabled && loaded.state.status === 'active') startPaperAutoEngine(req.walletSession);
       const account = paperTrading.snapshot(loaded.state);
       return res.json({
         ...account,
@@ -1947,6 +1952,8 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
       });
     }
     const account = await refreshPaperAccountMarks(req);
+    const loaded = await loadPaperAccount(req);
+    if (loaded.state.botEnabled && loaded.state.status === 'active') startPaperAutoEngine(req.walletSession);
     return res.json(account);
   } catch (error) {
     console.error('Paper account load failed:', error.message);
@@ -2014,7 +2021,10 @@ app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
 app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
   stopPaperAutoEngine(req.walletSession);
   try {
-    const state = await updatePaperAccount(req, account => paperTrading.stopAccount(account));
+    const state = await updatePaperAccount(req, account => {
+      account.botEnabled = false;
+      return paperTrading.stopAccount(account);
+    });
     return res.json({ ok: true, ...state, message: 'Paper trading stopped. No new simulated orders are allowed.' });
   } catch (error) {
     return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE' });
@@ -2022,7 +2032,10 @@ app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
 });
 app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
   try {
-    const state = await updatePaperAccount(req, account => paperTrading.resumeAccount(account));
+    const state = await updatePaperAccount(req, account => {
+      account.botEnabled = true;
+      return paperTrading.resumeAccount(account);
+    });
     startPaperAutoEngine(req.walletSession);
     return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession), message: 'Autonomous paper engine resumed. Simulated orders only.' });
   } catch (error) {
