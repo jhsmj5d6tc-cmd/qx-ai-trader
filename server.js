@@ -1886,13 +1886,14 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
         (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
-        Number(item.liquidityUsd) >= 10000 &&
-        Number(item.volume24hUsd) >= 10000 &&
-        Number(item.change24h) >= -5 && Number(item.change24h) <= 35 &&
-        Number.isFinite(item.change1h) && item.change1h >= 0 && item.change1h <= 20 &&
-        Number.isFinite(item.change5m) && item.change5m >= 0 && item.change5m <= 5 &&
-        Number(item.buys24h) >= Number(item.sells24h) * 1.15 &&
-        Number(item.volumeLiquidityRatio) >= 0.15 && Number(item.volumeLiquidityRatio) <= 5)
+        Number(item.liquidityUsd) >= 5000 &&
+        Number(item.volume24hUsd) >= 5000 &&
+        Number.isFinite(item.change24h) && item.change24h >= -10 && item.change24h <= 50 &&
+        (!Number.isFinite(item.change1h) || (item.change1h >= -3 && item.change1h <= 25)) &&
+        (!Number.isFinite(item.change5m) || (item.change5m >= -2 && item.change5m <= 6)) &&
+        (Number(item.buys24h) + Number(item.sells24h)) >= 8 &&
+        Number(item.buys24h) >= Number(item.sells24h) * 0.85 &&
+        Number(item.volumeLiquidityRatio) >= 0.05 && Number(item.volumeLiquidityRatio) <= 8)
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
     if (!candidates.length) {
