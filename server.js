@@ -1905,6 +1905,16 @@ app.post('/api/paper/start', requireWalletSession, async (req, res) => {
 
 app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
+    if (req.query.view === 'dashboard') {
+      const loaded = await loadPaperAccount(req);
+      const account = paperTrading.snapshot(loaded.state);
+      return res.json({
+        ...account,
+        version: loaded.version,
+        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : paperTrading.listOrders(loaded.state, 10000).length,
+        engine: paperEngineStatus(req.walletSession)
+      });
+    }
     const account = await refreshPaperAccountMarks(req);
     return res.json(account);
   } catch (error) {
