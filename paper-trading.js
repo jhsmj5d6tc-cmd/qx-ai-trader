@@ -171,6 +171,14 @@ function updateMarks(account, marks = {}, now = new Date()) {
       account.positions[asset].markedAt = new Date(now).toISOString();
     }
   }
+  const currentDay = new Date(now).toISOString().slice(0, 10);
+  if (currentDay !== account.day) {
+    // Start a new daily-risk window using the freshly marked portfolio value.
+    // Keep an existing STOP state in place; the owner must explicitly resume.
+    account.day = currentDay;
+    account.dayStartEquityUsd = equity(account);
+    account.updatedAt = new Date(now).toISOString();
+  }
   const current = equity(account);
   const dailyPnl = round(current - account.dayStartEquityUsd);
   if (dailyPnl <= -account.maxDailyLossUsd && account.status === 'active') {
