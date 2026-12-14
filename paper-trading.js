@@ -93,7 +93,12 @@ function snapshot(account, marks = {}) {
 }
 function placeOrder(account, input, now = new Date()) {
   if (!account || account.mode !== 'PAPER') fail('PAPER_ACCOUNT_REQUIRED', 'A paper-trading account is required.');
-  if (account.status !== 'active') fail('PAPER_ACCOUNT_STOPPED', 'Paper trading is stopped. Resume it before placing an order.');
+  // A user stop blocks every order. A daily-loss halt blocks new exposure
+  // but still permits sells that reduce or close an existing paper position.
+  if (account.status !== 'active' &&
+      !(account.stopReason === 'DAILY_LOSS_LIMIT_REACHED' && input && input.side === 'sell')) {
+    fail('PAPER_ACCOUNT_STOPPED', 'Paper trading is stopped. Resume it before placing this order.');
+  }
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('INVALID_ORDER', 'Order details are required.');
   const key = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
   if (!/^[A-Za-z0-9:_-]{16,128}$/.test(key)) fail('INVALID_IDEMPOTENCY_KEY', 'A unique idempotency key (16-128 safe characters) is required.');
@@ -113,7 +118,9 @@ function placeOrder(account, input, now = new Date()) {
     account.dayStartEquityUsd = equity(account);
   }
   const before = snapshot(account);
-  if (before.dailyPnlUsd <= -account.maxDailyLossUsd) fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. No new paper orders are allowed.');
+  if (before.dailyPnlUsd <= -account.maxDailyLossUsd && side === 'buy') {
+    fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. New paper buy orders are not allowed.');
+  }
   const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
   const feeUsd = round(notionalUsd * account.feeBps / 10000);
   const quantity = notionalUsd / fillPriceUsd;
