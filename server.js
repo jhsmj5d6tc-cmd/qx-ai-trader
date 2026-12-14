@@ -1684,11 +1684,11 @@ function paperInitialState(req) {
   const body = req.body || {};
   return paperTrading.createAccount(req.walletSession.address, {
     startingBalanceUsd: body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd,
-    maxTradeUsd: body.maxTradeUsd === undefined ? 500 : body.maxTradeUsd,
-    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 300 : body.maxDailyLossUsd,
+    maxTradeUsd: body.maxTradeUsd === undefined ? (body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd) : body.maxTradeUsd,
+    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 0 : body.maxDailyLossUsd,
     maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
-    maxOpenPositions: body.maxOpenPositions === undefined ? 10 : body.maxOpenPositions,
-    stopLossPct: body.stopLossPct === undefined ? 2.5 : body.stopLossPct,
+    maxOpenPositions: body.maxOpenPositions === undefined ? 50 : body.maxOpenPositions,
+    stopLossPct: body.stopLossPct === undefined ? 0 : body.stopLossPct,
     takeProfitPct: body.takeProfitPct === undefined ? 3 : body.takeProfitPct
   });
 }
@@ -1701,7 +1701,13 @@ async function loadPaperAccount(req) {
   });
   const row = Array.isArray(loaded) ? loaded[0] : loaded;
   if (!row || !row.state || !Number.isInteger(Number(row.version))) throw new Error('PAPER_DATABASE_INVALID_RESPONSE');
-  return { version: Number(row.version), state: row.state };
+  const state = row.state;
+  // Migrate older persisted accounts to discretionary sizing with no loss halt.
+  state.maxTradeUsd = Number(state.startingBalanceUsd || 0);
+  state.maxDailyLossUsd = 0;
+  state.maxOpenPositions = 50;
+  state.stopLossPct = 0;
+  return { version: Number(row.version), state };
 }
 async function savePaperAccount(req, version, state) {
   const saved = await supabaseRpc('qx_paper_account_save', {
@@ -1744,8 +1750,7 @@ async function refreshPaperAccountMarks(req) {
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
 const PAPER_AUTO_INTERVAL_MS = Math.max(1000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 1000));
-const PAPER_AUTO_BUY_CONFIDENCE = 85;
-const PAPER_AUTO_BUY_USD = 50;
+
 function paperEngineKey(session) { return session.network + ':' + session.address; }
 function paperEngineStatus(session) {
   const engine = paperAutoEngines.get(paperEngineKey(session));
@@ -1764,16 +1769,14 @@ async function runPaperAutoCycle(session, engine) {
   const req = { walletSession: session };
   try {
     const account = await refreshPaperAccountMarks(req);
-    const dailyRiskHalt = account.status !== 'active' && account.stopReason === 'DAILY_LOSS_LIMIT_REACHED';
-    if (account.status !== 'active' && !dailyRiskHalt) {
+    if (account.status !== 'active') {
       engine.lastAction = 'ACCOUNT_NOT_ACTIVE';
       engine.stopped = true;
       if (engine.timer) clearInterval(engine.timer);
       paperAutoEngines.delete(paperEngineKey(session));
       return;
     }
-    // Never liquidate a position because it is losing. Automatic exits are
-    // take-profit only; a daily-loss pause blocks new buys but leaves holdings open.
+    // Exit on the configured profit signal; no loss threshold can halt the engine.
     for (const position of account.positions || []) {
       if (position.exitSignal !== 'TAKE_PROFIT') continue;
       const quote = await fetchPaperQuote(session.network, position.asset);
@@ -1785,13 +1788,6 @@ async function runPaperAutoCycle(session, engine) {
         idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
       }));
       engine.lastAction = 'TAKE_PROFIT:' + position.asset.slice(0, 8);
-      return;
-    }
-    if (dailyRiskHalt) {
-      // Keep the engine alive during the account's daily loss pause. It will
-      // resume automatically when the persisted account rolls into a new day.
-      engine.lastAction = 'DAILY_LOSS_PAUSE_UNTIL_RESET';
-      engine.lastDecisionAt = new Date().toISOString();
       return;
     }
     // Paper trading uses a deterministic market-data rule set so it keeps
@@ -1827,8 +1823,10 @@ async function runPaperAutoCycle(session, engine) {
       if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
       if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
       if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
-      const notionalUsd = Math.min(PAPER_AUTO_BUY_USD, state.maxTradeUsd, state.cashUsd / 1.01);
-      if (!(notionalUsd >= 10)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
+      const score = Math.max(0, Math.min(100, Number(candidate.score) || 50));
+      const allocationPct = 0.03 + (0.97 * score / 100);
+      const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * allocationPct);
+      if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
       return { pendingNotionalUsd: notionalUsd };
     });
     if (result && result.skipped) {
@@ -1838,7 +1836,7 @@ async function runPaperAutoCycle(session, engine) {
     const quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
     const order = await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
       asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
-      notionalUsd: Math.min(PAPER_AUTO_BUY_USD, state.maxTradeUsd, state.cashUsd / 1.01),
+      notionalUsd: Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * (0.03 + 0.97 * Math.max(0, Math.min(100, Number(candidate.score) || 50)) / 100)),
       slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
     }));
     engine.lastAction = 'BUY_FILLED_PAPER';
