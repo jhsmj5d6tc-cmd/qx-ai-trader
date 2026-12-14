@@ -1791,9 +1791,10 @@ function paperEngineStatus(session) {
   return { running: Boolean(engine && engine.running), intervalMs: PAPER_AUTO_INTERVAL_MS,
     mode: 'PAPER', liveExecutionEnabled: false };
 }
-async function runPaperAutoCycle(session, engine) {
+async function runPaperAutoCycle(engineSession, engine) {
   if (engine.stopped || session.expiresAt <= Date.now()) {
     engine.stopped = true;
+    engine.running = false;
     if (engine.timer) clearInterval(engine.timer);
     paperAutoEngines.delete(paperEngineKey(session));
     return;
@@ -1815,6 +1816,7 @@ async function runPaperAutoCycle(session, engine) {
     if (account.status !== 'active') {
       engine.lastAction = 'ACCOUNT_NOT_ACTIVE';
       engine.stopped = true;
+      engine.running = false;
       if (engine.timer) clearInterval(engine.timer);
       paperAutoEngines.delete(paperEngineKey(session));
       return;
@@ -1976,11 +1978,11 @@ function startPaperAutoEngine(session) {
   const engine = { session: engineSession, running: true, stopped: false, inFlight: false, timer: null,
     startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null };
   paperAutoEngines.set(key, engine);
-  runPaperAutoCycle(session, engine).catch(error => {
+  runPaperAutoCycle(engineSession, engine).catch(error => {
     engine.lastError = String(error && error.message || 'PAPER_AUTO_START_FAILED').slice(0, 120);
   });
   engine.timer = setInterval(() => {
-    runPaperAutoCycle(session, engine).catch(error => {
+    runPaperAutoCycle(engineSession, engine).catch(error => {
       engine.lastError = String(error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
     });
   }, PAPER_AUTO_INTERVAL_MS);
