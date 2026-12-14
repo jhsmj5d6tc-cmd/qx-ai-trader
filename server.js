@@ -846,14 +846,17 @@ function normalizeMarketPair(pair) {
   const quoteSymbol = pair.quoteToken && pair.quoteToken.symbol || '';
   const volumeLiquidityRatio = liquidity > 0 ? volume24h / liquidity : 0;
   const activity = buys + sells;
-  const score = Math.round(Math.min(100,
-    Math.log10(Math.max(1, liquidity)) * 7 +
-    Math.log10(Math.max(1, volume24h)) * 6 +
-    Math.min(20, activity / 10) +
-    Math.max(-10, Math.min(10, change24h / 3)) +
-    (Number.isFinite(change1h) ? Math.max(-8, Math.min(8, change1h * 1.5)) : 0) +
-    (Number.isFinite(change5m) ? Math.max(-5, Math.min(5, change5m * 2)) : 0)
-  ));
+  const buyPressure = activity > 0 ? buys / activity : 0;
+  const turnover = liquidity > 0 ? volume24h / liquidity : 0;
+  const score = Math.round(Math.max(0, Math.min(100,
+    Math.min(24, Math.log10(Math.max(1, liquidity)) * 3.2) +
+    Math.min(24, Math.log10(Math.max(1, volume24h)) * 3.2) +
+    Math.min(12, Math.log10(Math.max(1, activity)) * 3) +
+    Math.max(0, Math.min(16, (buyPressure - 0.5) * 64)) +
+    (Number.isFinite(change1h) ? Math.max(0, Math.min(12, change1h * 0.6)) : 0) +
+    (Number.isFinite(change5m) ? Math.max(0, Math.min(8, change5m * 1.5)) : 0) +
+    (turnover >= 0.15 && turnover <= 5 ? 4 : 0)
+  )));
   return {
     network: String(pair.chainId).toLowerCase() === 'bsc' ? 'bsc' : 'solana',
     dex: String(pair.dexId || ''),
@@ -1836,22 +1839,14 @@ async function runPaperAutoCycle(session, engine) {
     // Rotate out on market momentum reversal; this is not a loss-based halt.
     for (const position of account.positions || []) {
       const market = (scan.results || []).find(item => item.network === session.network && item.tokenAddress === position.asset);
-      const momentumExit = market && (
-        (Number.isFinite(market.change5m) && market.change5m <= -1.5) ||
-        (Number.isFinite(market.change1h) && market.change1h <= -4) ||
-        (Number(market.sells24h) > Number(market.buys24h) * 1.4)
-      );
-      // Scalping exit: close after a small move in either direction, or after
-      // a short maximum holding window. Fees are still fully booked in the ledger.
-      const entryPrice = Number(position.averageEntryPriceUsd);
-      const livePrice = Number(market && market.priceUsd);
-      const movePct = entryPrice > 0 && livePrice > 0
-        ? Math.abs((livePrice / entryPrice - 1) * 100) : 0;
-      const smallMoveExit = movePct >= 0.15;
-      const openedAtMs = Date.parse(position.openedAt || '');
-      const timeExit = Number.isFinite(openedAtMs) && Date.now() - openedAtMs >= 45000;
-      const scalpExit = smallMoveExit || timeExit;
-      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit && !scalpExit) continue;
+      const momentumExit = market &&
+        Number.isFinite(market.change5m) && Number.isFinite(market.change1h) &&
+        market.change5m <= -2.5 && market.change1h <= -5 &&
+        Number(market.sells24h) > Number(market.buys24h) * 1.5;
+      // Do not churn positions on tiny random moves or an arbitrary 45-second timer.
+      // Normal exits wait for the configured profit target; defensive exits require
+      // several independent signs of a sustained momentum reversal.
+      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit) continue;
       let quote;
       try {
         quote = await fetchPaperQuote(session.network, position.asset);
@@ -1877,7 +1872,7 @@ async function runPaperAutoCycle(session, engine) {
         }
         throw sellError;
       }
-      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : smallMoveExit ? 'SCALP_MICRO_EXIT:' : 'SCALP_TIME_EXIT:') + position.asset.slice(0, 8);
+      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : 'MOMENTUM_REVERSAL_EXIT:') + position.asset.slice(0, 8);
       engine.lastDecisionAt = new Date().toISOString();
       // Continue managing remaining positions and scan for entries in this cycle.
     }
@@ -1891,10 +1886,13 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
         (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
-        Number(item.change24h) > -8 &&
-        (!Number.isFinite(item.change1h) || item.change1h >= -4) &&
-        (!Number.isFinite(item.change5m) || item.change5m >= -1.5) &&
-        Number(item.buys24h) >= Number(item.sells24h) * 0.5)
+        Number(item.liquidityUsd) >= 10000 &&
+        Number(item.volume24hUsd) >= 10000 &&
+        Number(item.change24h) >= -5 && Number(item.change24h) <= 35 &&
+        Number.isFinite(item.change1h) && item.change1h >= 0 && item.change1h <= 20 &&
+        Number.isFinite(item.change5m) && item.change5m >= 0 && item.change5m <= 5 &&
+        Number(item.buys24h) >= Number(item.sells24h) * 1.15 &&
+        Number(item.volumeLiquidityRatio) >= 0.15 && Number(item.volumeLiquidityRatio) <= 5)
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
     if (!candidates.length) {
