@@ -1707,6 +1707,10 @@ async function loadPaperAccount(req) {
   state.maxDailyLossUsd = 0;
   state.maxOpenPositions = 50;
   state.stopLossPct = 0;
+  if (state.stopReason === 'DAILY_LOSS_LIMIT_REACHED') {
+    state.status = 'active';
+    state.stopReason = null;
+  }
   return { version: Number(row.version), state };
 }
 async function savePaperAccount(req, version, state) {
