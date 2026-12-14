@@ -177,6 +177,45 @@ async function refreshPaperAccount(){
  }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
  const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled;
 }
+
+let paperLivePollBusy=false;
+let paperLiveLastOrdersAt=0;
+async function pollPaperLive(){
+ const n=selectedNetwork();
+ if(paperLivePollBusy||!connected[n]||!authTokens[n]||document.hidden)return;
+ paperLivePollBusy=true;
+ try{
+  const headers=authHeaders(n,{accept:'application/json'});
+  const [accountResponse,engineResponse]=await Promise.all([
+   fetch(apiUrl('/api/paper/account'),{headers,cache:'no-store'}),
+   fetch(apiUrl('/api/paper/engine/status'),{headers,cache:'no-store'})
+  ]);
+  if(accountResponse.ok){
+   const data=await accountResponse.json();
+   renderPaper(data);
+  }
+  if(engineResponse.ok){
+   const engine=await engineResponse.json();
+   const running=Boolean(engine.running);
+   const toggle=$('paperToggleBtn');
+   if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
+   $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
+  }
+  if(Date.now()-paperLiveLastOrdersAt>=3000){
+   paperLiveLastOrdersAt=Date.now();
+   const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=200'),{headers,cache:'no-store'});
+   if(historyResponse.ok){
+    const history=await historyResponse.json();
+    renderPaperHistory(history.orders||[]);
+    $('paperTradeCount').textContent=String((history.orders||[]).length);
+   }
+  }
+ }catch(_){}
+ finally{paperLivePollBusy=false;}
+}
+setInterval(pollPaperLive,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollPaperLive()});
+
 function renderPaper(d){
  $('paperEquity').textContent='$'+Number(d.equityUsd||0).toFixed(2);$('paperCash').textContent='$'+Number(d.cashUsd||0).toFixed(2);
  const pnl=Number(d.totalPnlUsd??(Number(d.realizedPnlUsd||0)+Number(d.unrealizedPnlUsd||0)));$('paperPnl').textContent=(pnl>=0?'+':'')+'$'+pnl.toFixed(2);
