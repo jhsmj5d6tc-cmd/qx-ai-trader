@@ -835,6 +835,8 @@ function normalizeMarketPair(pair) {
   const buys = finiteNumber(txns.buys);
   const sells = finiteNumber(txns.sells);
   const change24h = finiteNumber(pair.priceChange && pair.priceChange.h24);
+  const change1h = finiteNumber(pair.priceChange && pair.priceChange.h1, NaN);
+  const change5m = finiteNumber(pair.priceChange && pair.priceChange.m5, NaN);
   const marketCap = finiteNumber(pair.marketCap || pair.fdv);
   const createdAt = finiteNumber(pair.pairCreatedAt);
   const ageMinutes = createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
@@ -848,7 +850,9 @@ function normalizeMarketPair(pair) {
     Math.log10(Math.max(1, liquidity)) * 7 +
     Math.log10(Math.max(1, volume24h)) * 6 +
     Math.min(20, activity / 10) +
-    Math.max(-10, Math.min(10, change24h / 3))
+    Math.max(-10, Math.min(10, change24h / 3)) +
+    (Number.isFinite(change1h) ? Math.max(-8, Math.min(8, change1h * 1.5)) : 0) +
+    (Number.isFinite(change5m) ? Math.max(-5, Math.min(5, change5m * 2)) : 0)
   ));
   return {
     network: String(pair.chainId).toLowerCase() === 'bsc' ? 'bsc' : 'solana',
@@ -860,6 +864,8 @@ function normalizeMarketPair(pair) {
     quoteSymbol: String(quoteSymbol).slice(0, 16),
     priceUsd: price,
     change24h,
+    change1h,
+    change5m,
     volume24hUsd: volume24h,
     liquidityUsd: liquidity,
     marketCapUsd: marketCap,
@@ -1689,7 +1695,7 @@ function paperInitialState(req) {
     maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
     maxOpenPositions: body.maxOpenPositions === undefined ? 50 : body.maxOpenPositions,
     stopLossPct: body.stopLossPct === undefined ? 0 : body.stopLossPct,
-    takeProfitPct: body.takeProfitPct === undefined ? 3 : body.takeProfitPct
+    takeProfitPct: body.takeProfitPct === undefined ? 4 : body.takeProfitPct
   });
 }
 async function loadPaperAccount(req) {
@@ -1707,6 +1713,8 @@ async function loadPaperAccount(req) {
   state.maxDailyLossUsd = 0;
   state.maxOpenPositions = 50;
   state.stopLossPct = 0;
+  // A 4% target clears the simulator's round-trip fee/slippage drag more realistically than 10%.
+  state.takeProfitPct = 4;
   if (state.stopReason === 'DAILY_LOSS_LIMIT_REACHED') {
     state.status = 'active';
     state.stopReason = null;
@@ -1772,7 +1780,16 @@ async function runPaperAutoCycle(session, engine) {
   engine.inFlight = true;
   const req = { walletSession: session };
   try {
-    const account = await refreshPaperAccountMarks(req);
+    // Mark positions every 5 seconds, not on every 1-second decision loop.
+    // This avoids a Supabase write on every engine tick while keeping the dashboard live.
+    let account;
+    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 5000) {
+      account = await refreshPaperAccountMarks(req);
+      engine.lastMarksAt = Date.now();
+    } else {
+      const loaded = await loadPaperAccount(req);
+      account = paperTrading.snapshot(loaded.state);
+    }
     if (account.status !== 'active') {
       engine.lastAction = 'ACCOUNT_NOT_ACTIVE';
       engine.stopped = true;
@@ -1815,8 +1832,9 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5 &&
-        Number(item.change24h) > 0 && Number(item.buys24h) > Number(item.sells24h))
+        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10 &&
+        Number(item.change24h) > 0 && Number(item.change1h) > 0 &&
+        Number(item.change5m) > 0 && Number(item.buys24h) > Number(item.sells24h))
       .sort((a, b) => b.score - a.score)[0];
     if (!candidate) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
