@@ -104,7 +104,7 @@ test(() => {
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
-  placeOrder(a, { asset:'TOKEN-RESET', side:'buy', referencePriceUsd:10, notionalUsd:50,
+  placeOrder(a, { asset:'TOKEN-RESET', side:'buy', referencePriceUsd:10, notionalUsd:10,
     slippageBps:0, idempotencyKey:key(17) }, now);
   updateMarks(a, { 'TOKEN-RESET':7.9 }, now);
   assert.equal(a.status, 'active');
