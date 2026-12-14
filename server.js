@@ -2,15 +2,13 @@
 
 // QX AI TRADER API
 // Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
-// Trading signer secrets, when configured, are read only from Render environment
-// variables. This build exposes signer readiness only; it does not sign, broadcast,
-// or transfer fees until delegated authorization and execution safeguards exist.
+// This server NEVER stores wallet private keys, signs transactions, broadcasts
+// swaps, or transfers platform fees. The connected wallet must review and sign.
 
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
-const { verifyMessage, Wallet } = require('ethers');
-const { Keypair } = require('@solana/web3.js');
+const { verifyMessage } = require('ethers');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -144,10 +142,6 @@ const QX_AI_MONTHLY_LIMIT_USD = 5;
 // usage is settled from the provider's token-usage report where available.
 const QX_AI_RESERVATION_USD = 0.05;
 const ZEROX_API_KEY = process.env.ZEROX_API_KEY || '';
-// Optional delegated-trading signer secrets. These must be configured only in
-// the Render environment; never place them in Supabase, GitHub, or the browser.
-const QX_SOLANA_TRADING_SECRET_KEY = process.env.QX_SOLANA_TRADING_SECRET_KEY || '';
-const QX_BSC_TRADING_PRIVATE_KEY = process.env.QX_BSC_TRADING_PRIVATE_KEY || '';
 const BSC_CHAIN_ID = 56;
 const BSC_NATIVE_TOKEN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const BSC_ALLOWANCE_HOLDER = '0x0000000000001ff3684f28c67538d4d072c22734';
@@ -352,8 +346,6 @@ async function callOpenAIWithBudget(requestBody) {
 // address for dashboard actions; it is NOT a delegated trading authorization.
 const authChallenges = new Map();
 const walletSessions = new Map();
-const tradingAuthorizationChallenges = new Map();
-const TRADING_AUTH_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const AUTH_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const AUTH_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_AUTH_RECORDS = 10000;
@@ -377,8 +369,6 @@ function pruneAuthRecords() {
   const now = Date.now();
   for (const [key, item] of authChallenges) if (item.expiresAt <= now) authChallenges.delete(key);
   for (const [key, item] of walletSessions) if (item.expiresAt <= now) walletSessions.delete(key);
-  for (const [key, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(key);
-  while (tradingAuthorizationChallenges.size > MAX_AUTH_RECORDS) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
   while (authChallenges.size > MAX_AUTH_RECORDS) authChallenges.delete(authChallenges.keys().next().value);
   while (walletSessions.size > MAX_AUTH_RECORDS) walletSessions.delete(walletSessions.keys().next().value);
 }
@@ -445,12 +435,55 @@ app.post('/api/auth/logout', requireWalletSession, (req, res) => {
   return res.json({ ok: true, revoked: true });
 });
 
-// Reports signer readiness without exposing secrets or authorizing execution.
-app.get('/api/signer/status', requireWalletSession, (req, res) => {
-  return res.json(getTradingSignerStatus(req.walletSession.network, req.walletSession.address));
-});
 
-function verifyWalletMessageSignature(network, address, message, signature) {
+// A separate, explicit wallet signature authorizes bounded autonomous trading.
+// It is deliberately distinct from the dashboard-login signature above.
+const tradingAuthorizationChallenges = new Map();
+function validateTradingAuthorizationInput(body) {
+  const budgetUsd = parsePositiveMoney(body && body.budgetUsd, 'budgetUsd');
+  if (budgetUsd < 50 || budgetUsd > 100000) fail('INVALID_BUDGET', 'Budget must be between $50 and $100,000.');
+  const riskProfile = body && body.riskProfile;
+  if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) fail('INVALID_RISK_PROFILE', 'Risk profile must be low, medium, or high.');
+  const maxTradeUsd = parsePositiveMoney(body && body.maxTradeUsd, 'maxTradeUsd');
+  const riskCap = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
+  if (maxTradeUsd > riskCap) fail('INVALID_MAX_TRADE', `Maximum trade exceeds the ${riskProfile} risk cap of $${riskCap.toFixed(2)}.`);
+  const maxDailyLossUsd = parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (maxDailyLossUsd > budgetUsd) fail('INVALID_DAILY_LOSS', 'Maximum daily loss cannot exceed the budget.');
+  const maxSlippageBps = Number(body && body.maxSlippageBps);
+  if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 10 || maxSlippageBps > 100) fail('INVALID_SLIPPAGE', 'Slippage must be between 10 and 100 bps.');
+  const stopLossPct = parsePositiveMoney(body && body.stopLossPct, 'stopLossPct');
+  if (stopLossPct < 0.5 || stopLossPct > 50) fail('INVALID_STOP_LOSS', 'Stop loss must be between 0.5% and 50%.');
+  const takeProfitPct = parsePositiveMoney(body && body.takeProfitPct, 'takeProfitPct');
+  if (takeProfitPct < 0.5 || takeProfitPct > 500) fail('INVALID_TAKE_PROFIT', 'Take profit must be between 0.5% and 500%.');
+  const maxOpenPositions = Number(body && body.maxOpenPositions);
+  if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 20.');
+  if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
+  return { budgetUsd, maxTradeUsd, riskProfile, maxDailyLossUsd, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
+}
+function tradingAuthorizationMessage(challenge) {
+  const c = challenge.config;
+  return [
+    'QX AI TRADER — AUTONOMOUS TRADING AUTHORIZATION',
+    `Network: ${challenge.network}`,
+    `Wallet: ${challenge.address}`,
+    `Budget USD: ${c.budgetUsd.toFixed(2)}`,
+    `Maximum trade USD: ${c.maxTradeUsd.toFixed(2)}`,
+    `Risk profile: ${c.riskProfile}`,
+    `Maximum daily loss USD: ${c.maxDailyLossUsd.toFixed(2)}`,
+    `Maximum slippage bps: ${c.maxSlippageBps}`,
+    `Stop loss percent: ${c.stopLossPct}`,
+    `Take profit percent: ${c.takeProfitPct}`,
+    `Maximum open positions: ${c.maxOpenPositions}`,
+    'Platform fee: 0.50% on each executed buy and 0.50% on each executed sell; no monthly bot fee.',
+    'Authorization duration: 120 minutes from approval.',
+    `Nonce: ${challenge.nonce}`,
+    `Issued At: ${challenge.issuedAt}`,
+    `Expires At: ${new Date(challenge.expiresAt).toISOString()}`,
+    'Scope: Explicit bounded autonomous trading authorization. This signature is not a token approval and does not itself move funds.',
+    'You can revoke this authorization from the QX AI TRADER dashboard.'
+  ].join('\n');
+}
+function verifyWalletMessage(network, address, message, signature) {
   try {
     if (network === 'bsc') return verifyMessage(message, signature).toLowerCase() === address.toLowerCase();
     const sig = Buffer.from(signature, 'base64');
@@ -459,189 +492,86 @@ function verifyWalletMessageSignature(network, address, message, signature) {
     const derPrefix = Buffer.from('302a300506032b6570032100', 'hex');
     const key = crypto.createPublicKey({ key: Buffer.concat([derPrefix, pub]), format: 'der', type: 'spki' });
     return crypto.verify(null, Buffer.from(message, 'utf8'), key, sig);
-  } catch (_) {
-    return false;
-  }
+  } catch (_) { return false; }
 }
-
-app.post('/api/trading/authorization/challenge', requireWalletSession, (req, res) => {
-  pruneAuthRecords();
-  const { network, address } = req.walletSession;
-  const signer = getTradingSignerStatus(network, address);
-  if (!signer.configured || !signer.walletMatches) {
-    return res.status(423).json({ error: 'TRADING_SIGNER_NOT_READY', message: signer.reason });
+function pruneTradingAuthorizationChallenges() {
+  const now = Date.now();
+  for (const [id, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(id);
+  while (tradingAuthorizationChallenges.size > 2000) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
+}
+app.post('/api/trading-authorization/challenge', requireWalletSession, (req, res) => {
+  try {
+    const network = req.walletSession.network;
+    const address = req.walletSession.address;
+    const config = validateTradingAuthorizationInput(req.body || {});
+    const id = crypto.randomBytes(18).toString('base64url');
+    const challenge = { id, network, address, config, nonce: crypto.randomBytes(24).toString('base64url'), issuedAt: new Date().toISOString(), expiresAt: Date.now() + AUTH_CHALLENGE_TTL_MS };
+    tradingAuthorizationChallenges.set(id, challenge);
+    pruneTradingAuthorizationChallenges();
+    return res.json({ challengeId: id, message: tradingAuthorizationMessage(challenge), expiresAt: new Date(challenge.expiresAt).toISOString(), feeConsentRequired: true, platformFeeBps: PLATFORM_FEE_BPS });
+  } catch (error) {
+    return res.status(400).json({ error: error.code || 'INVALID_AUTHORIZATION', message: error.message });
   }
-  const body = req.body || {};
-  const budgetUsd = Number(body.budgetUsd);
-  const maxTradeUsd = Number(body.maxTradeUsd);
-  const riskProfile = body.riskProfile;
-  const maxDailyLossUsd = Number(body.maxDailyLossUsd);
-  const maxSlippageBps = Number(body.maxSlippageBps);
-  const stopLossPct = Number(body.stopLossPct);
-  const takeProfitPct = Number(body.takeProfitPct);
-  const maxOpenPositions = Number(body.maxOpenPositions);
-  const riskCap = RISK_LIMITS[riskProfile];
-  if (!Number.isFinite(budgetUsd) || budgetUsd < 50 || budgetUsd > 100000 ||
-      !Number.isFinite(maxTradeUsd) || maxTradeUsd <= 0 || !riskCap || maxTradeUsd > budgetUsd * riskCap ||
-      !Number.isFinite(maxDailyLossUsd) || maxDailyLossUsd <= 0 || maxDailyLossUsd > budgetUsd ||
-      !Number.isInteger(maxSlippageBps) || maxSlippageBps < 10 || maxSlippageBps > MAX_SLIPPAGE_BPS ||
-      !Number.isFinite(stopLossPct) || stopLossPct < 0.5 || stopLossPct > 50 ||
-      !Number.isFinite(takeProfitPct) || takeProfitPct < 0.5 || takeProfitPct > 500 ||
-      !Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) {
-    return res.status(400).json({ error: 'INVALID_TRADING_LIMITS', message: 'One or more trading limits are invalid or exceed the selected risk profile.' });
-  }
-  const id = crypto.randomBytes(18).toString('base64url');
-  const issuedAt = new Date().toISOString();
-  const expiresAt = Date.now() + TRADING_AUTH_CHALLENGE_TTL_MS;
-  const params = { budgetUsd, maxTradeUsd, riskProfile, maxDailyLossUsd, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
-  const message = [
-    'QX AI TRADER — EXPLICIT AUTONOMOUS TRADING AUTHORIZATION',
-    'Domain: qx-ai-trader.onrender.com',
-    `Network: ${network === 'bsc' ? 'BNB Smart Chain' : 'Solana Mainnet'}`,
-    `Wallet: ${address}`,
-    `Trading Budget USD: ${budgetUsd.toFixed(2)}`,
-    `Maximum Per Trade USD: ${maxTradeUsd.toFixed(2)}`,
-    `Risk Profile: ${riskProfile}`,
-    `Maximum Daily Loss USD: ${maxDailyLossUsd.toFixed(2)}`,
-    `Maximum Slippage BPS: ${maxSlippageBps}`,
-    `Stop Loss Percent: ${stopLossPct}`,
-    `Take Profit Percent: ${takeProfitPct}`,
-    `Maximum Open Positions: ${maxOpenPositions}`,
-    'Authorization Duration: 120 minutes from approval',
-    'Platform Fee: 0.50% on each executed buy and 0.50% on each executed sell',
-    'Permissions: Autonomous swap transactions only; no wallet withdrawals or arbitrary transfers.',
-    'Signer: QX server signer must match this exact wallet address.',
-    'Revocation: You may revoke this authorization at any time from the dashboard.',
-    `Issued At: ${issuedAt}`,
-    `Nonce: ${crypto.randomBytes(24).toString('base64url')}`,
-    `Challenge Expires At: ${new Date(expiresAt).toISOString()}`,
-    'By signing this exact message, I explicitly authorize QX AI TRADER to autonomously sign and submit swap transactions within the limits above for 120 minutes.',
-    'This is NOT a simple wallet login signature.'
-  ].join('\n');
-  tradingAuthorizationChallenges.set(id, { id, network, address, params, message, expiresAt });
-  pruneAuthRecords();
-  return res.json({ challengeId: id, message, expiresAt: new Date(expiresAt).toISOString(), signerAddress: signer.signerAddress, limits: params, platformFeeBps: PLATFORM_FEE_BPS });
 });
-
-app.post('/api/trading/authorization/verify', requireWalletSession, async (req, res) => {
-  pruneAuthRecords();
+app.post('/api/trading-authorization/verify', requireWalletSession, async (req, res) => {
+  pruneTradingAuthorizationChallenges();
   const { challengeId, signature } = req.body || {};
   const challenge = typeof challengeId === 'string' ? tradingAuthorizationChallenges.get(challengeId) : null;
-  if (!challenge || challenge.expiresAt <= Date.now()) return res.status(401).json({ error: 'TRADING_AUTH_CHALLENGE_EXPIRED', message: 'Request a new trading authorization message.' });
-  tradingAuthorizationChallenges.delete(challengeId);
-  if (challenge.network !== req.walletSession.network || challenge.address !== req.walletSession.address) {
-    return res.status(403).json({ error: 'TRADING_AUTH_WALLET_MISMATCH' });
+  if (!challenge || challenge.expiresAt <= Date.now()) return res.status(401).json({ error: 'TRADING_AUTH_CHALLENGE_EXPIRED' });
+  tradingAuthorizationChallenges.delete(challengeId); // one-time even on invalid signatures
+  if (challenge.network !== req.walletSession.network || challenge.address !== req.walletSession.address) return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
+  if (typeof signature !== 'string' || signature.length > 2048 || !verifyWalletMessage(challenge.network, challenge.address, tradingAuthorizationMessage(challenge), signature)) {
+    return res.status(401).json({ error: 'TRADING_AUTH_SIGNATURE_INVALID', message: 'The wallet did not approve these exact trading limits.' });
   }
-  if (typeof signature !== 'string' || signature.length > 2048 || !verifyWalletMessageSignature(challenge.network, challenge.address, challenge.message, signature)) {
-    return res.status(401).json({ error: 'TRADING_AUTH_SIGNATURE_INVALID', message: 'The explicit trading authorization signature is invalid.' });
-  }
-  const signer = getTradingSignerStatus(challenge.network, challenge.address);
-  if (!signer.configured || !signer.walletMatches) return res.status(423).json({ error: 'TRADING_SIGNER_NOT_READY', message: signer.reason });
-  const hash = crypto.createHash('sha256').update(challenge.message).digest('hex');
   try {
-    const p = challenge.params;
+    const messageHash = crypto.createHash('sha256').update(tradingAuthorizationMessage(challenge)).digest('hex');
+    const c = challenge.config;
     const authorization = await supabaseRpc('qx_create_trading_authorization', {
       p_network: challenge.network,
       p_wallet: challenge.address,
-      p_budget_usd: p.budgetUsd,
-      p_max_trade_usd: p.maxTradeUsd,
-      p_risk_profile: p.riskProfile,
-      p_max_daily_loss_usd: p.maxDailyLossUsd,
-      p_max_slippage_bps: p.maxSlippageBps,
-      p_stop_loss_pct: p.stopLossPct,
-      p_take_profit_pct: p.takeProfitPct,
-      p_max_open_positions: p.maxOpenPositions,
-      p_authorization_message_hash: hash
+      p_budget_usd: c.budgetUsd,
+      p_max_trade_usd: c.maxTradeUsd,
+      p_risk_profile: c.riskProfile,
+      p_max_daily_loss_usd: c.maxDailyLossUsd,
+      p_max_slippage_bps: c.maxSlippageBps,
+      p_stop_loss_pct: c.stopLossPct,
+      p_take_profit_pct: c.takeProfitPct,
+      p_max_open_positions: c.maxOpenPositions,
+      p_authorization_message_hash: messageHash
     });
-    return res.status(201).json({ ok: true, authorization, tradingEnabled: false, message: 'Delegated trading authorization is stored. Live execution remains disabled until the execution worker is installed and tested.' });
+    return res.status(201).json({ ok: true, authorization, tradingExecutionEnabled: false, message: 'Delegated trading limits have been recorded. Live execution remains disabled until a verified signer and transaction executor are configured.' });
   } catch (error) {
-    return res.status(503).json({ error: 'TRADING_AUTHORIZATION_STORAGE_FAILED', message: 'Authorization could not be stored safely. No trading was enabled.' });
+    console.error('Trading authorization persistence failed:', error.message);
+    return res.status(503).json({ error: 'TRADING_AUTHORIZATION_STORAGE_FAILED', message: 'Authorization could not be safely stored. No trading was started.' });
   }
 });
-
-app.get('/api/trading/authorization/status', requireWalletSession, async (req, res) => {
+app.get('/api/trading-authorization/status', requireWalletSession, async (req, res) => {
   try {
     const authorization = await supabaseRpc('qx_get_trading_authorization', {
       p_network: req.walletSession.network,
       p_wallet: req.walletSession.address
     });
-    return res.json({ ...authorization, tradingEnabled: false });
-  } catch (_) {
+    return res.json({ ...authorization, tradingExecutionEnabled: false });
+  } catch (error) {
+    console.error('Trading authorization status failed:', error.message);
     return res.status(503).json({ error: 'TRADING_AUTHORIZATION_STATUS_UNAVAILABLE' });
   }
 });
-
-app.post('/api/trading/authorization/revoke', requireWalletSession, async (req, res) => {
+app.post('/api/trading-authorization/revoke', requireWalletSession, async (req, res) => {
   try {
-    const result = await supabaseRpc('qx_revoke_trading_authorization', {
-      p_network: req.walletSession.network,
-      p_wallet: req.walletSession.address
-    });
-    return res.json({ ...result, tradingEnabled: false });
-  } catch (_) {
-    return res.status(503).json({ error: 'TRADING_AUTHORIZATION_REVOKE_FAILED' });
+    const network = req.walletSession.network;
+    const wallet = req.walletSession.address;
+    const revoked = await supabaseRpc('qx_revoke_trading_authorization', { p_network: network, p_wallet: wallet });
+    // Stop any staged session too. The database routine is network-specific.
+    if (network === 'bsc') await supabaseRpc('qx_stop_bnb_bot_session', { p_wallet: wallet });
+    else await supabaseRpc('qx_stop_bot_session', { p_network: network, p_wallet: wallet });
+    return res.json({ ok: true, authorization: revoked, tradingExecutionEnabled: false });
+  } catch (error) {
+    console.error('Trading authorization revocation failed:', error.message);
+    return res.status(503).json({ error: 'TRADING_AUTHORIZATION_REVOCATION_FAILED', message: 'Authorization revocation could not be confirmed. Retry and verify status.' });
   }
 });
 
-
-function readSolanaTradingSigner() {
-  if (!QX_SOLANA_TRADING_SECRET_KEY) return null;
-  try {
-    let secret;
-    if (QX_SOLANA_TRADING_SECRET_KEY.trim().startsWith('[')) {
-      const parsed = JSON.parse(QX_SOLANA_TRADING_SECRET_KEY);
-      if (!Array.isArray(parsed) || parsed.length !== 64 || parsed.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-      secret = Uint8Array.from(parsed);
-    } else {
-      secret = Uint8Array.from(decodeBase58(QX_SOLANA_TRADING_SECRET_KEY.trim()));
-    }
-    if (secret.length !== 64) return null;
-    const keypair = Keypair.fromSecretKey(secret);
-    return { keypair, address: keypair.publicKey.toBase58() };
-  } catch (_) {
-    return null;
-  }
-}
-
-function readBscTradingSigner() {
-  if (!QX_BSC_TRADING_PRIVATE_KEY) return null;
-  try {
-    const wallet = new Wallet(QX_BSC_TRADING_PRIVATE_KEY.trim());
-    return { wallet, address: wallet.address.toLowerCase() };
-  } catch (_) {
-    return null;
-  }
-}
-
-function getTradingSignerStatus(network, walletAddress) {
-  if (network === 'solana') {
-    const signer = readSolanaTradingSigner();
-    return {
-      network,
-      configured: Boolean(signer),
-      signerAddress: signer ? signer.address : null,
-      walletMatches: Boolean(signer && signer.address === walletAddress),
-      signingAllowed: false,
-      reason: signer && signer.address === walletAddress
-        ? 'Signer matches the connected wallet; explicit delegated-trading authorization and execution safeguards are still required.'
-        : signer ? 'Configured Solana signer does not match the connected wallet.' : 'Solana trading signer is not configured or the secret format is invalid.'
-    };
-  }
-  if (network === 'bsc') {
-    const signer = readBscTradingSigner();
-    return {
-      network,
-      configured: Boolean(signer),
-      signerAddress: signer ? signer.address : null,
-      walletMatches: Boolean(signer && signer.address === walletAddress.toLowerCase()),
-      signingAllowed: false,
-      reason: signer && signer.address === walletAddress.toLowerCase()
-        ? 'Signer matches the connected wallet; explicit delegated-trading authorization and execution safeguards are still required.'
-        : signer ? 'Configured BNB signer does not match the connected wallet.' : 'BNB trading signer is not configured or the private key is invalid.'
-    };
-  }
-  return { network, configured: false, signerAddress: null, walletMatches: false, signingAllowed: false, reason: 'Unsupported network.' };
-}
 
 function validSolanaAddress(value) {
   return typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
@@ -732,7 +662,7 @@ app.get('/api/status', (_req, res) => {
     aiBudgetGuardConfigured: aiBudgetConfigured(),
     aiMonthlyBudgetUsd: QX_AI_MONTHLY_LIMIT_USD,
     aiAutomaticAnalysisEnabled: Boolean(OPENAI_API_KEY && aiBudgetConfigured()),
-    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, signerConfigurationAvailable: Boolean(QX_SOLANA_TRADING_SECRET_KEY || QX_BSC_TRADING_PRIVATE_KEY), walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
+    serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
     solanaDryRunIntentRecordingEnabled: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && OWNER_FEE_WALLETS.solana),
