@@ -19,7 +19,7 @@ test(() => {
   assert.equal(s.realTradingEnabled, false);
 }, 'new account starts with virtual capital only');
 
-const account = createAccount(wallet, {}, now);
+const account = createAccount(wallet, { maxTradeUsd:500 }, now);
 const buy = placeOrder(account, { asset:'TOKEN-A', side:'buy', referencePriceUsd:10, notionalUsd:100, slippageBps:50, idempotencyKey:key(1) }, now);
 test(() => {
   assert.equal(buy.created, true);
