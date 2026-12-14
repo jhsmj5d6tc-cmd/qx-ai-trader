@@ -17,13 +17,31 @@
 <main>
 
  <section class="panel" id="paperPanel">
+  <div class="panel-title">لوحة QX AI TRADER <span style="color:var(--green)">· تجريبي</span></div>
+  <div class="stats">
+   <div class="stat"><div class="stat-label">قيمة المحفظة</div><div class="stat-value" id="paperEquity">—</div></div>
+   <div class="stat"><div class="stat-label">الأرباح والخسائر</div><div class="stat-value" id="paperPnl">—</div></div>
+   <div class="stat"><div class="stat-label">عدد الصفقات</div><div class="stat-value" id="paperTradeCount">—</div></div>
+  </div>
+  <div class="wallet-summary"><span>حالة البوت</span><strong id="paperStatus">اربط المحفظة أولاً</strong></div>
+  <button class="btn primary" id="paperToggleBtn" type="button" disabled style="margin-top:14px">تشغيل البوت</button>
+  <div class="message" id="paperMessage" aria-live="polite">التداول تجريبي فقط، ولا يتم استخدام أموال حقيقية.</div>
+  <div class="hidden">
+   <span id="paperCash">—</span><span id="paperPositions">—</span>
+   <input id="paperAsset"><select id="paperSide"><option value="buy">BUY</option></select><input id="paperNotional">
+   <button id="paperOrderBtn" type="button"></button><button id="paperRefreshBtn" type="button"></button>
+   <button id="paperStopBtn" type="button"></button><button id="paperResumeBtn" type="button"></button>
+   <div id="paperHistory"></div>
+  </div>
+ </section>
+ <section class="panel" id="qxWalletPanel" class="panel hidden">
   <div class="panel-title">ربط المحفظة</div>
   <div class="grid">
    <div class="field"><label for="qxNetwork">NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
    <div class="field"><label for="qxProvider">WALLET</label><select id="qxProvider"><option value="">Detecting wallets…</option></select></div>
   </div>
   <button class="btn primary" id="qxConnect" type="button">ربط المحفظة</button>
-  <div class="wallet-summary"><span id="walletDot">NOT CONNECTED</span><strong id="walletSummary">لا توجد محفظة متصلة</strong></div>
+  <div class="wallet-summary"><span id="walletDot">NOT CONNECTED</span><strong id="walletSummary">No wallet connected</strong></div>
   <div class="message" id="qxWalletMessage" aria-live="polite">اختر الشبكة والمحفظة.</div>
   <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
  </section>
@@ -49,7 +67,24 @@
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
   <div class="message" id="authorizationMessage" aria-live="polite">Connect and authenticate a wallet to authorize bounded trading. This does not enable live execution yet.</div>
  </section>
-
+ <section class="panel" id="paperPanel">
+  <div class="panel-title">لوحة QX AI TRADER <span style="color:var(--green)">· تجريبي</span></div>
+  <div class="stats">
+   <div class="stat"><div class="stat-label">قيمة المحفظة</div><div class="stat-value" id="paperEquity">—</div></div>
+   <div class="stat"><div class="stat-label">الأرباح والخسائر</div><div class="stat-value" id="paperPnl">—</div></div>
+   <div class="stat"><div class="stat-label">عدد الصفقات</div><div class="stat-value" id="paperTradeCount">—</div></div>
+  </div>
+  <div class="wallet-summary"><span>حالة البوت</span><strong id="paperStatus">اربط المحفظة أولاً</strong></div>
+  <button class="btn primary" id="paperToggleBtn" type="button" disabled style="margin-top:14px">تشغيل البوت</button>
+  <div class="message" id="paperMessage" aria-live="polite">التداول تجريبي فقط، ولا يتم استخدام أموال حقيقية.</div>
+  <div class="hidden">
+   <span id="paperCash">—</span><span id="paperPositions">—</span>
+   <input id="paperAsset"><select id="paperSide"><option value="buy">BUY</option></select><input id="paperNotional">
+   <button id="paperOrderBtn" type="button"></button><button id="paperRefreshBtn" type="button"></button>
+   <button id="paperStopBtn" type="button"></button><button id="paperResumeBtn" type="button"></button>
+   <div id="paperHistory"></div>
+  </div>
+ </section>
 <p class="notice">وضع تجريبي فقط. لا يتم تنفيذ صفقات حقيقية أو استخدام أموال المحفظة.</p>
 </main>
 <footer>QX AI TRADER</footer>
@@ -202,22 +237,4 @@ $('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListe
 })();
 
 </script>
-</body></html> <section class="panel" id="paperPanel">
-  <div class="panel-title">لوحة QX AI TRADER <span style="color:var(--green)">· تجريبي</span></div>
-  <div class="stats">
-   <div class="stat"><div class="stat-label">قيمة المحفظة</div><div class="stat-value" id="paperEquity">—</div></div>
-   <div class="stat"><div class="stat-label">الأرباح والخسائر</div><div class="stat-value" id="paperPnl">—</div></div>
-   <div class="stat"><div class="stat-label">عدد الصفقات</div><div class="stat-value" id="paperTradeCount">—</div></div>
-  </div>
-  <div class="wallet-summary"><span>حالة البوت</span><strong id="paperStatus">اربط المحفظة أولاً</strong></div>
-  <button class="btn primary" id="paperToggleBtn" type="button" disabled style="margin-top:14px">تشغيل البوت</button>
-  <div class="message" id="paperMessage" aria-live="polite">التداول تجريبي فقط، ولا يتم استخدام أموال حقيقية.</div>
-  <div class="hidden">
-   <span id="paperCash">—</span><span id="paperPositions">—</span>
-   <input id="paperAsset"><select id="paperSide"><option value="buy">BUY</option></select><input id="paperNotional">
-   <button id="paperOrderBtn" type="button"></button><button id="paperRefreshBtn" type="button"></button>
-   <button id="paperStopBtn" type="button"></button><button id="paperResumeBtn" type="button"></button>
-   <div id="paperHistory"></div>
-  </div>
- </section>
-
+</body></html>
