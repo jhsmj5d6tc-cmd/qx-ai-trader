@@ -1954,7 +1954,7 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
     const account = await refreshPaperAccountMarks(req);
     const loaded = await loadPaperAccount(req);
     if (loaded.state.botEnabled && loaded.state.status === 'active') startPaperAutoEngine(req.walletSession);
-    return res.json(account);
+    return res.json({ ...account, totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 });
   } catch (error) {
     console.error('Paper account load failed:', error.message);
     return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE', message: 'Paper trading database is not ready. No real trade was attempted.' });
