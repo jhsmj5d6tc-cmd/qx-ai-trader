@@ -760,6 +760,27 @@ const MARKET_SCAN_CONFIG = Object.freeze({
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
+let liveMarketFeedTimer = null;
+const LIVE_MARKET_FEED_INTERVAL_MS = 3000;
+async function runLiveMarketFeedCycle() {
+  if (marketScanInFlight) return;
+  marketScanInFlight = performMarketScan();
+  try {
+    const data = await marketScanInFlight;
+    marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
+  } catch (error) {
+    console.error('QX live market feed failed:', String(error && error.message || 'MARKET_SCAN_FAILED').slice(0, 120));
+  } finally {
+    marketScanInFlight = null;
+  }
+}
+function startLiveMarketFeed() {
+  if (liveMarketFeedTimer) return;
+  runLiveMarketFeedCycle();
+  liveMarketFeedTimer = setInterval(runLiveMarketFeedCycle, LIVE_MARKET_FEED_INTERVAL_MS);
+  if (liveMarketFeedTimer.unref) liveMarketFeedTimer.unref();
+}
 const marketStreamClients = new Set();
 function publishMarketSnapshot(data) {
   const payload = JSON.stringify({ ...marketScanSummary(data), source: data.source, live: true });
@@ -1993,7 +2014,9 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
+  startLiveMarketFeed();
   startInternalEngine();
+  console.log('Live market feed is enabled; market snapshots are pushed to connected dashboards.');
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
   console.log('BNB live swaps are disabled.');
