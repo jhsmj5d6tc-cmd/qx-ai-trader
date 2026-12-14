@@ -1877,7 +1877,7 @@ async function runPaperAutoCycle(session, engine) {
       }
       engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : smallMoveExit ? 'SCALP_MICRO_EXIT:' : 'SCALP_TIME_EXIT:') + position.asset.slice(0, 8);
       engine.lastDecisionAt = new Date().toISOString();
-      return;
+      // Continue managing remaining positions and scan for entries in this cycle.
     }
     // Paper trading uses a deterministic market-data rule set so it keeps
     // working even when the optional OpenAI API has no credits. This never
@@ -1894,7 +1894,7 @@ async function runPaperAutoCycle(session, engine) {
         (!Number.isFinite(item.change5m) || item.change5m >= -1.5) &&
         Number(item.buys24h) >= Number(item.sells24h) * 0.5)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 3);
+      .slice(0, 12);
     if (!candidates.length) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
       engine.lastDecisionAt = new Date().toISOString();
@@ -1903,18 +1903,26 @@ async function runPaperAutoCycle(session, engine) {
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
-    let opened = 0;
-    for (const candidate of candidates) {
-      let quote;
+    // Fetch quotes concurrently so one slow token endpoint does not serialize the scan.
+    const quotedCandidates = await Promise.all(candidates.map(async candidate => {
       try {
-        quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
+        return { candidate, quote: await fetchPaperQuote(session.network, candidate.tokenAddress), error: null };
       } catch (quoteError) {
-        // Skip only this token and continue trying the remaining ranked candidates.
+        return { candidate, quote: null, error: String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120) };
+      }
+    }));
+    let opened = 0;
+    for (const item of quotedCandidates) {
+      const candidate = item.candidate;
+      const quote = item.quote;
+      if (!quote) {
         engine.lastAction = 'SKIP_ENTRY_NO_QUOTE:' + candidate.tokenAddress.slice(0, 8);
-        engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+        engine.lastError = item.error || 'PAPER_QUOTE_UNAVAILABLE';
         continue;
       }
-      const order = await updatePaperAccount(req, state => {
+      let order;
+      try {
+        order = await updatePaperAccount(req, state => {
         if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
         if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
         if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
@@ -1927,6 +1935,12 @@ async function runPaperAutoCycle(session, engine) {
           notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
         });
       });
+      } catch (orderError) {
+        engine.lastAction = 'SKIP_ENTRY_ORDER_ERROR:' + candidate.tokenAddress.slice(0, 8);
+        engine.lastError = String(orderError && (orderError.code || orderError.message) || 'PAPER_ORDER_FAILED').slice(0, 120);
+        if (orderError && orderError.code === 'PAPER_ACCOUNT_STOPPED') break;
+        continue;
+      }
       if (order && order.skipped) {
         engine.lastAction = order.skipped;
         if (order.skipped === 'INSUFFICIENT_VIRTUAL_CASH' || order.skipped === 'MAX_OPEN_POSITIONS_REACHED') break;
