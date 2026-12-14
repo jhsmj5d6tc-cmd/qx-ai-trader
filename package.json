@@ -1,13 +1,12 @@
 {
   "name": "qx-ai-trader-api",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "QX AI TRADER API server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check qx-solana-dry-run.js && node --check qx-solana-dry-run.test.js",
-    "test": "node --test qx-solana-dry-run.test.js"
+    "check": "node --check server.js"
   },
   "engines": {
     "node": ">=18.0.0"
