@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js"
+    "check": "node --check server.js && node --check qx-solana-dry-run.js && node --check qx-solana-dry-run.test.js",
+    "test": "node --test qx-solana-dry-run.test.js"
   },
   "engines": {
     "node": ">=18.0.0"
