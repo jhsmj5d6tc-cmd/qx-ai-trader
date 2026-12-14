@@ -760,6 +760,14 @@ const MARKET_SCAN_CONFIG = Object.freeze({
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
+const marketStreamClients = new Set();
+function publishMarketSnapshot(data) {
+  const payload = JSON.stringify({ ...marketScanSummary(data), source: data.source, live: true });
+  for (const client of marketStreamClients) {
+    try { client.write(`event: market\\ndata: ${payload}\\n\\n`); }
+    catch (_) { marketStreamClients.delete(client); }
+  }
+}
 // The internal worker polls real provider snapshots. Counters only include
 // pairs actually returned by the provider; no synthetic/inflated evaluations.
 const INTERNAL_ENGINE_INTERVAL_MS = Math.max(30000, Number(process.env.QX_ENGINE_INTERVAL_MS || 60000));
@@ -1037,6 +1045,7 @@ async function runInternalEngineCycle() {
       finally { marketScanInFlight = null; }
     }
     marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
     try {
       if (!OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
       const ai = await runInternalAiAnalysis(data);
@@ -1075,6 +1084,25 @@ function startInternalEngine() {
   }, internalEngine.intervalMs);
 }
 
+app.get('/api/market/stream', (req, res) => {
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.flushHeaders?.();
+  res.write('retry: 3000\\n\\n');
+  marketStreamClients.add(res);
+  if (marketScanCache.data) {
+    const payload = JSON.stringify({ ...marketScanSummary(marketScanCache.data), source: marketScanCache.data.source, live: true });
+    res.write(`event: market\\ndata: ${payload}\\n\\n`);
+  }
+  const heartbeat = setInterval(() => { try { res.write(': keep-alive\\n\\n'); } catch (_) {} }, 20000);
+  req.on('close', () => { clearInterval(heartbeat); marketStreamClients.delete(res); });
+});
+
 app.get('/api/market/status', (_req, res) => {
   res.json({
     configured: true,
@@ -1110,6 +1138,7 @@ app.get('/api/market/scan', async (_req, res) => {
   try {
     const data = await marketScanInFlight;
     marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
     return res.json({ ...marketScanSummary(data), cached: false });
   } catch (error) {
     console.error('Market scan failed:', error.message);
@@ -1147,6 +1176,7 @@ async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) 
         try {
           scan = await marketScanInFlight;
           marketScanCache = { at: Date.now(), data: scan };
+          publishMarketSnapshot(scan);
         } finally { marketScanInFlight = null; }
       }
     }
@@ -1674,6 +1704,7 @@ async function runPaperAutoCycle(session, engine) {
         try {
           scan = await marketScanInFlight;
           marketScanCache = { at: Date.now(), data: scan };
+          publishMarketSnapshot(scan);
         } finally { marketScanInFlight = null; }
       }
     }
