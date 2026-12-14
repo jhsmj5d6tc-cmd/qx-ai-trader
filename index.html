@@ -169,7 +169,7 @@ async function refreshPaperAccount(){
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
   renderPaper(data);
-  const h=await fetch(apiUrl('/api/paper/orders?limit=200'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);$('paperTradeCount').textContent=String((history.orders||[]).length);}
+  const h=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);$('paperTradeCount').textContent=String((history.orders||[]).length);}
   const er=await fetch(apiUrl('/api/paper/engine/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const engine=await er.json().catch(()=>({}));
   const running=Boolean(er.ok&&engine.running);const toggle=$('paperToggleBtn');if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
   $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
@@ -180,34 +180,31 @@ async function refreshPaperAccount(){
 
 let paperLivePollBusy=false;
 let paperLiveLastOrdersAt=0;
+function renderPaperEngine(engine){
+ const running=Boolean(engine&&engine.running);
+ const toggle=$('paperToggleBtn');
+ if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
+ $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
+}
 async function pollPaperLive(){
  const n=selectedNetwork();
  if(paperLivePollBusy||!connected[n]||!authTokens[n]||document.hidden)return;
  paperLivePollBusy=true;
  try{
   const headers=authHeaders(n,{accept:'application/json'});
-  const [accountResponse,engineResponse]=await Promise.all([
-   fetch(apiUrl('/api/paper/account'),{headers,cache:'no-store'}),
-   fetch(apiUrl('/api/paper/engine/status'),{headers,cache:'no-store'})
-  ]);
-  if(accountResponse.ok){
-   const data=await accountResponse.json();
+  const response=await fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store'});
+  if(response.ok){
+   const data=await response.json();
    renderPaper(data);
+   renderPaperEngine(data.engine);
+   if(Number.isFinite(Number(data.totalTradeCount)))$('paperTradeCount').textContent=String(data.totalTradeCount);
   }
-  if(engineResponse.ok){
-   const engine=await engineResponse.json();
-   const running=Boolean(engine.running);
-   const toggle=$('paperToggleBtn');
-   if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
-   $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
-  }
-  if(Date.now()-paperLiveLastOrdersAt>=1000){
+  if(Date.now()-paperLiveLastOrdersAt>=5000){
    paperLiveLastOrdersAt=Date.now();
-   const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=200'),{headers,cache:'no-store'});
+   const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'});
    if(historyResponse.ok){
     const history=await historyResponse.json();
     renderPaperHistory(history.orders||[]);
-    $('paperTradeCount').textContent=String((history.orders||[]).length);
    }
   }
  }catch(_){}
@@ -235,8 +232,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaper
 function renderPaper(d){
  $('paperEquity').textContent='$'+Number(d.equityUsd||0).toFixed(2);$('paperCash').textContent='$'+Number(d.cashUsd||0).toFixed(2);
  const pnl=Number(d.totalPnlUsd??(Number(d.realizedPnlUsd||0)+Number(d.unrealizedPnlUsd||0)));$('paperPnl').textContent=(pnl>=0?'+':'')+'$'+pnl.toFixed(2);
- $('paperPositions').textContent=String((d.positions||[]).length);$('paperStatus').textContent=(d.status||'active').toUpperCase()+' · تجريبي';
- const toggle=$('paperToggleBtn');if(toggle){const active=(d.status||'active')==='active';toggle.textContent=active?'STOP BOT':'تشغيل البوت';toggle.dataset.action=active?'stop':'resume';}
+ $('paperPositions').textContent=String((d.positions||[]).length);
+ if(d.engine)renderPaperEngine(d.engine);
 }
 function renderPaperHistory(orders){
  const host=$('paperHistory');host.textContent='';if(!orders.length){host.textContent='No paper orders yet.';return}
