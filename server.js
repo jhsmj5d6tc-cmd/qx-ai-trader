@@ -1654,7 +1654,10 @@ async function fetchPaperQuoteUncached(network, asset) {
     // as the requested token's price when the token appears as quoteToken.
     const matches = pair && pair.chainId === chainId &&
       String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase();
-    return matches && Number(pair.liquidity?.usd) >= 10000 && Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
+    // Keep the quote gate aligned with the scanner; a stricter 10k gate here
+    // rejected candidates that the scanner had already qualified at 2.5k.
+    return matches && Number(pair.liquidity?.usd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+      Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
   }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
   const pair = candidates[0];
   if (!pair) throw Object.assign(new Error('NO_LIQUID_MARKET'), { code: 'NO_LIQUID_MARKET' });
@@ -1668,13 +1671,20 @@ async function fetchPaperQuoteUncached(network, asset) {
   };
 }
 const paperQuoteCache = new Map();
+const paperQuoteFailureCache = new Map();
 const paperQuoteInFlight = new Map();
 async function fetchPaperQuote(network, asset) {
   const key = network + ':' + asset.toLowerCase();
+  const now = Date.now();
   const cached = paperQuoteCache.get(key);
-  if (cached && Date.now() - cached.at < 5000) return cached.quote;
+  if (cached && now - cached.at < 5000) return cached.quote;
+  const failed = paperQuoteFailureCache.get(key);
+  if (failed && now - failed.at < 10000) {
+    throw Object.assign(new Error(failed.code), { code: failed.code });
+  }
   if (paperQuoteInFlight.has(key)) return paperQuoteInFlight.get(key);
   const pending = fetchPaperQuoteUncached(network, asset).then(quote => {
+    paperQuoteFailureCache.delete(key);
     paperQuoteCache.set(key, { at: Date.now(), quote });
     if (paperQuoteCache.size > 500) {
       for (const [cacheKey, entry] of paperQuoteCache) {
@@ -1682,6 +1692,17 @@ async function fetchPaperQuote(network, asset) {
       }
     }
     return quote;
+  }).catch(error => {
+    // Cache failed quotes briefly too; otherwise every 750ms engine tick
+    // hammers DexScreener with the same token that has no usable pool.
+    const code = String(error && error.code || error && error.message || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+    paperQuoteFailureCache.set(key, { at: Date.now(), code });
+    if (paperQuoteFailureCache.size > 1000) {
+      for (const [cacheKey, entry] of paperQuoteFailureCache) {
+        if (Date.now() - entry.at > 60000) paperQuoteFailureCache.delete(cacheKey);
+      }
+    }
+    throw error;
   }).finally(() => paperQuoteInFlight.delete(key));
   paperQuoteInFlight.set(key, pending);
   return pending;
@@ -1893,7 +1914,12 @@ async function runPaperAutoCycle(session, engine) {
     engine.lastDecisionAt = new Date().toISOString();
   } catch (error) {
     engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
-    console.error('QX paper auto cycle failed:', engine.lastError);
+    const now = Date.now();
+    if (engine.lastLoggedError !== engine.lastError || now - Number(engine.lastErrorLoggedAt || 0) >= 30000) {
+      console.error('QX paper auto cycle failed:', engine.lastError);
+      engine.lastLoggedError = engine.lastError;
+      engine.lastErrorLoggedAt = now;
+    }
   } finally {
     engine.inFlight = false;
   }
