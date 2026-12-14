@@ -1244,7 +1244,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       });
     }
     const candidate = analysis.internalCandidate;
-    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenMint)) {
+    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenAddress)) {
       return res.json({
         ok: true, decision: analysis.decision, confidence: analysis.confidence,
         riskLevel: analysis.riskLevel, intentCreated: false,
@@ -1254,11 +1254,11 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
 
     const cycleBucket = Math.floor(Date.now() / (10 * 60 * 1000));
     const idempotencyKey = makeIdempotencyKey(
-      req.walletSession.address, candidate.tokenMint, 'buy', notionalUsd, cycleBucket
+      req.walletSession.address, candidate.tokenAddress, 'buy', notionalUsd, cycleBucket
     );
     const intent = validateDryRunIntent({
       network: 'solana', wallet: req.walletSession.address,
-      tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
+      tokenMint: candidate.tokenAddress, side: 'buy', budgetUsd,
       notionalUsd, riskProfile,
       maxDailyLossUsd: body.maxDailyLossUsd,
       maxSlippageBps: body.maxSlippageBps,
@@ -1663,7 +1663,7 @@ async function runPaperAutoCycle(session, engine) {
     }
     const result = await updatePaperAccount(req, state => {
       if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
-      if (state.positions && state.positions[candidate.tokenMint]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
+      if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
       if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
       const notionalUsd = Math.min(PAPER_AUTO_BUY_USD, state.maxTradeUsd, state.cashUsd / 1.01);
       if (!(notionalUsd >= 10)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
@@ -1673,9 +1673,9 @@ async function runPaperAutoCycle(session, engine) {
       engine.lastAction = result.skipped;
       return;
     }
-    const quote = await fetchPaperQuote(session.network, candidate.tokenMint);
+    const quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
     const order = await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
-      asset: candidate.tokenMint, side: 'buy', referencePriceUsd: quote.priceUsd,
+      asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
       notionalUsd: Math.min(PAPER_AUTO_BUY_USD, state.maxTradeUsd, state.cashUsd / 1.01),
       slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
     }));
