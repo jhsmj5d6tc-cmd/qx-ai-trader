@@ -38,7 +38,7 @@ function createAccount(wallet, config = {}, now = new Date()) {
     maxSlippageBps: Number(config.maxSlippageBps ?? DEFAULTS.maxSlippageBps),
     maxOpenPositions: Number(config.maxOpenPositions ?? DEFAULTS.maxOpenPositions),
     maxDailyLossUsd: money(config.maxDailyLossUsd ?? DEFAULTS.maxDailyLossUsd, 'maxDailyLossUsd', true),
-    maxTradeUsd: money(config.maxTradeUsd ?? startingBalanceUsd, 'maxTradeUsd'),
+    maxTradeUsd: Math.min(money(config.maxTradeUsd ?? startingBalanceUsd, 'maxTradeUsd'), round(startingBalanceUsd * 0.10)),
     stopLossPct: Number(config.stopLossPct ?? DEFAULTS.stopLossPct),
     takeProfitPct: Number(config.takeProfitPct ?? DEFAULTS.takeProfitPct),
     status: 'active',
@@ -118,6 +118,13 @@ function placeOrder(account, input, now = new Date()) {
     account.dayStartEquityUsd = equity(account);
   }
   const before = snapshot(account);
+  // Hard per-order ceiling: 10% of current marked portfolio equity.
+  // Full-position exits are exempt so the bot can close an existing holding.
+  const currentEquityUsd = equity(account);
+  const perTradeCapUsd = round(currentEquityUsd * 0.10);
+  if (!closingPosition && notionalUsd > perTradeCapUsd) {
+    fail('TRADE_EXCEEDS_10_PERCENT_CAP', 'Each order is limited to 10% of current portfolio value.');
+  }
     const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
   let quantity = notionalUsd / fillPriceUsd;
   const existing = account.positions[asset];
