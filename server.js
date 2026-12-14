@@ -1844,7 +1844,7 @@ async function runPaperAutoCycle(session, engine) {
     // Paper trading uses a deterministic market-data rule set so it keeps
     // working even when the optional OpenAI API has no credits. This never
     // signs, broadcasts, or moves real funds.
-    const candidate = (scan.results || [])
+    const candidates = (scan.results || [])
       .filter(item => item.network === session.network &&
         !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
@@ -1855,35 +1855,42 @@ async function runPaperAutoCycle(session, engine) {
         (!Number.isFinite(item.change1h) || item.change1h >= -4) &&
         (!Number.isFinite(item.change5m) || item.change5m >= -1.5) &&
         Number(item.buys24h) >= Number(item.sells24h) * 0.5)
-      .sort((a, b) => b.score - a.score)[0];
-    if (!candidate) {
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    if (!candidates.length) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
-    const result = await updatePaperAccount(req, state => {
-      if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
-      if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
-      if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
-      const score = Math.max(0, Math.min(100, Number(candidate.score) || 50));
-      const allocationPct = 0.03 + (0.97 * score / 100);
-      const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * allocationPct, paperTrading.equity(state) * 0.10);
-      if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
-      return { pendingNotionalUsd: notionalUsd };
-    });
-    if (result && result.skipped) {
-      engine.lastAction = result.skipped;
-      return;
+    // Open several independent positions in one engine cycle. Existing positions
+    // remain open; every buy is separately checked against current cash/equity
+    // and the hard 10% per-order cap.
+    let opened = 0;
+    for (const candidate of candidates) {
+      const quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
+      const order = await updatePaperAccount(req, state => {
+        if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
+        if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
+        if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
+        const score = Math.max(0, Math.min(100, Number(candidate.score) || 50));
+        const allocationPct = 0.03 + (0.97 * score / 100);
+        const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * allocationPct, paperTrading.equity(state) * 0.10);
+        if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
+        return paperTrading.placeOrder(state, {
+          asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
+          notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
+        });
+      });
+      if (order && order.skipped) {
+        engine.lastAction = order.skipped;
+        if (order.skipped === 'INSUFFICIENT_VIRTUAL_CASH' || order.skipped === 'MAX_OPEN_POSITIONS_REACHED') break;
+        continue;
+      }
+      opened++;
+      engine.lastOrderId = order && order.order && order.order.id;
     }
-    const quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
-    const order = await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
-      asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
-      notionalUsd: Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * (0.03 + 0.97 * Math.max(0, Math.min(100, Number(candidate.score) || 50)) / 100), paperTrading.equity(state) * 0.10),
-      slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
-    }));
-    engine.lastAction = 'BUY_FILLED_PAPER';
+    engine.lastAction = opened ? 'MULTI_BUY_FILLED_PAPER:' + opened : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET');
     engine.lastDecisionAt = new Date().toISOString();
-    engine.lastOrderId = order.order && order.order.id;
   } catch (error) {
     engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
     console.error('QX paper auto cycle failed:', engine.lastError);
