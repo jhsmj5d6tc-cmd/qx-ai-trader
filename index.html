@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,268 +6,49 @@
 <meta name="theme-color" content="#080811">
 <title>QX AI TRADER</title>
 <style>
-:root{--bg:#080811;--panel:#11111f;--panel2:#19172b;--border:#302b46;--purple:#9865ff;--green:#32d6a0;--red:#ff647c;--muted:#9996ad;--white:#fff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font-family:Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}
-.app{max-width:1450px;margin:auto;padding:0 22px}header{height:75px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
-.brand{font-size:25px;font-weight:900;color:var(--purple);letter-spacing:2px}.brand span{color:white}.header-right{display:flex;align-items:center;gap:12px}
-.pill{border:1px solid var(--border);padding:8px 12px;border-radius:30px;color:var(--muted);font-size:11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:6px}
-select,input{background:#0b0b15;color:white;border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}main{padding:30px 0 55px}
-.top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}h1{font-size:29px;margin:0 0 8px}.sub{color:var(--muted);font-size:13px}
-.mode{color:#c8aaff;background:#1b1530;border:1px solid #49366e;padding:10px 14px;border-radius:9px;font-size:11px}
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:25px}.card{background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:19px;min-width:0}
-.label{font-size:10px;color:var(--muted);letter-spacing:1px;margin-bottom:13px}.big{font-size:26px;font-weight:800;overflow-wrap:anywhere}.green{color:var(--green)}.red{color:var(--red)}.purple{color:var(--purple)}
-.layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:16px;margin-top:17px}.section{margin-top:18px}.section-title{font-size:16px;font-weight:700;margin:0 0 15px}
-.engine{display:flex;align-items:center;justify-content:space-between;gap:12px}.engine-status{font-size:23px;font-weight:800}.actions{display:flex;gap:10px;margin-top:18px}
-.btn{padding:13px 18px;border:0;border-radius:9px;font-size:12px;font-weight:800}.primary{background:var(--purple);color:white}.secondary{background:#29263a;color:white;border:1px solid #3b3652}.btn:disabled{opacity:.4;cursor:not-allowed}
-.note{font-size:11px;line-height:1.7;color:var(--muted);margin-top:14px}.networks{display:flex;gap:10px;flex-wrap:wrap}.network{background:var(--panel2);border:1px solid var(--border);padding:12px 15px;border-radius:9px;font-size:12px}
-.trade-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:8px}.field label{font-size:10px;color:var(--muted)}.full{grid-column:1/-1}input,select{width:100%}
-.summary{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:14px}table{width:100%;border-collapse:collapse;min-width:600px}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid var(--border);font-size:11px;white-space:nowrap}th{color:var(--muted);font-weight:500}
-.table-wrap{overflow-x:auto}.empty{text-align:center;color:var(--muted);padding:25px}.signal{background:var(--panel2);border:1px solid var(--border);padding:14px;border-radius:10px;margin-top:11px}.signal strong{display:block;margin-bottom:7px;font-size:12px}.signal p{font-size:11px;color:var(--muted);line-height:1.7;margin:0}
-.toast{font-size:12px;color:#c7b1ff;margin-top:12px;min-height:18px}footer{text-align:center;color:var(--muted);font-size:10px;padding:23px;border-top:1px solid var(--border)}
-.market-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.market-status{font-size:11px;color:var(--muted)}.token-name{font-weight:700}.token-sub{font-size:10px;color:var(--muted);margin-top:4px}.change-up{color:var(--green)}.change-down{color:var(--red)}.token-img{width:25px;height:25px;border-radius:50%;vertical-align:middle;margin-right:8px;background:#28243a}.mini-btn{padding:7px 10px;background:#29263a;border:1px solid #3b3652;color:white;border-radius:7px;font-size:10px}
-@media(max-width:850px){.metrics{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}}
-@media(max-width:480px){.app{padding:0 12px}header{height:65px}.brand{font-size:21px}h1{font-size:24px}.card{padding:15px}.big{font-size:22px}.actions .btn{flex:1;padding:13px 8px}}
+:root{color-scheme:dark;--bg:#080811;--panel:#11111f;--panel2:#19172b;--line:#29263d;--purple:#9b70ff;--muted:#a5a1b7;--green:#39d7a1;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#21163b 0,transparent 48%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{max-width:760px;margin:auto;padding:0 18px}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand{font-size:21px;font-weight:850;letter-spacing:1.3px}.brand span{color:var(--purple)}.pill{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:8px 11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}main{padding:30px 0 48px}.intro{text-align:center;margin:8px 0 25px}.intro h1{font-size:27px;margin:0 0 8px;letter-spacing:.3px}.intro p{margin:0;color:var(--muted);font-size:13px}.panel{background:linear-gradient(145deg,#151326,#10101a);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}.panel-title{font-size:13px;font-weight:750;margin-bottom:16px}.field{display:flex;flex-direction:column;gap:8px;margin:12px 0}.field label{font-size:10px;letter-spacing:.7px;color:var(--muted)}select,input{width:100%;background:#0b0b15;color:white;border:1px solid #343049;border-radius:10px;padding:14px 13px;min-width:0;outline:none}select:focus,input:focus{border-color:var(--purple)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btn{width:100%;border:0;border-radius:11px;padding:15px 16px;font-size:12px;font-weight:800;letter-spacing:.3px}.primary{background:linear-gradient(100deg,#8654ee,#a276ff);color:white}.muted-btn{background:#262338;color:#fff;border:1px solid #39344f}.btn:disabled{opacity:.45;cursor:not-allowed}.wallet-summary{border:1px solid var(--line);background:#0b0b14;border-radius:11px;padding:13px;margin-top:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:11px}.wallet-summary span:first-child{color:var(--muted)}.message{min-height:18px;color:#c9b8ff;font-size:11px;line-height:1.6;margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat{background:#0c0c16;border:1px solid var(--line);border-radius:13px;padding:15px}.stat-label{font-size:10px;color:var(--muted);margin-bottom:9px}.stat-value{font-size:22px;font-weight:800}.notice{font-size:11px;color:var(--muted);line-height:1.65;text-align:center;margin:18px 8px 0}footer{text-align:center;border-top:1px solid var(--line);padding:20px;color:#77738a;font-size:10px}.hidden{display:none!important}@media(max-width:480px){.app{padding:0 13px}header{height:66px}.brand{font-size:19px}.intro h1{font-size:24px}.panel{padding:16px}.stat-value{font-size:20px}}
 </style>
-<script src="https://unpkg.com/@solana/web3.js@1.98.4/lib/index.iife.min.js"></script>
+
 </head>
 <body>
 <div class="app">
-<header><div class="brand">QX <span>AI TRADER</span></div><div class="header-right"><div class="pill"><span class="dot"></span><span id="systemState">MARKET CONNECTING</span></div><select id="language" aria-label="Language"><option value="en">EN</option><option value="ar">AR</option></select></div></header>
+<header><div class="brand">QX <span>AI TRADER</span></div><div class="pill"><span class="dot"></span><span id="systemState">CONNECTING</span></div></header>
 <main>
-<div class="top"><div><h1>Trading Intelligence</h1><div class="sub">Your autonomous trading command center</div></div><div class="mode">PAPER ENGINE · MANUAL SOLANA SWAPS</div></div>
-<div class="metrics">
-<div class="card"><div class="label">PORTFOLIO VALUE</div><div class="big" id="portfolio">$1,000.00</div></div>
-<div class="card"><div class="label">AVAILABLE CASH</div><div class="big" id="cash">$1,000.00</div></div>
-<div class="card"><div class="label">REALIZED PROFIT / LOSS</div><div class="big green" id="pnl">$0.00</div></div>
-<div class="card"><div class="label">TOTAL SIMULATED TRADES</div><div class="big purple" id="tradeCount">0</div></div>
+ <div class="intro"><h1>Automated Trading</h1><p>Your AI trading assistant, managed from one simple screen.</p></div>
+ <section class="panel" id="qxWalletPanel">
+  <div class="panel-title">Connect Wallet</div>
+  <div class="grid">
+   <div class="field"><label for="qxNetwork">NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
+   <div class="field"><label for="qxProvider">WALLET</label><select id="qxProvider"><option value="">Detecting wallets…</option></select></div>
+  </div>
+  <button class="btn primary" id="qxConnect" type="button">CONNECT WALLET</button>
+  <div class="wallet-summary"><span id="walletDot">NOT CONNECTED</span><strong id="walletSummary">No wallet connected</strong></div>
+  <div class="message" id="qxWalletMessage" aria-live="polite">Choose your network and wallet.</div>
+  <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
+ </section>
+ <section class="panel">
+  <div class="panel-title">Trading Overview</div>
+  <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="1" step="1" placeholder="Enter amount" inputmode="decimal"></div>
+  <div class="field"><label for="riskLevel">RISK LEVEL</label><select id="riskLevel"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
+  <div class="stats">
+   <div class="stat"><div class="stat-label">PROFIT / LOSS</div><div class="stat-value">—</div></div>
+   <div class="stat"><div class="stat-label">EXECUTED TRADES</div><div class="stat-value">—</div></div>
+  </div>
+  <div class="wallet-summary"><span>OPEN POSITIONS</span><strong>—</strong></div>
+  <button class="btn primary" id="startBtn" type="button" disabled style="margin-top:16px">AUTO TRADING NOT YET AVAILABLE</button>
+  <div class="message">Live buy and sell execution is not enabled on the backend yet. This button stays disabled until real transaction execution, confirmations, and risk controls are implemented and tested.</div>
+ </section>
+ <p class="notice">The AI will select opportunities and manage trades automatically once live execution is enabled. No market list or manual coin selection is shown.</p>
+</main>
+<footer>QX AI TRADER</footer>
 </div>
-
-<div class="section card" id="qxWalletPanel">
- <div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Connect Wallet</div><div class="note" style="margin:0">One connection flow · choose Solana or BNB Chain, then choose your wallet</div></div><span class="market-status">NON-CUSTODIAL CONNECTION</span></div>
- <div class="trade-form" style="margin-top:14px">
-  <div class="field full"><label for="qxApiBase">BACKEND API URL (REQUIRED WHEN HOSTED ON GITHUB PAGES)</label><input id="qxApiBase" type="url" placeholder="https://your-qx-api-host.example.com" autocomplete="url" spellcheck="false"></div>
-  <div class="actions full"><button class="btn secondary" id="qxSaveApi" type="button">SAVE API CONNECTION</button><span class="note" id="qxApiState">API not configured · wallet balances and swaps need your hosted backend.</span></div>
- </div>
- <div class="trade-form" style="margin-top:14px">
-  <div class="field"><label for="qxNetwork">1 · NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
-  <div class="field"><label for="qxProvider">2 · COMPATIBLE WALLET</label><select id="qxProvider"><option value="">Detecting wallets…</option></select></div>
- </div>
- <div class="actions"><button class="btn primary" id="qxConnect">CONNECT WALLET</button><button class="btn secondary" id="qxRefresh">REFRESH WALLETS</button></div>
- <div class="toast" id="qxWalletMessage" aria-live="polite">Choose a network and a compatible wallet. This page never asks for your recovery phrase or private key.</div>
- <div class="trade-form" style="margin-top:12px">
-  <div class="signal"><strong>◎ SOLANA</strong><p id="qxSolState">NOT CONNECTED</p><p id="qxSolAddress">—</p><p id="qxSolBalance">— SOL</p><button class="mini-btn" id="qxSolDisconnect">DISCONNECT</button></div>
-  <div class="signal"><strong>◆ BNB CHAIN</strong><p id="qxBscState">NOT CONNECTED</p><p id="qxBscAddress">—</p><p id="qxBscBalance">— BNB</p><button class="mini-btn" id="qxBscDisconnect">DISCONNECT</button></div>
- </div>
- <div class="note">Wallet connection and native balance reading are separate from trading. The AI engine remains paper-only. Manual Solana swaps require a separate quote review and explicit wallet signature.</div>
-</div>
-
-<div class="section card" id="solanaSwapPanel">
-<div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Solana Swap</div><div class="note" style="margin:0">Manual swap · Jupiter route · Phantom wallet approval required</div></div><span class="market-status">SOLANA ONLY</span></div>
-<div class="trade-form" style="margin-top:14px">
- <div class="field full"><label for="swapInputMint">INPUT TOKEN MINT</label><input id="swapInputMint" value="So11111111111111111111111111111111111111112" spellcheck="false" autocomplete="off"></div>
- <div class="field full"><label for="swapOutputMint">OUTPUT TOKEN MINT</label><input id="swapOutputMint" value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" spellcheck="false" autocomplete="off"></div>
- <div class="field"><label for="swapAmount">INPUT AMOUNT</label><input id="swapAmount" type="text" inputmode="decimal" value="0.01"></div>
- <div class="field"><label for="swapInputDecimals">INPUT TOKEN DECIMALS</label><input id="swapInputDecimals" type="number" min="0" max="18" step="1" value="9"></div>
- <div class="field"><label for="swapOutputDecimals">OUTPUT TOKEN DECIMALS</label><input id="swapOutputDecimals" type="number" min="0" max="18" step="1" value="6"></div>
- <div class="field"><label for="swapSlippage">SLIPPAGE (BPS)</label><input id="swapSlippage" type="number" min="10" max="300" step="1" value="50"></div>
-</div>
-<div class="summary"><span>Platform fee (0.50% of input)</span><strong id="swapFeePreview">0.000050 SOL</strong></div>
-<div class="actions"><button class="btn primary" id="buildSolSwap">GET QUOTE</button><button class="btn secondary" id="signSolSwap" disabled>APPROVE & SWAP</button></div>
-<div class="signal" id="swapReview" hidden><strong>SWAP REVIEW</strong><p id="swapReviewText">Build a quote to review the transaction.</p></div>
-<div class="field full" id="feeConsentWrap" style="margin-top:12px;display:none"><label style="display:flex;gap:9px;align-items:flex-start;font-size:11px;line-height:1.6"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"> I agree to the QX platform fee of 0.50% on each executed buy or sell. No monthly subscription. This consent is saved on this device and will not be requested again unless the fee terms change.</label></div>
-<div class="toast" id="swapMessage" aria-live="polite">Connect a Solana wallet to request a quote. No transaction is sent until you approve it in your wallet.</div>
-<div class="note">Only the connected wallet signs. The app never receives your recovery phrase or private key. The fee account for the input token must be configured on the server; if it is missing or invalid, the swap build is blocked. BNB swaps remain disabled.</div>
-</div>
-
-<div class="section card">
-<div class="market-head"><div><div class="section-title" style="margin-bottom:5px">Live Market Scanner</div><div class="note" style="margin:0">Real-time market snapshots from DEX Screener · Solana & BNB Chain</div></div><div><span class="market-status" id="marketStatus">Loading market data…</span> <button class="mini-btn" id="refreshMarket">REFRESH</button></div></div>
-<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>ASSET</th><th>CHAIN</th><th>PRICE USD</th><th>24H</th><th>LIQUIDITY</th><th>VOLUME 24H</th><th>TXNS 24H</th><th>ACTION</th></tr></thead><tbody id="marketRows"><tr><td colspan="8" class="empty">Fetching live market data…</td></tr></tbody></table></div>
-<div class="note">Market data is informational, may be delayed or incomplete, and is not an AI-generated buy/sell recommendation. Tokens are filtered for liquidity; this scanner does not execute trades.</div>
-</div>
-
-<div class="layout"><div>
-<div class="card"><div class="section-title">AI Engine Control</div><div class="engine"><div><div class="label">ENGINE STATUS</div><div class="engine-status purple" id="engineStatus">STOPPED</div></div><div class="pill">PAPER SIMULATION</div></div>
-<div class="actions"><button class="btn primary" id="startBtn">START ENGINE</button><button class="btn secondary" id="stopBtn" disabled>STOP ENGINE</button></div>
-<div class="toast" id="engineMessage">Engine is waiting for activation.</div><div class="note">The engine control currently enables paper-order testing only. Automated AI strategy execution is not connected yet.</div></div>
-<div class="section"><div class="section-title">Supported Networks</div><div class="networks"><div class="network">◎ SOLANA</div><div class="network">◆ BNB CHAIN</div></div></div>
-<div class="section card"><div class="section-title">Trade Simulator</div>
-<div class="trade-form">
-<div class="field"><label>NETWORK</label><select id="network"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
-<div class="field"><label>ASSET SYMBOL</label><input id="asset" value="SOL" maxlength="15"></div>
-<div class="field"><label>ORDER TYPE</label><select id="side"><option value="buy">BUY</option><option value="sell">SELL</option></select></div>
-<div class="field"><label>AMOUNT (USD)</label><input id="amount" type="number" min=".01" step=".01" value="25"></div>
-<div class="field full"><label>LIVE / MANUAL PRICE (USD)</label><input id="price" type="number" min=".000000001" step="any" value="100"></div>
-</div>
-<div class="summary"><span>Estimated platform fee (0.50%)</span><strong id="feeEstimate">$0.01</strong></div>
-<div class="actions"><button class="btn primary" id="executeBtn">SIMULATE ORDER</button></div>
-<div class="note">Paper trading only. Selecting an asset from the live scanner fills its latest available market price. Manual price entry remains available.</div><div class="toast" id="tradeMessage"></div>
-</div>
-<div class="section card"><div class="section-title">Open Positions</div><div class="table-wrap"><table><thead><tr><th>ASSET</th><th>NETWORK</th><th>QUANTITY</th><th>AVERAGE PRICE</th></tr></thead><tbody id="positions"><tr><td colspan="4" class="empty">No open positions</td></tr></tbody></table></div></div>
-</div>
-<div>
-<div class="card"><div class="section-title">Analysis Center</div>
-<div class="signal"><strong>MARKET DATA</strong><p id="marketAnalysis">Connecting to DEX Screener public market endpoints.</p></div>
-<div class="signal"><strong>STRATEGY STATUS</strong><p>No verified AI strategy is connected. Market snapshots are not trading signals.</p></div>
-<div class="signal"><strong>RISK MANAGEMENT</strong><p>Paper balance and position checks are enabled. No live orders or wallet access.</p></div></div>
-<div class="card section"><div class="section-title">Platform Fee Structure</div><div class="summary"><span>Buy fee</span><strong>0.50%</strong></div><div class="summary"><span>Sell fee</span><strong>0.50%</strong></div><div class="summary"><span>Monthly subscription</span><strong>FREE</strong></div><div class="note">Fees are simulated only. No real fee is collected.</div></div>
-<div class="card section"><div class="section-title">System Security</div><div class="signal"><strong>WALLET CONNECTION</strong><p>No wallet connected. Never enter a seed phrase or private key into this application.</p></div><div class="signal"><strong>EXECUTION MODE</strong><p>AI engine: paper-only. Manual Solana swaps are sent only after an explicit wallet signature. BNB live swaps are disabled.</p></div></div>
-</div></div>
-
-<div class="section card"><div class="section-title">Transaction History</div><div class="table-wrap"><table><thead><tr><th>TIME</th><th>ASSET</th><th>NETWORK</th><th>SIDE</th><th>AMOUNT</th><th>FEE</th><th>STATUS</th></tr></thead><tbody id="history"><tr><td colspan="7" class="empty">No transactions yet</td></tr></tbody></table></div></div>
-</main><footer>QX AI TRADER · LIVE MARKET DATA · MANUAL SOLANA SWAPS</footer></div>
-
 <script>
-(()=>{"use strict";
-const FEE_RATE=.005, STORAGE_KEY="qx_ai_trader_v2", REFRESH_MS=60000;
-const API_KEY="qx_ai_api_base";
-let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||"").replace(/\/+$/,'');
-const apiUrl=path=>API_BASE+path;
-const $=id=>document.getElementById(id), money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let running=false, market=[], lastMarketAt=0, refreshBusy=false;
-let state={cash:1000,realized:0,fees:0,trades:[],positions:{}};
-function load(){try{const s=JSON.parse(localStorage.getItem(STORAGE_KEY));if(s&&Number.isFinite(s.cash)&&s.positions&&Array.isArray(s.trades)&&Number.isFinite(s.realized))state=s;}catch(e){}}
-function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}catch(e){}}
-function portfolio(){return state.cash+Object.values(state.positions).reduce((v,p)=>v+p.quantity*p.averagePrice,0);}
-function render(){
-$("portfolio").textContent=money(portfolio());$("cash").textContent=money(state.cash);$("pnl").textContent=money(state.realized);$("pnl").className="big "+(state.realized>=0?"green":"red");$("tradeCount").textContent=state.trades.length;
-$("engineStatus").textContent=running?"RUNNING":"STOPPED";$("engineStatus").className="engine-status "+(running?"green":"purple");$("startBtn").disabled=running;$("stopBtn").disabled=!running;
-const pos=Object.entries(state.positions);$("positions").innerHTML=pos.length?pos.map(([k,p])=>`<tr><td>${safe(p.asset)}</td><td>${safe(p.network)}</td><td>${Number(p.quantity).toFixed(6)}</td><td>${money(p.averagePrice)}</td></tr>`).join(""):'<tr><td colspan="4" class="empty">No open positions</td></tr>';
-$("history").innerHTML=state.trades.length?state.trades.slice().reverse().slice(0,50).map(t=>`<tr><td>${safe(t.time)}</td><td>${safe(t.asset)}</td><td>${safe(t.network)}</td><td class="${t.side==="BUY"?"green":"red"}">${safe(t.side)}</td><td>${money(t.amount)}</td><td>${money(t.fee)}</td><td>SIMULATED</td></tr>`).join(""):'<tr><td colspan="7" class="empty">No transactions yet</td></tr>';
-}
-function msg(id,t){$(id).textContent=t;}
-const searches=[["solana","SOL/USDC"],["solana","BONK"],["solana","JUP"],["solana","WIF"],["solana","RAY"],["bsc","BNB/USDT"],["bsc","CAKE"],["bsc","FLOKI"],["bsc","XVS"]];
-async function searchPairs(chain,q){
-const url="https://api.dexscreener.com/latest/dex/search?q="+encodeURIComponent(q);
-const res=await fetch(url,{headers:{accept:"application/json"}});
-if(!res.ok)throw new Error("Market API returned HTTP "+res.status);
-const data=await res.json();return (data.pairs||[]).filter(p=>p.chainId===chain&&p.baseToken&&Number(p.priceUsd)>0&&Number(p.liquidity?.usd||0)>=10000);
-}
-function bestPerAsset(pairs){
-const map=new Map();for(const p of pairs){const key=p.chainId+":"+p.baseToken.symbol;const old=map.get(key);if(!old||Number(p.liquidity?.usd||0)>Number(old.liquidity?.usd||0))map.set(key,p);}return [...map.values()].sort((a,b)=>Number(b.volume?.h24||0)-Number(a.volume?.h24||0)).slice(0,30);
-}
-function fmtCompact(n){n=Number(n||0);if(n>=1e9)return "$"+(n/1e9).toFixed(2)+"B";if(n>=1e6)return "$"+(n/1e6).toFixed(2)+"M";if(n>=1e3)return "$"+(n/1e3).toFixed(1)+"K";return "$"+n.toFixed(0);}
-function fmtPrice(n){n=Number(n);if(!Number.isFinite(n))return "—";return n>=1?money(n):"$"+n.toPrecision(5);}
-function renderMarket(){
-if(!market.length)return;
-$("marketRows").innerHTML=market.map((p,i)=>{const ch=Number(p.priceChange?.h24||0),sym=p.baseToken.symbol||"?",img=p.info?.imageUrl||"",chain=p.chainId==="solana"?"Solana":"BNB Chain";
-return `<tr><td><span class="token-name">${img?`<img class="token-img" src="${safe(img)}" loading="lazy" onerror="this.style.display='none'">`:""}${safe(sym)}</span><div class="token-sub">${safe(p.baseToken.name||"")} · ${safe(p.dexId||"DEX")}</div></td><td>${chain}</td><td>${fmtPrice(p.priceUsd)}</td><td class="${ch>=0?"change-up":"change-down"}">${ch>=0?"+":""}${ch.toFixed(2)}%</td><td>${fmtCompact(p.liquidity?.usd)}</td><td>${fmtCompact(p.volume?.h24)}</td><td>${Number(p.txns?.h24?.buys||0)+Number(p.txns?.h24?.sells||0)}</td><td><button class="mini-btn" data-index="${i}">USE PRICE</button></td></tr>`;}).join("");
-$("marketRows").querySelectorAll("button[data-index]").forEach(btn=>btn.addEventListener("click",()=>{const p=market[Number(btn.dataset.index)];$("network").value=p.chainId;$("asset").value=p.baseToken.symbol;$("price").value=Number(p.priceUsd);msg("tradeMessage","Market price filled. This remains a paper-trading order.");$("price").focus();}));
-}
-async function refreshMarket(){
-if(refreshBusy)return;refreshBusy=true;$("marketStatus").textContent="Refreshing…";
-try{
-const results=await Promise.allSettled(searches.map(([c,q])=>searchPairs(c,q)));
-const all=results.filter(r=>r.status==="fulfilled").flatMap(r=>r.value);
-const errors=results.filter(r=>r.status==="rejected");
-market=bestPerAsset(all);lastMarketAt=Date.now();renderMarket();
-$("systemState").textContent=market.length?"LIVE DATA CONNECTED":"MARKET DATA EMPTY";
-$("marketStatus").textContent=market.length?`${market.length} liquid pairs · updated ${new Date().toLocaleTimeString()}`:"No qualifying pairs returned";
-$("marketAnalysis").textContent=market.length?`Received ${market.length} liquid market pairs across Solana and BNB Chain from DEX Screener. This is market data only, not an AI signal.`:"No market pairs passed the liquidity filter. Try refresh later.";
-if(errors.length)msg("marketStatus",`${market.length} pairs · ${errors.length} query errors · partial results`);
-}catch(e){$("systemState").textContent="MARKET DATA ERROR";$("marketStatus").textContent="Unable to load market data";$("marketAnalysis").textContent="Market API request failed. Check connection or retry."; }
-finally{refreshBusy=false;}
-}
-$("refreshMarket").addEventListener("click",refreshMarket);
-$("startBtn").addEventListener("click",()=>{running=true;msg("engineMessage","Paper trading enabled. No real orders will be placed.");render();});
-$("stopBtn").addEventListener("click",()=>{running=false;msg("engineMessage","Paper trading stopped.");render();});
-function updateFee(){const a=Number($("amount").value);$("feeEstimate").textContent=money(a>0?a*FEE_RATE:0);}
-$("amount").addEventListener("input",updateFee);
-$("executeBtn").addEventListener("click",()=>{
-if(!running){msg("tradeMessage","Start the paper trading engine first.");return;}
-const asset=$("asset").value.trim().toUpperCase(),network=$("network").value,side=$("side").value,amount=Number($("amount").value),price=Number($("price").value);
-if(!/^[A-Z0-9]{2,15}$/.test(asset)){msg("tradeMessage","Enter a valid asset symbol.");return;}
-if(!Number.isFinite(amount)||!Number.isFinite(price)||amount<=0||price<=0){msg("tradeMessage","Enter a valid amount and price.");return;}
-if(amount>1000000){msg("tradeMessage","Maximum paper order size is $1,000,000.");return;}
-const fee=amount*FEE_RATE,qty=amount/price,key=network+":"+asset;let p=state.positions[key];
-if(side==="buy"){if(amount+fee>state.cash){msg("tradeMessage","Insufficient simulated cash.");return;}if(!p){p={asset,network,quantity:0,averagePrice:0};state.positions[key]=p;}const total=p.quantity+qty;p.averagePrice=(p.quantity*p.averagePrice+qty*price)/total;p.quantity=total;state.cash-=amount+fee;}
-else{if(!p||p.quantity+1e-10<qty){msg("tradeMessage","Insufficient simulated asset quantity.");return;}state.realized+=(amount-fee)-(qty*p.averagePrice);state.cash+=amount-fee;p.quantity-=qty;if(p.quantity<1e-9)delete state.positions[key];}
-state.fees+=fee;state.trades.push({time:new Date().toLocaleString(),asset,network:network==="solana"?"Solana":"BNB Chain",side:side.toUpperCase(),amount,fee,price,quantity:qty});if(state.trades.length>500)state.trades.shift();save();render();msg("tradeMessage",side.toUpperCase()+" simulation completed. Fee: "+money(fee));
-});
-$("language").addEventListener("change",()=>{const ar=$("language").value==="ar";document.documentElement.lang=ar?"ar":"en";document.documentElement.dir=ar?"rtl":"ltr";});
-load();updateFee();render();refreshMarket();setInterval(()=>{if(Date.now()-lastMarketAt>=REFRESH_MS)refreshMarket();},REFRESH_MS);
-})();
-</script>
 
-<script>
 (()=>{'use strict';
-const API_KEY='qx_ai_api_base';let API_BASE=(window.QX_API_BASE||localStorage.getItem(API_KEY)||'').replace(/\/+$/,'');const apiUrl=path=>API_BASE+path;
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
-const FEE_CONSENT_KEY='qx_fee_consent_rate',FEE_CONSENT_VALUE='0.50';
-let pendingSolanaSwap=null,solanaBusy=false;
-const SOLANA_RPC='https://api.mainnet-beta.solana.com';
-function swapMsg(text){$('swapMessage').textContent=text}
-function parseUnits(value,decimals){
-  if(!Number.isInteger(decimals)||decimals<0||decimals>18||typeof value!=='string'||!/^\d+(?:\.\d+)?$/.test(value))throw Error('Enter a valid amount and token decimals.');
-  const parts=value.split('.');const fraction=parts[1]||'';if(fraction.length>decimals)throw Error('Amount has more decimal places than the selected token.');
-  return (BigInt(parts[0])*10n**BigInt(decimals)+BigInt((fraction+'0'.repeat(decimals)).slice(0,decimals)||'0')).toString();
-}
-function formatUnits(raw,decimals){const n=BigInt(String(raw||'0')),scale=10n**BigInt(decimals),whole=n/scale,frac=(n%scale).toString().padStart(decimals,'0').replace(/0+$/,'');return frac?whole.toString()+'.'+frac:whole.toString()}
-function refreshFeePreview(){try{const d=Number($('swapInputDecimals').value),a=BigInt(parseUnits($('swapAmount').value,d));$('swapFeePreview').textContent=formatUnits(a*50n/10000n,d)+' input tokens'}catch(_){$('swapFeePreview').textContent='—'}}
-function base58Encode(bytes){const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';let zeros=0;while(zeros<bytes.length&&bytes[zeros]===0)zeros++;let n=0n;for(const b of bytes)n=(n<<8n)+BigInt(b);let out='';while(n>0n){const r=Number(n%58n);out=alphabet[r]+out;n/=58n;}return '1'.repeat(zeros)+(out|| (zeros?'':''));}
-function apiInstruction(ix){const w=window.solanaWeb3;if(!ix||!ix.programId||!Array.isArray(ix.accounts)||typeof ix.data!=='string')throw Error('Jupiter returned an invalid instruction.');const raw=atob(ix.data);const data=Uint8Array.from(raw,c=>c.charCodeAt(0));return new w.TransactionInstruction({programId:new w.PublicKey(ix.programId),keys:ix.accounts.map(a=>({pubkey:new w.PublicKey(a.pubkey),isSigner:!!a.isSigner,isWritable:!!a.isWritable})),data});}
-function lookupTables(raw){const w=window.solanaWeb3;if(!raw)return[];return Object.entries(raw).map(([key,addresses])=>new w.AddressLookupTableAccount({key:new w.PublicKey(key),state:{deactivationSlot:BigInt('18446744073709551615'),lastExtendedSlot:0,lastExtendedSlotStartIndex:0,addresses:addresses.map(a=>new w.PublicKey(a))}}));}
-function collectInstructions(build){return [
-  ...(build.setupInstructions||[]).map(apiInstruction),
-  apiInstruction(build.swapInstruction),
-  ...(build.cleanupInstruction?[apiInstruction(build.cleanupInstruction)]:[]),
-  ...(build.otherInstructions||[]).map(apiInstruction),
-  ...(build.tipInstruction?[apiInstruction(build.tipInstruction)]:[])
-]}
-async function buildSolanaQuote(){
- if(solanaBusy)return;const wallet=connected.solana;if(!wallet){swapMsg('Connect a Solana wallet first.');return}
- const w=window.solanaWeb3;if(!w){swapMsg('Solana transaction library did not load. Refresh the page and try again.');return}
- const btn=$('buildSolSwap');btn.disabled=true;pendingSolanaSwap=null;$('signSolSwap').disabled=true;$('swapReview').hidden=true;solanaBusy=true;
- try{
-  const inputMint=$('swapInputMint').value.trim(),outputMint=$('swapOutputMint').value.trim(),inputDecimals=Number($('swapInputDecimals').value),outputDecimals=Number($('swapOutputDecimals').value),slippageBps=Number($('swapSlippage').value);
-  new w.PublicKey(inputMint);new w.PublicKey(outputMint);if(inputMint===outputMint)throw Error('Input and output token must be different.');
-  if(!Number.isInteger(outputDecimals)||outputDecimals<0||outputDecimals>18)throw Error('Output token decimals must be between 0 and 18.');
-  if(!Number.isInteger(slippageBps)||slippageBps<10||slippageBps>300)throw Error('Slippage must be between 10 and 300 bps.');
-  const amount=parseUnits($('swapAmount').value,inputDecimals);const feeAmount=(BigInt(amount)*50n/10000n).toString();
-  swapMsg('Requesting and validating a Solana quote…');
-  const response=await fetch(apiUrl('/api/solana/build'),{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,feeMint:inputMint,slippageBps})});
-  const result=await response.json();if(!response.ok)throw Error(result.message||result.error||'Swap quote unavailable.');
-  if(!result.build||!result.verifiedFeeAccount||result.platformFeeBps!==50)throw Error('Server did not return a verified 0.50% fee build.');
-  const b=result.build;pendingSolanaSwap={result,amount,feeAmount,inputMint,outputMint,inputDecimals,outputDecimals,slippageBps,walletAddress:wallet.address};
-  const review='Wallet: '+short(wallet.address)+'\nInput: '+formatUnits(b.inAmount||amount,inputDecimals)+'\nEstimated output: '+formatUnits(b.outAmount||'0',outputDecimals)+'\nMinimum output: '+formatUnits(b.otherAmountThreshold||'0',outputDecimals)+'\nQX platform fee: '+formatUnits(feeAmount,inputDecimals)+' input tokens (0.50%)\nSlippage: '+(slippageBps/100).toFixed(2)+'%\nFee account verified: '+short(result.verifiedFeeAccount.account);
-  $('swapReviewText').textContent=review;$('swapReview').hidden=false;$('signSolSwap').disabled=false;swapMsg('Quote ready. Review every amount and fee, then approve only if correct in your wallet.');
- }catch(e){swapMsg(e.message||'Unable to build the swap quote.');}finally{solanaBusy=false;btn.disabled=false;refreshFeePreview()}
-}
-async function signAndSendSolanaSwap(){
- if(solanaBusy||!pendingSolanaSwap)return;const wallet=connected.solana;if(!wallet||wallet.address!==pendingSolanaSwap.walletAddress){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Wallet changed. Build a new quote.');return}
- if(typeof wallet.provider.signTransaction!=='function'){swapMsg('This wallet connection supports balance reading but not transaction signing here. Open Phantom and reconnect.');return}
- if(localStorage.getItem(FEE_CONSENT_KEY)!==FEE_CONSENT_VALUE){if(!$('feeConsent').checked){$('feeConsentWrap').style.display='block';swapMsg('Please accept the one-time 0.50% platform fee disclosure before the first live swap.');return}localStorage.setItem(FEE_CONSENT_KEY,FEE_CONSENT_VALUE);$('feeConsentWrap').style.display='none'}
- const w=window.solanaWeb3,btn=$('signSolSwap');if(!w){swapMsg('Solana transaction library did not load.');return}
- solanaBusy=true;btn.disabled=true;$('buildSolSwap').disabled=true;let submittedSignature=null;
- try{
-  swapMsg('Preparing and simulating the transaction. No funds have been sent.');
-  const build=pendingSolanaSwap.result.build,connection=new w.Connection(SOLANA_RPC,'confirmed'),payer=new w.PublicKey(wallet.address);
-  const instructions=collectInstructions(build),alts=lookupTables(build.addressesByLookupTableAddress);
-  const recentBlockhash=base58Encode(Uint8Array.from(build.blockhashWithMetadata.blockhash));
-  const lastValidBlockHeight=Number(build.blockhashWithMetadata.lastValidBlockHeight);
-  if(!recentBlockhash||!Number.isFinite(lastValidBlockHeight))throw Error('Jupiter returned invalid blockhash metadata.');
-  const simulationMessage=new w.TransactionMessage({payerKey:payer,recentBlockhash,instructions:[w.ComputeBudgetProgram.setComputeUnitLimit({units:1400000}),...instructions]}).compileToV0Message(alts);
-  const simulation=await connection.simulateTransaction(new w.VersionedTransaction(simulationMessage),{replaceRecentBlockhash:true});
-  if(simulation.value.err)throw Error('Simulation failed: '+JSON.stringify(simulation.value.err));
-  const estimatedUnits=Math.min(Math.ceil(Number(simulation.value.unitsConsumed||1400000)*1.2),1400000);
-  const finalMessage=new w.TransactionMessage({payerKey:payer,recentBlockhash,instructions:[w.ComputeBudgetProgram.setComputeUnitLimit({units:estimatedUnits}),...(build.computeBudgetInstructions||[]).map(apiInstruction),...instructions]}).compileToV0Message(alts);
-  const unsignedTx=new w.VersionedTransaction(finalMessage);
-  swapMsg('Simulation passed. Phantom will now ask you to review and sign the swap.');
-  const signedTx=await wallet.provider.signTransaction(unsignedTx);
-  if(!signedTx||typeof signedTx.serialize!=='function')throw Error('Wallet did not return a signed transaction.');
-  swapMsg('Signed by wallet. Sending transaction to Solana…');
-  const signature=await connection.sendRawTransaction(signedTx.serialize(),{skipPreflight:false,preflightCommitment:'confirmed',maxRetries:3});
-  submittedSignature=signature;pendingSolanaSwap=null;btn.disabled=true;
-  const confirmation=await connection.confirmTransaction({signature,blockhash:recentBlockhash,lastValidBlockHeight},'confirmed');
-  if(confirmation.value.err){swapMsg('Transaction was confirmed but failed on-chain: '+JSON.stringify(confirmation.value.err)+' · https://solscan.io/tx/'+signature);$('swapReviewText').textContent+='\n\nSTATUS: FAILED ON-CHAIN\nSIGNATURE: '+signature;return}
-  swapMsg('Swap confirmed. Transaction: '+signature+' · https://solscan.io/tx/'+signature);
-  $('swapReviewText').textContent+='\n\nSTATUS: CONFIRMED\nSIGNATURE: '+signature;
- }catch(e){if(submittedSignature){swapMsg('Transaction was sent but confirmation could not be verified here. Do not submit again yet. Check: https://solscan.io/tx/'+submittedSignature);$('swapReviewText').textContent+='\n\nSTATUS: SENT · CONFIRMATION PENDING\nSIGNATURE: '+submittedSignature;}else{swapMsg(e.code===4001?'Wallet signing was rejected. No transaction was sent.':(e.message||'Swap failed or could not be confirmed.'));}}finally{solanaBusy=false;btn.disabled=!pendingSolanaSwap;$('buildSolSwap').disabled=false}
-}
-$('buildSolSwap').addEventListener('click',buildSolanaQuote);$('signSolSwap').addEventListener('click',signAndSendSolanaSwap);
-$('swapAmount').addEventListener('input',refreshFeePreview);$('swapInputDecimals').addEventListener('input',refreshFeePreview);
-$('feeConsentWrap').style.display='none';refreshFeePreview();
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
 function addEvm(name,p){if(!p||typeof p.request!=='function'||providers.bsc.some(x=>x.provider===p))return;providers.bsc.push({id:'evm-'+providers.bsc.length,name,provider:p})}
 function scanSol(){providers.solana.length=0;const w=window;addSol('Phantom',w.phantom?.solana);addSol('Solflare',w.solflare);addSol('Backpack',w.backpack);addSol('Glow',w.glowSolana);addSol('Coin98',w.coin98?.solana);addSol('OKX Wallet',w.okxwallet?.solana);addSol('Trust Wallet',w.trustwallet?.solana);addSol('Solana Wallet',w.solana);if(Array.isArray(w.solana?.providers))w.solana.providers.forEach((p,i)=>addSol(p.name||'Solana provider '+(i+1),p))}
@@ -276,18 +56,50 @@ function scanEvm(){providers.bsc.length=0;const w=window,root=w.ethereum;if(root
 function registerStandardWallet(wallet){if(!wallet||!Array.isArray(wallet.accounts)||!wallet.features?.['standard:connect'])return;const adapter={connect:async()=>{const result=await wallet.features['standard:connect'].connect();const account=result?.accounts?.[0]||wallet.accounts?.[0];return{publicKey:{toString:()=>account?.address||''}}},disconnect:async()=>{try{await wallet.features['standard:disconnect']?.disconnect()}catch(_){}}};addSol(wallet.name||'Solana wallet',adapter);if($('qxNetwork').value==='solana')renderChoices()}
 function renderChoices(){const n=$('qxNetwork').value,list=providers[n],sel=$('qxProvider'),old=sel.value;sel.innerHTML='';if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No compatible wallet detected';sel.append(o);return}list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.append(o)});if(list.some(p=>p.id===old))sel.value=old}
 function discover(){scanSol();scanEvm();renderChoices();window.dispatchEvent(new Event('eip6963:requestProvider'));setTimeout(renderChoices,450)}
-async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
-function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}}
-async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Connected to '+chosen.name+'. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected. Your keys remain inside your wallet.';if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;if(n==='solana'){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Wallet account changed. Build a new quote.')}render();readBalance(n)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
-function disconnect(n){const old=connected[n];if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;if(n==='solana'){pendingSolanaSwap=null;$('signSolSwap').disabled=true;swapMsg('Solana wallet disconnected. Connect again to trade.')}render();$('qxWalletMessage').textContent='Wallet disconnected.'}
+async function authenticateWallet(network,provider,address){
+ const challengeResponse=await fetch(apiUrl('/api/auth/challenge'),{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({network,address})});
+ const challenge=await challengeResponse.json().catch(()=>({}));if(!challengeResponse.ok)throw Error(challenge.message||challenge.error||'Wallet authentication challenge failed');
+ let signature;
+ if(network==='solana'){
+  if(typeof provider.signMessage!=='function')throw Error('This Solana wallet does not support message signing. Choose a wallet with signMessage support.');
+  const bytes=new TextEncoder().encode(challenge.message);const signed=await provider.signMessage(bytes);
+  const raw=signed?.signature||signed;if(!raw)throw Error('Wallet did not return a message signature');
+  signature= btoa(String.fromCharCode(...new Uint8Array(raw)));
+ }else{
+  signature=await provider.request({method:'personal_sign',params:[challenge.message,address]});
+ }
+ const verifyResponse=await fetch(apiUrl('/api/auth/verify'),{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({challengeId:challenge.challengeId,signature})});
+ const verified=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(verified.message||verified.error||'Wallet signature verification failed');
+ authTokens[network]=verified.token;return verified;
+}
+function activeAuthNetwork(){return authTokens.bsc?'bsc':authTokens.solana?'solana':null}
+function authHeaders(network,extra={}){return {...extra,...(authTokens[network]?{authorization:'Bearer '+authTokens[network]}:{})}}
+async function revokeWalletSession(network){const token=authTokens[network];authTokens[network]=null;if(!token)return;try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json'}})}catch(_){}}
+async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;render()}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
+function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';}
+async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
+function chosenProviderFor(n){return connected[n]?.provider||null}
+function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
-function updateApiState(){const el=$('qxApiState');if(!el)return;el.textContent=API_BASE?'Backend configured: '+API_BASE:'API not configured · wallet balances and swaps need your hosted backend.';}
-$('qxApiBase').value=API_BASE;
-$('qxSaveApi').addEventListener('click',async()=>{const raw=$('qxApiBase').value.trim();if(raw){let u;try{u=new URL(raw);if(!['https:','http:'].includes(u.protocol))throw Error('Use an HTTP or HTTPS URL.');}catch(_){$('qxWalletMessage').textContent='Enter a valid backend URL, including https://';return;}API_BASE=u.origin+u.pathname.replace(/\/+$/,'');}else API_BASE='';localStorage.setItem(API_KEY,API_BASE);window.QX_API_BASE=API_BASE;updateApiState();$('qxWalletMessage').textContent=API_BASE?'Backend URL saved on this device. Checking API…':'Backend URL cleared.';if(API_BASE){try{const r=await fetch(apiUrl('/api/status'),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();$('qxWalletMessage').textContent='Backend reachable · '+(j.project||'QX API')+' · '+(j.status||'status received');}catch(e){$('qxWalletMessage').textContent='Backend URL saved, but API check failed: '+e.message;}}});
-updateApiState();
-$('qxConnect').addEventListener('click',connect);$('qxRefresh').addEventListener('click',discover);$('qxNetwork').addEventListener('change',renderChoices);$('qxSolDisconnect').addEventListener('click',()=>disconnect('solana'));$('qxBscDisconnect').addEventListener('click',()=>disconnect('bsc'));discover();
-})();
-</script>
 
+async function checkBackend(){
+ const state=$('systemState');
+ try{
+  const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');
+  state.textContent='SYSTEM ONLINE';
+  $('qxWalletMessage').textContent='Connect your wallet to continue.';
+ }catch(error){
+  state.textContent='API OFFLINE';
+  $('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.';
+ }
+}
+checkBackend();
+$('qxConnect').addEventListener('click',connect);$('qxNetwork').addEventListener('change',()=>{renderChoices();render()});discover();
+})();
+
+</script>
 </body></html>
