@@ -1495,9 +1495,10 @@ async function fetchPaperQuote(network, asset) {
   const chainId = network === 'solana' ? 'solana' : 'bsc';
   const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
   const candidates = pairs.filter(pair => {
+    // DexScreener pair.priceUsd is the BASE token price. Never treat it
+    // as the requested token's price when the token appears as quoteToken.
     const matches = pair && pair.chainId === chainId &&
-      (String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase() ||
-       String(pair.quoteToken?.address || '').toLowerCase() === asset.toLowerCase());
+      String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase();
     return matches && Number(pair.liquidity?.usd) >= 10000 && Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
   }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
   const pair = candidates[0];
