@@ -84,7 +84,9 @@ test(() => {
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:100, maxDailyLossUsd:20 }, now);
-  assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:100, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
+  a.cashUsd = 10;
+  a.positions['TOKEN-HOLD'] = { quantity:9, markPriceUsd:10, costBasisUsd:90 };
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:10, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
 }, 'virtual cash reserves fees and rejects unaffordable orders');
 
 
