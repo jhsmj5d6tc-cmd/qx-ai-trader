@@ -213,31 +213,24 @@ async function pollPaperLive(){
  }catch(_){}
  finally{paperLivePollBusy=false;}
 }
-let marketLivePollBusy=false;
-let marketLiveLastAt=0;
 let walletLiveLastAt=0;
-async function pollAllLive(){
- if(document.hidden)return;
- const now=Date.now();
- if(!marketLivePollBusy&&now-marketLiveLastAt>=3000){
-  marketLivePollBusy=true;marketLiveLastAt=now;
-  try{
-   const r=await fetch(apiUrl('/api/market/scan'),{cache:'no-store',headers:{accept:'application/json'}});
-   const d=await r.json().catch(()=>({}));
-   if(r.ok){
+function connectMarketStream(){
+ try{
+  const stream=new EventSource(apiUrl('/api/market/stream'));
+  stream.addEventListener('market',event=>{
+   try{
+    const d=JSON.parse(event.data);
     $('paperMessage').textContent='LIVE MARKET · '+(d.source||'Market feeds')+' · '+Number(d.pairsEvaluated||0)+' pairs checked · '+Number(d.qualifyingPairs||0)+' opportunities · '+new Date(d.scannedAt||Date.now()).toLocaleTimeString();
-   }
-  }catch(_){}
-  finally{marketLivePollBusy=false;}
- }
- if(now-walletLiveLastAt>=5000){
-  walletLiveLastAt=now;
-  const n=selectedNetwork();if(connected[n])readBalance(n);
- }
+   }catch(_){}
+  });
+  stream.onerror=()=>{if(!$('paperMessage').textContent.startsWith('LIVE MARKET'))$('paperMessage').textContent='Reconnecting to live market feed…'};
+ }catch(_){}
 }
+connectMarketStream();
 setInterval(pollPaperLive,1000);
-setInterval(pollAllLive,1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();pollAllLive()}});
+setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]&&Date.now()-walletLiveLastAt>=5000){walletLiveLastAt=Date.now();readBalance(n)}}},1000);
+setInterval(refreshAuthorizationStatus,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();const n=selectedNetwork();if(connected[n])readBalance(n)}});
 
 function renderPaper(d){
  $('paperEquity').textContent='$'+Number(d.equityUsd||0).toFixed(2);$('paperCash').textContent='$'+Number(d.cashUsd||0).toFixed(2);
