@@ -211,19 +211,8 @@ async function pollPaperLive(){
  finally{paperLivePollBusy=false;}
 }
 let walletLiveLastAt=0;
-function connectMarketStream(){
- try{
-  const stream=new EventSource(apiUrl('/api/market/stream'));
-  stream.addEventListener('market',event=>{
-   try{
-    const d=JSON.parse(event.data);
-    $('paperMessage').textContent='LIVE MARKET · '+(d.source||'Market feeds')+' · '+Number(d.pairsEvaluated||0)+' pairs checked · '+Number(d.qualifyingPairs||0)+' opportunities · '+new Date(d.scannedAt||Date.now()).toLocaleTimeString();
-   }catch(_){}
-  });
-  stream.onerror=()=>{if(!$('paperMessage').textContent.startsWith('LIVE MARKET'))$('paperMessage').textContent='Reconnecting to live market feed…'};
- }catch(_){}
-}
-connectMarketStream();
+// Market scanning stays server-side; the website receives account and executed-order updates only.
+$('paperMessage').textContent='ACCOUNT LIVE · Bot updates enabled';
 setInterval(pollPaperLive,1000);
 setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]&&Date.now()-walletLiveLastAt>=10000){walletLiveLastAt=Date.now();readBalance(n)}}},1000);
 setInterval(refreshAuthorizationStatus,15000);
