@@ -9,6 +9,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
+const paperTrading = require('./paper-trading');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -1476,6 +1477,163 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
       error: error && error.code ? error.code : 'DRY_RUN_UNAVAILABLE',
       message: error && error.code ? error.message : 'Dry-run intent could not be safely recorded.'
     });
+  }
+});
+
+
+/* Persistent demo-only paper trading. These endpoints never build, sign,
+ * approve, broadcast, or submit a blockchain transaction. Prices are fetched
+ * server-side from DexScreener; browser-supplied prices are never trusted. */
+async function fetchPaperQuote(network, asset) {
+  const validAsset = network === 'solana' ? validSolanaAddress(asset) : network === 'bsc' ? validEvmAddress(asset) : false;
+  if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
+  const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
+    headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error('PAPER_QUOTE_UNAVAILABLE');
+  const payload = await response.json().catch(() => ({}));
+  const chainId = network === 'solana' ? 'solana' : 'bsc';
+  const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
+  const candidates = pairs.filter(pair => {
+    const matches = pair && pair.chainId === chainId &&
+      (String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase() ||
+       String(pair.quoteToken?.address || '').toLowerCase() === asset.toLowerCase());
+    return matches && Number(pair.liquidity?.usd) >= 10000 && Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
+  }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
+  const pair = candidates[0];
+  if (!pair) throw Object.assign(new Error('NO_LIQUID_MARKET'), { code: 'NO_LIQUID_MARKET' });
+  return {
+    asset, network, priceUsd: Number(pair.priceUsd),
+    liquidityUsd: Number(pair.liquidity.usd),
+    pairAddress: pair.pairAddress || null,
+    dexId: pair.dexId || null,
+    source: 'DexScreener',
+    fetchedAt: new Date().toISOString()
+  };
+}
+function paperInitialState(req) {
+  const body = req.body || {};
+  return paperTrading.createAccount(req.walletSession.address, {
+    startingBalanceUsd: body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd,
+    maxTradeUsd: body.maxTradeUsd === undefined ? 500 : body.maxTradeUsd,
+    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 300 : body.maxDailyLossUsd,
+    maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
+    maxOpenPositions: body.maxOpenPositions === undefined ? 5 : body.maxOpenPositions,
+    stopLossPct: body.stopLossPct === undefined ? 5 : body.stopLossPct,
+    takeProfitPct: body.takeProfitPct === undefined ? 10 : body.takeProfitPct
+  });
+}
+async function loadPaperAccount(req) {
+  const initial = paperInitialState(req);
+  const loaded = await supabaseRpc('qx_paper_account_load', {
+    p_network: req.walletSession.network,
+    p_wallet: req.walletSession.address,
+    p_initial_state: initial
+  });
+  const row = Array.isArray(loaded) ? loaded[0] : loaded;
+  if (!row || !row.state || !Number.isInteger(Number(row.version))) throw new Error('PAPER_DATABASE_INVALID_RESPONSE');
+  return { version: Number(row.version), state: row.state };
+}
+async function savePaperAccount(req, version, state) {
+  const saved = await supabaseRpc('qx_paper_account_save', {
+    p_network: req.walletSession.network,
+    p_wallet: req.walletSession.address,
+    p_expected_version: version,
+    p_state: state
+  });
+  const row = Array.isArray(saved) ? saved[0] : saved;
+  return Boolean(row && row.saved === true);
+}
+async function updatePaperAccount(req, mutate) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const loaded = await loadPaperAccount(req);
+    const result = mutate(loaded.state);
+    if (result && result.noSave) return result.value;
+    if (await savePaperAccount(req, loaded.version, loaded.state)) return result;
+  }
+  throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
+}
+app.get('/api/paper/account', requireWalletSession, async (req, res) => {
+  try {
+    const loaded = await loadPaperAccount(req);
+    return res.json({ ...paperTrading.snapshot(loaded.state), version: loaded.version });
+  } catch (error) {
+    console.error('Paper account load failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE', message: 'Paper trading database is not ready. No real trade was attempted.' });
+  }
+});
+app.post('/api/paper/account', requireWalletSession, async (req, res) => {
+  try {
+    const loaded = await loadPaperAccount(req);
+    return res.status(200).json({ ...paperTrading.snapshot(loaded.state), version: loaded.version, created: loaded.version === 1 });
+  } catch (error) {
+    if (error.code) return res.status(400).json({ error: error.code, message: error.message });
+    console.error('Paper account creation failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE' });
+  }
+});
+app.get('/api/paper/quote/:asset', requireWalletSession, async (req, res) => {
+  try {
+    const quote = await fetchPaperQuote(req.walletSession.network, req.params.asset);
+    return res.json({ ...quote, mode: 'PAPER', execution: 'SIMULATED_ONLY' });
+  } catch (error) {
+    const known = new Set(['INVALID_ASSET','NO_LIQUID_MARKET']);
+    return res.status(known.has(error.code) ? 422 : 503).json({
+      error: known.has(error.code) ? error.code : 'PAPER_QUOTE_UNAVAILABLE',
+      message: 'No sufficiently liquid verified market quote is available. No order was placed.'
+    });
+  }
+});
+app.post('/api/paper/order', requireWalletSession, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const quote = await fetchPaperQuote(req.walletSession.network, body.asset);
+    const result = await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
+      asset: body.asset, side: body.side, notionalUsd: body.notionalUsd,
+      slippageBps: body.slippageBps, idempotencyKey: body.idempotencyKey,
+      referencePriceUsd: quote.priceUsd
+    }));
+    return res.status(result.created ? 201 : 200).json({
+      ok: true, mode: 'PAPER', quote, ...result,
+      realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
+    });
+  } catch (error) {
+    const known = new Set([
+      'INVALID_ASSET','INVALID_ORDER','INVALID_IDEMPOTENCY_KEY','INVALID_SIDE',
+      'INVALID_NOTIONALUSD','INVALID_SLIPPAGE','SLIPPAGE_LIMIT_EXCEEDED',
+      'TRADE_LIMIT_EXCEEDED','DAILY_LOSS_LIMIT_REACHED','MAX_OPEN_POSITIONS_REACHED',
+      'INSUFFICIENT_VIRTUAL_CASH','NO_PAPER_POSITION','SELL_EXCEEDS_POSITION',
+      'PAPER_ACCOUNT_STOPPED','PAPER_ACCOUNT_REQUIRED'
+    ]);
+    if (known.has(error.code)) return res.status(400).json({ error: error.code, message: error.message });
+    console.error('Paper order failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_ORDER_UNAVAILABLE', message: 'Paper order could not be safely recorded. No real transaction was attempted.' });
+  }
+});
+app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
+  try {
+    const loaded = await loadPaperAccount(req);
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    return res.json({ mode: 'PAPER', orders: paperTrading.listOrders(loaded.state, limit) });
+  } catch (error) {
+    if (error.code) return res.status(400).json({ error: error.code, message: error.message });
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE' });
+  }
+});
+app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
+  try {
+    const state = await updatePaperAccount(req, account => paperTrading.stopAccount(account));
+    return res.json({ ok: true, ...state, message: 'Paper trading stopped. No new simulated orders are allowed.' });
+  } catch (error) {
+    return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE' });
+  }
+});
+app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
+  try {
+    const state = await updatePaperAccount(req, account => paperTrading.resumeAccount(account));
+    return res.json({ ok: true, ...state, message: 'Paper trading resumed in demo mode only.' });
+  } catch (error) {
+    return res.status(503).json({ error: 'PAPER_RESUME_UNAVAILABLE' });
   }
 });
 
