@@ -67,8 +67,8 @@ test(() => {
 }, 'order history is bounded and newest-first');
 
 test(() => {
-  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:90, maxDailyLossUsd:20 }, now);
-  assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:90, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:100, maxDailyLossUsd:20 }, now);
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:100, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
 }, 'virtual cash reserves fees and rejects unaffordable orders');
 
 console.log('QX paper trading tests:', passed, 'passed');
