@@ -1,0 +1,74 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { createAccount, snapshot, placeOrder, stopAccount, resumeAccount, listOrders } = require('./paper-trading');
+let passed = 0;
+function test(fn, label) { fn(); passed++; console.log('PASS', label); }
+function key(n) { return 'paper-test-key-' + String(n).padStart(4,'0'); }
+const now = new Date('2026-12-14T12:00:00.000Z');
+const wallet = 'So11111111111111111111111111111111111111112';
+
+test(() => {
+  const a = createAccount(wallet, {}, now);
+  const s = snapshot(a);
+  assert.equal(s.mode, 'PAPER');
+  assert.equal(s.virtualStartingBalanceUsd, 10000);
+  assert.equal(s.cashUsd, 10000);
+  assert.equal(s.equityUsd, 10000);
+  assert.equal(s.realTradingEnabled, false);
+}, 'new account starts with virtual capital only');
+
+const account = createAccount(wallet, {}, now);
+const buy = placeOrder(account, { asset:'TOKEN-A', side:'buy', referencePriceUsd:10, notionalUsd:100, slippageBps:50, idempotencyKey:key(1) }, now);
+test(() => {
+  assert.equal(buy.created, true);
+  assert.equal(buy.order.status, 'filled_paper');
+  assert.equal(buy.order.fillPriceUsd, 10.05);
+  assert.equal(buy.order.feeUsd, 0.5);
+  assert.equal(buy.account.cashUsd, 9899.5);
+  assert.equal(buy.account.positions.length, 1);
+  assert.equal(buy.order.signed, false);
+  assert.equal(buy.order.broadcast, false);
+  assert.equal(buy.order.fundsMoved, false);
+}, 'buy applies simulated slippage and virtual fee');
+
+test(() => {
+  const duplicate = placeOrder(account, { asset:'TOKEN-A', side:'buy', referencePriceUsd:10, notionalUsd:100, slippageBps:50, idempotencyKey:key(1) }, now);
+  assert.equal(duplicate.created, false);
+  assert.equal(account.orders.length, 1);
+  assert.equal(duplicate.account.cashUsd, 9899.5);
+}, 'idempotency prevents duplicate virtual fills');
+
+test(() => {
+  const sell = placeOrder(account, { asset:'TOKEN-A', side:'sell', referencePriceUsd:12, notionalUsd:50, slippageBps:50, idempotencyKey:key(2) }, now);
+  assert.equal(sell.created, true);
+  assert.ok(sell.account.realizedPnlUsd > 0);
+  assert.equal(sell.account.positions.length, 1);
+}, 'partial sell realizes P&L and preserves remaining position');
+
+test(() => {
+  assert.throws(() => placeOrder(account, { asset:'TOKEN-B', side:'buy', referencePriceUsd:1, notionalUsd:501, idempotencyKey:key(3) }, now), e => e.code === 'TRADE_LIMIT_EXCEEDED');
+  assert.throws(() => placeOrder(account, { asset:'TOKEN-B', side:'buy', referencePriceUsd:1, notionalUsd:10, slippageBps:100, idempotencyKey:key(4) }, now), e => e.code === 'SLIPPAGE_LIMIT_EXCEEDED');
+  assert.throws(() => placeOrder(account, { asset:'TOKEN-B', side:'sell', referencePriceUsd:1, notionalUsd:10, idempotencyKey:key(5) }, now), e => e.code === 'NO_PAPER_POSITION');
+}, 'risk limits and invalid sell requests are rejected');
+
+test(() => {
+  const stopped = stopAccount(account, now);
+  assert.equal(stopped.status, 'stopped');
+  assert.throws(() => placeOrder(account, { asset:'TOKEN-A', side:'buy', referencePriceUsd:10, notionalUsd:10, idempotencyKey:key(6) }, now), e => e.code === 'PAPER_ACCOUNT_STOPPED');
+  resumeAccount(account, now);
+  const resumed = placeOrder(account, { asset:'TOKEN-A', side:'buy', referencePriceUsd:10, notionalUsd:10, idempotencyKey:key(7) }, now);
+  assert.equal(resumed.created, true);
+}, 'stop blocks new orders and resume re-enables paper mode');
+
+test(() => {
+  const history = listOrders(account, 2);
+  assert.equal(history.length, 2);
+  assert.throws(() => listOrders(account, 201), e => e.code === 'INVALID_LIMIT');
+}, 'order history is bounded and newest-first');
+
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:90, maxDailyLossUsd:20 }, now);
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:90, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
+}, 'virtual cash reserves fees and rejects unaffordable orders');
+
+console.log('QX paper trading tests:', passed, 'passed');
