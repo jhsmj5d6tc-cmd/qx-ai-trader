@@ -147,17 +147,18 @@ create or replace function public.qx_create_trading_authorization(
 ) returns jsonb
 language plpgsql security definer set search_path = ''
 as $function$
-declare v_row private.qx_trading_authorizations%rowtype;
-declare v_cap numeric(18,6);
+declare
+  v_row private.qx_trading_authorizations%rowtype;
+  v_cap numeric(18,6);
 begin
-  if p_network not in ('solana','bsc') or p_wallet is null or pg_catalog.length(pg_catalog.btrim(p_wallet)) not between 32 and 64
+  if p_network is null or p_network not in ('solana','bsc') or p_wallet is null or pg_catalog.length(pg_catalog.btrim(p_wallet)) not between 32 and 64
      or p_budget_usd is null or p_budget_usd not between 50 and 100000
      or p_risk_profile not in ('low','medium','high')
      or p_max_trade_usd is null or p_max_daily_loss_usd is null
-     or p_max_slippage_bps not between 10 and 100
-     or p_stop_loss_pct not between 0.5 and 50
-     or p_take_profit_pct not between 0.5 and 500
-     or p_max_open_positions not between 1 and 20
+     or p_max_slippage_bps is null or p_max_slippage_bps not between 10 and 100
+     or p_stop_loss_pct is null or p_stop_loss_pct not between 0.5 and 50
+     or p_take_profit_pct is null or p_take_profit_pct not between 0.5 and 500
+     or p_max_open_positions is null or p_max_open_positions not between 1 and 20
      or p_authorization_message_hash !~ '^[0-9a-f]{64}$' then
     raise exception 'INVALID_TRADING_AUTHORIZATION';
   end if;
