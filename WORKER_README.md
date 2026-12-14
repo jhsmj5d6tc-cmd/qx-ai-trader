@@ -8,7 +8,7 @@ The adapters are intentionally absent until the Solana/BNB session authorization
 FILES
 - worker.js: Supabase queue consumer, AES-256-GCM secret/transaction encryption, durable broadcast boundary, no-blind-retry behavior, chain reconciliation.
 - test-worker.js: local safety tests using mock RPC/adapters.
-- package.json: dependency-free Node 18+ runtime.
+- package.json: API/worker scripts and declared runtime dependencies. Run `npm install` before starting the API; the worker's core loop uses Node built-ins.
 
 ENVIRONMENT (set only in the worker's private environment)
 SUPABASE_URL
@@ -35,7 +35,9 @@ IMPORTANT
 10. Do not deploy this worker with either execution flag enabled until adapters have passed devnet/testnet tests, a full audit of transaction decoding, and STOP/revoke tests.
 
 RUN TESTS
+npm install
 npm test
+npm run check
 
 RUN LOCALLY
 npm start
@@ -46,6 +48,9 @@ SESSION RPC VERIFICATION CONTRACT
 - qx_execution_session_activate now requires p_chain_verification JSON with chainVerified=true, verifiedTxSignature matching the authorization transaction, network matching the session, and confirmed/finalized status. For BNB, chainId must be "56".
 - qx_execution_session_confirm_revoked requires the same matching chain verification evidence before it marks a session revoked and wipes the encrypted session key.
 - These proof fields are assertions from the trusted service-role worker after independently checking the chain RPC; Postgres itself does not query the blockchain. Never expose these RPCs to a browser/client.
+
+CI STATUS
+- GitHub Actions currently runs the worker safety tests and JavaScript syntax checks on Node 20. A successful run does not validate live-chain adapters, Supabase schema compatibility, or real trading.
 
 CURRENT INTEGRATION BLOCKERS (2026-12-14)
 - No Swig Developer SDK credential or finalized SDK integration is configured in the current Render service. The current Swig TypeScript repository separates the hosted Developer SDK from the lower-level protocol SDK; select and pin the exact SDK/version and verify the authority model before implementing the adapter.
