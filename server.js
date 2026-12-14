@@ -1095,7 +1095,7 @@ app.get('/api/market/status', (_req, res) => {
 // Public status endpoint returns aggregate scan statistics only. The actual
 // candidate list remains in process memory and is never sent to the browser.
 app.get('/api/market/scan', async (_req, res) => {
-  if (marketScanCache.data && Date.now() - marketScanCache.at < 30000) {
+  if (marketScanCache.data && Date.now() - marketScanCache.at < 3000) {
     return res.json({ ...marketScanSummary(marketScanCache.data), cached: true });
   }
   if (marketScanInFlight) {
