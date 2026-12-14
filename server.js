@@ -1634,11 +1634,30 @@ async function runPaperAutoCycle(session, engine) {
       paperAutoEngines.delete(paperEngineKey(session));
       return;
     }
-    const analysis = await runInternalAiAnalysis(null, session.network);
-    const candidate = analysis.internalCandidate;
-    if (analysis.decision !== 'BUY' || analysis.confidence < PAPER_AUTO_BUY_CONFIDENCE ||
-        analysis.riskLevel !== 'LOW' || !candidate || candidate.network !== session.network) {
-      engine.lastAction = 'HOLD';
+    // Paper trading uses a deterministic market-data rule set so it keeps
+    // working even when the optional OpenAI API has no credits. This never
+    // signs, broadcasts, or moves real funds.
+    let scan = marketScanCache.data;
+    if (!scan || Date.now() - marketScanCache.at > 30000) {
+      if (marketScanInFlight) scan = await marketScanInFlight;
+      else {
+        marketScanInFlight = performMarketScan();
+        try {
+          scan = await marketScanInFlight;
+          marketScanCache = { at: Date.now(), data: scan };
+        } finally { marketScanInFlight = null; }
+      }
+    }
+    const candidate = (scan.results || [])
+      .filter(item => item.network === session.network &&
+        Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
+        Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+        Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
+        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10 &&
+        Number(item.change24h) > 0 && Number(item.buys24h) > Number(item.sells24h))
+      .sort((a, b) => b.score - a.score)[0];
+    if (!candidate) {
+      engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
