@@ -1911,7 +1911,7 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
       return res.json({
         ...account,
         version: loaded.version,
-        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : paperTrading.listOrders(loaded.state, 10000).length,
+        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : paperTrading.listOrders(loaded.state, 200).length,
         engine: paperEngineStatus(req.walletSession)
       });
     }
