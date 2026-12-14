@@ -73,7 +73,8 @@ function snapshot(account, marks = {}) {
     const mark = marks[asset] === undefined ? p.markPriceUsd : money(marks[asset], 'markPriceUsd');
     const marketValueUsd = round(p.quantity * mark);
     return { asset, quantity: round(p.quantity), averageEntryPriceUsd: p.averageEntryPriceUsd,
-      markPriceUsd: mark, marketValueUsd, unrealizedPnlUsd: round(marketValueUsd - p.costBasisUsd),\n      exitSignal: mark <= p.averageEntryPriceUsd * (1 - account.stopLossPct / 100) ? 'STOP_LOSS' : mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
+      markPriceUsd: mark, marketValueUsd, unrealizedPnlUsd: round(marketValueUsd - p.costBasisUsd),
+      exitSignal: mark <= p.averageEntryPriceUsd * (1 - account.stopLossPct / 100) ? 'STOP_LOSS' : mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
   });
   const equityUsd = equity(account, marks);
   return {
