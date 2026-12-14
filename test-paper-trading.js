@@ -131,9 +131,9 @@ test(() => {
   placeOrder(a, { asset:'TOKEN-EXIT', side:'buy', referencePriceUsd:10, notionalUsd:10, slippageBps:0, idempotencyKey:key(12) }, now);
   updateMarks(a, { 'TOKEN-EXIT':7.9 }, now);
   assert.equal(a.status, 'active');
-  const exit = placeOrder(a, { asset:'TOKEN-EXIT', side:'sell', referencePriceUsd:7.9, notionalUsd:10, slippageBps:0, idempotencyKey:key(13) }, now);
+  const exit = placeOrder(a, { asset:'TOKEN-EXIT', side:'sell', referencePriceUsd:7.9, notionalUsd:10, slippageBps:0, closePosition:true, idempotencyKey:key(13) }, now);
   assert.equal(exit.created, true);
-  assert.ok(exit.account.positions[0].quantity < a.positions['TOKEN-EXIT'].quantity + 0.000001);
+  assert.equal(exit.account.positions.length, 0);
 }, 'losses never halt buys or sells');
 
 console.log('QX paper trading tests:', passed, 'passed');
