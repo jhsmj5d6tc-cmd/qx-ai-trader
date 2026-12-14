@@ -42,6 +42,7 @@ function createAccount(wallet, config = {}, now = new Date()) {
     stopLossPct: Number(config.stopLossPct ?? DEFAULTS.stopLossPct),
     takeProfitPct: Number(config.takeProfitPct ?? DEFAULTS.takeProfitPct),
     status: 'active',
+    stopReason: null,
     createdAt: new Date(now).toISOString(),
     updatedAt: new Date(now).toISOString(),
     positions: {},
@@ -72,11 +73,11 @@ function snapshot(account, marks = {}) {
     const mark = marks[asset] === undefined ? p.markPriceUsd : money(marks[asset], 'markPriceUsd');
     const marketValueUsd = round(p.quantity * mark);
     return { asset, quantity: round(p.quantity), averageEntryPriceUsd: p.averageEntryPriceUsd,
-      markPriceUsd: mark, marketValueUsd, unrealizedPnlUsd: round(marketValueUsd - p.costBasisUsd) };
+      markPriceUsd: mark, marketValueUsd, unrealizedPnlUsd: round(marketValueUsd - p.costBasisUsd),\n      exitSignal: mark <= p.averageEntryPriceUsd * (1 - account.stopLossPct / 100) ? 'STOP_LOSS' : mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
   });
   const equityUsd = equity(account, marks);
   return {
-    mode: 'PAPER', status: account.status, wallet: account.wallet,
+    mode: 'PAPER', status: account.status, stopReason: account.stopReason || null, wallet: account.wallet,
     virtualStartingBalanceUsd: account.startingBalanceUsd, cashUsd: round(account.cashUsd),
     positions, positionsValueUsd: round(equityUsd - account.cashUsd), equityUsd,
     realizedPnlUsd: round(account.realizedPnlUsd), unrealizedPnlUsd: round(positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),
@@ -159,13 +160,32 @@ function placeOrder(account, input, now = new Date()) {
   account.updatedAt = new Date(now).toISOString();
   return { created: true, order, account: snapshot(account) };
 }
-function stopAccount(account, now = new Date()) {
+
+function updateMarks(account, marks = {}, now = new Date()) {
+  for (const [asset, rawPrice] of Object.entries(marks)) {
+    if (account.positions[asset]) {
+      account.positions[asset].markPriceUsd = money(rawPrice, 'markPriceUsd');
+      account.positions[asset].markedAt = new Date(now).toISOString();
+    }
+  }
+  const current = equity(account);
+  const dailyPnl = round(current - account.dayStartEquityUsd);
+  if (dailyPnl <= -account.maxDailyLossUsd && account.status === 'active') {
+    account.status = 'stopped';
+    account.stopReason = 'DAILY_LOSS_LIMIT_REACHED';
+    account.updatedAt = new Date(now).toISOString();
+  }
+  return snapshot(account);
+}
+\nfunction stopAccount(account, now = new Date()) {
   account.status = 'stopped';
+  account.stopReason = 'USER_STOPPED';
   account.updatedAt = new Date(now).toISOString();
   return snapshot(account);
 }
 function resumeAccount(account, now = new Date()) {
   account.status = 'active';
+  account.stopReason = null;
   account.updatedAt = new Date(now).toISOString();
   return snapshot(account);
 }
@@ -174,4 +194,4 @@ function listOrders(account, limit = 50) {
   if (!Number.isInteger(count) || count < 1 || count > 200) fail('INVALID_LIMIT', 'Order history limit must be between 1 and 200.');
   return account.orders.slice(-count).reverse();
 }
-module.exports = { DEFAULTS, createAccount, equity, snapshot, placeOrder, stopAccount, resumeAccount, listOrders };
+module.exports = { DEFAULTS, createAccount, equity, snapshot, updateMarks, placeOrder, stopAccount, resumeAccount, listOrders };
