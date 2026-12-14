@@ -6,7 +6,7 @@ const DEFAULTS = Object.freeze({
   startingBalanceUsd: 10000,
   feeBps: 50,
   maxSlippageBps: 50,
-  maxOpenPositions: 50,
+  maxOpenPositions: 500,
   maxDailyLossUsd: 0,
   maxTradeUsd: 10000,
   stopLossPct: 0,
@@ -54,7 +54,7 @@ function createAccount(wallet, config = {}, now = new Date()) {
     dayStartEquityUsd: startingBalanceUsd
   };
   if (!Number.isInteger(account.maxSlippageBps) || account.maxSlippageBps < 0 || account.maxSlippageBps > 300) fail('INVALID_SLIPPAGE', 'Paper slippage must be between 0 and 300 bps.');
-  if (!Number.isInteger(account.maxOpenPositions) || account.maxOpenPositions < 1 || account.maxOpenPositions > 50) fail('INVALID_MAX_POSITIONS', 'Maximum open positions must be between 1 and 50.');
+  if (!Number.isInteger(account.maxOpenPositions) || account.maxOpenPositions < 1 || account.maxOpenPositions > 500) fail('INVALID_MAX_POSITIONS', 'Maximum open positions must be between 1 and 500.');
   if (account.maxTradeUsd > startingBalanceUsd || account.maxDailyLossUsd > startingBalanceUsd) fail('INVALID_RISK_LIMIT', 'Trade size cannot exceed the virtual starting balance.');
   if (!Number.isFinite(account.stopLossPct) || account.stopLossPct < 0 || account.stopLossPct > 90 ||
       !Number.isFinite(account.takeProfitPct) || account.takeProfitPct <= 0 || account.takeProfitPct > 500) fail('INVALID_EXIT_RULES', 'Exit percentages are invalid.');
