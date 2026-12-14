@@ -178,7 +178,7 @@ function updateMarks(account, marks = {}, now = new Date()) {
   }
   return snapshot(account);
 }
-\nfunction stopAccount(account, now = new Date()) {
+function stopAccount(account, now = new Date()) {
   account.status = 'stopped';
   account.stopReason = 'USER_STOPPED';
   account.updatedAt = new Date(now).toISOString();
