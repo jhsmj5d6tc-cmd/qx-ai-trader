@@ -789,6 +789,7 @@ let internalEngineTimer = null;
 let internalEngineCycleInFlight = false;
 let internalAnalysisCache = { at: 0, data: null };
 let internalAnalysisInFlight = null;
+let internalAnalysisInFlightNetwork = null;
 let internalAnalysisDaily = { day: new Date().toISOString().slice(0, 10), count: 0 };
 const INTERNAL_AI_DAILY_LIMIT = 40;
 
@@ -1092,17 +1093,22 @@ app.get('/api/market/scan', async (_req, res) => {
 // Internal AI opportunity assessment. It analyses the strongest qualifying
 // candidate on the server and returns no token identity or market pair details.
 // This endpoint is analysis-only: it cannot build, sign or submit a transaction.
-async function runInternalAiAnalysis(scanOverride = null) {
+async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) {
   if (!OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
-  if (internalAnalysisCache.data && Date.now() - internalAnalysisCache.at < 60000) {
+  if (internalAnalysisCache.data && Date.now() - internalAnalysisCache.at < 60000 &&
+      (!networkFilter || internalAnalysisCache.data.analysisNetwork === networkFilter)) {
     return { ...internalAnalysisCache.data, cached: true };
   }
-  if (internalAnalysisInFlight) return { ...(await internalAnalysisInFlight), sharedRequest: true };
+  if (internalAnalysisInFlight) {
+    const shared = await internalAnalysisInFlight;
+    if (!networkFilter || shared.analysisNetwork === networkFilter) return { ...shared, sharedRequest: true };
+  }
   const today = new Date().toISOString().slice(0, 10);
   if (internalAnalysisDaily.day !== today) internalAnalysisDaily = { day: today, count: 0 };
   if (internalAnalysisDaily.count >= INTERNAL_AI_DAILY_LIMIT) throw new Error('AI_DAILY_LIMIT_REACHED');
   internalAnalysisDaily.count += 1;
 
+  internalAnalysisInFlightNetwork = networkFilter;
   internalAnalysisInFlight = (async () => {
     let scan = scanOverride || marketScanCache.data;
     if (!scan || (!scanOverride && Date.now() - marketScanCache.at > 30000)) {
@@ -1116,6 +1122,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
       }
     }
     const candidate = (scan.results || []).find(item =>
+      (!networkFilter || item.network === networkFilter) &&
       Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
       Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
       Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
@@ -1127,7 +1134,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
         reason: 'No candidate passed the internal market-data filters.',
         candidatesEvaluated: 0, qualifyingPairs: scan.qualifyingPairs,
         generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
-        internalCandidate: null
+        analysisNetwork: networkFilter || null, internalCandidate: null
       };
     }
     const snapshot = {
@@ -1168,6 +1175,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
       riskLevel: analysis.riskLevel, reason: analysis.reason.slice(0, 400),
       candidatesEvaluated: 1, qualifyingPairs: scan.qualifyingPairs,
       generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
+      analysisNetwork: networkFilter || null,
       // Private server-side reference; never return this field to the browser.
       internalCandidate: {
         network: candidate.network,
@@ -1183,7 +1191,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
   } catch (error) {
     internalAnalysisDaily.count = Math.max(0, internalAnalysisDaily.count - 1);
     throw error;
-  } finally { internalAnalysisInFlight = null; }
+  } finally { internalAnalysisInFlight = null; internalAnalysisInFlightNetwork = null; }
 }
 
 
@@ -1626,7 +1634,7 @@ async function runPaperAutoCycle(session, engine) {
       paperAutoEngines.delete(paperEngineKey(session));
       return;
     }
-    const analysis = await runInternalAiAnalysis();
+    const analysis = await runInternalAiAnalysis(null, session.network);
     const candidate = analysis.internalCandidate;
     if (analysis.decision !== 'BUY' || analysis.confidence < PAPER_AUTO_BUY_CONFIDENCE ||
         analysis.riskLevel !== 'LOW' || !candidate || candidate.network !== session.network) {
