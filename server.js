@@ -764,7 +764,7 @@ const marketStreamClients = new Set();
 function publishMarketSnapshot(data) {
   const payload = JSON.stringify({ ...marketScanSummary(data), source: data.source, live: true });
   for (const client of marketStreamClients) {
-    try { client.write(`event: market\\ndata: ${payload}\\n\\n`); }
+    try { client.write(`event: market\ndata: ${payload}\n\n`); }
     catch (_) { marketStreamClients.delete(client); }
   }
 }
@@ -1093,13 +1093,13 @@ app.get('/api/market/stream', (req, res) => {
     'X-Accel-Buffering': 'no'
   });
   res.flushHeaders?.();
-  res.write('retry: 3000\\n\\n');
+  res.write('retry: 3000\n\n');
   marketStreamClients.add(res);
   if (marketScanCache.data) {
     const payload = JSON.stringify({ ...marketScanSummary(marketScanCache.data), source: marketScanCache.data.source, live: true });
-    res.write(`event: market\\ndata: ${payload}\\n\\n`);
+    res.write(`event: market\ndata: ${payload}\n\n`);
   }
-  const heartbeat = setInterval(() => { try { res.write(': keep-alive\\n\\n'); } catch (_) {} }, 20000);
+  const heartbeat = setInterval(() => { try { res.write(': keep-alive\n\n'); } catch (_) {} }, 20000);
   req.on('close', () => { clearInterval(heartbeat); marketStreamClients.delete(res); });
 });
 
