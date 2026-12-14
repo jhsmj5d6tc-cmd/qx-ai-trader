@@ -201,7 +201,7 @@ async function pollPaperLive(){
    if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
    $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
   }
-  if(Date.now()-paperLiveLastOrdersAt>=3000){
+  if(Date.now()-paperLiveLastOrdersAt>=1000){
    paperLiveLastOrdersAt=Date.now();
    const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=200'),{headers,cache:'no-store'});
    if(historyResponse.ok){
@@ -213,8 +213,31 @@ async function pollPaperLive(){
  }catch(_){}
  finally{paperLivePollBusy=false;}
 }
+let marketLivePollBusy=false;
+let marketLiveLastAt=0;
+let walletLiveLastAt=0;
+async function pollAllLive(){
+ if(document.hidden)return;
+ const now=Date.now();
+ if(!marketLivePollBusy&&now-marketLiveLastAt>=3000){
+  marketLivePollBusy=true;marketLiveLastAt=now;
+  try{
+   const r=await fetch(apiUrl('/api/market/scan'),{cache:'no-store',headers:{accept:'application/json'}});
+   const d=await r.json().catch(()=>({}));
+   if(r.ok){
+    $('paperMessage').textContent='LIVE MARKET · '+(d.source||'Market feeds')+' · '+Number(d.pairsEvaluated||0)+' pairs checked · '+Number(d.qualifyingPairs||0)+' opportunities · '+new Date(d.scannedAt||Date.now()).toLocaleTimeString();
+   }
+  }catch(_){}
+  finally{marketLivePollBusy=false;}
+ }
+ if(now-walletLiveLastAt>=5000){
+  walletLiveLastAt=now;
+  const n=selectedNetwork();if(connected[n])readBalance(n);
+ }
+}
 setInterval(pollPaperLive,1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollPaperLive()});
+setInterval(pollAllLive,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();pollAllLive()}});
 
 function renderPaper(d){
  $('paperEquity').textContent='$'+Number(d.equityUsd||0).toFixed(2);$('paperCash').textContent='$'+Number(d.cashUsd||0).toFixed(2);
