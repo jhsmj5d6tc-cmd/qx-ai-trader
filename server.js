@@ -1850,14 +1850,31 @@ async function runPaperAutoCycle(session, engine) {
       const timeExit = Number.isFinite(openedAtMs) && Date.now() - openedAtMs >= 45000;
       const scalpExit = smallMoveExit || timeExit;
       if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit && !scalpExit) continue;
-      const quote = await fetchPaperQuote(session.network, position.asset);
+      let quote;
+      try {
+        quote = await fetchPaperQuote(session.network, position.asset);
+      } catch (quoteError) {
+        // A stale/illiquid holding must never block entries in other valid markets.
+        engine.lastAction = 'SKIP_EXIT_NO_QUOTE:' + position.asset.slice(0, 8);
+        engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+        continue;
+      }
       const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
       if (!(notionalUsd > 0)) continue;
-      await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
-        asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
-        notionalUsd, slippageBps: 50, closePosition: true,
-        idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
-      }));
+      try {
+        await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
+          asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
+          notionalUsd, slippageBps: 50, closePosition: true,
+          idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
+        }));
+      } catch (sellError) {
+        if (sellError && sellError.code === 'NO_LIQUID_MARKET') {
+          engine.lastAction = 'SKIP_EXIT_NO_LIQUID_MARKET:' + position.asset.slice(0, 8);
+          engine.lastError = 'NO_LIQUID_MARKET';
+          continue;
+        }
+        throw sellError;
+      }
       engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : smallMoveExit ? 'SCALP_MICRO_EXIT:' : 'SCALP_TIME_EXIT:') + position.asset.slice(0, 8);
       engine.lastDecisionAt = new Date().toISOString();
       return;
@@ -1888,7 +1905,15 @@ async function runPaperAutoCycle(session, engine) {
     // and the hard 10% per-order cap.
     let opened = 0;
     for (const candidate of candidates) {
-      const quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
+      let quote;
+      try {
+        quote = await fetchPaperQuote(session.network, candidate.tokenAddress);
+      } catch (quoteError) {
+        // Skip only this token and continue trying the remaining ranked candidates.
+        engine.lastAction = 'SKIP_ENTRY_NO_QUOTE:' + candidate.tokenAddress.slice(0, 8);
+        engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+        continue;
+      }
       const order = await updatePaperAccount(req, state => {
         if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
         if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
