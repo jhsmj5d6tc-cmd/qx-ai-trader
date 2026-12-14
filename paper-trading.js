@@ -81,7 +81,7 @@ function snapshot(account, marks = {}) {
     mode: 'PAPER', status: account.status, stopReason: account.stopReason || null, wallet: account.wallet,
     virtualStartingBalanceUsd: account.startingBalanceUsd, cashUsd: round(account.cashUsd),
     positions, positionsValueUsd: round(equityUsd - account.cashUsd), equityUsd,
-    realizedPnlUsd: round(account.realizedPnlUsd), unrealizedPnlUsd: round(positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),
+    realizedPnlUsd: round(account.realizedPnlUsd), unrealizedPnlUsd: round(positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),\n    totalPnlUsd: round(account.realizedPnlUsd + positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),
     feesPaidUsd: round(account.feesPaidUsd), dailyLossLimitUsd: account.maxDailyLossUsd,
     dayStartEquityUsd: account.dayStartEquityUsd,
     dailyPnlUsd: round(equityUsd - account.dayStartEquityUsd),
@@ -121,7 +121,7 @@ function placeOrder(account, input, now = new Date()) {
     if (!existing && Object.keys(account.positions).length >= account.maxOpenPositions) fail('MAX_OPEN_POSITIONS_REACHED', 'Maximum open paper positions reached.');
     const totalDebit = round(notionalUsd + feeUsd);
     if (totalDebit > account.cashUsd) fail('INSUFFICIENT_VIRTUAL_CASH', 'Insufficient virtual cash for this order and fee.');
-    account.cashUsd = round(account.cashUsd - totalDebit);
+    account.cashUsd = round(account.cashUsd - totalDebit);\n    account.realizedPnlUsd = round(account.realizedPnlUsd - feeUsd);
     if (existing) {
       const newQty = existing.quantity + quantity;
       existing.costBasisUsd = round(existing.costBasisUsd + notionalUsd);
