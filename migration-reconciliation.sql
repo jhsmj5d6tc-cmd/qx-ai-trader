@@ -1,5 +1,6 @@
 -- QX AI TRADER: reconciliation queue RPCs.
--- Applied to Supabase project qkazosqvnmknnzkukggj on 2026-12-14.
+-- REVIEW ONLY: this file is a proposed migration and has NOT been applied to Supabase.
+-- Apply only after reviewing it against the live schema and taking a database backup.
 
 create or replace function public.qx_execution_job_list_reconciliation(p_limit integer default 25)
 returns setof jsonb
