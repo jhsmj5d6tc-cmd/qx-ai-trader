@@ -1969,7 +1969,11 @@ function startPaperAutoEngine(session) {
   if (existing && !existing.stopped && existing.session && existing.session.expiresAt > Date.now()) return existing;
   if (existing && existing.timer) clearInterval(existing.timer);
   if (existing) paperAutoEngines.delete(key);
-  const engine = { session, running: true, stopped: false, inFlight: false, timer: null,
+  // A user explicitly starting the bot grants the paper engine a durable run lease.
+  // Dashboard login tokens still expire after 12 hours, but that must not silently
+  // terminate an already-started background simulation. Explicit STOP flips botEnabled.
+  const engineSession = { ...session, expiresAt: Number.MAX_SAFE_INTEGER };
+  const engine = { session: engineSession, running: true, stopped: false, inFlight: false, timer: null,
     startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null };
   paperAutoEngines.set(key, engine);
   runPaperAutoCycle(session, engine).catch(error => {
