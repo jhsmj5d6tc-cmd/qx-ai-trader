@@ -1832,9 +1832,11 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10 &&
-        Number(item.change24h) > 0 && Number(item.change1h) > 0 &&
-        Number(item.change5m) > 0 && Number(item.buys24h) > Number(item.sells24h))
+        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10)) &&
+        Number(item.change24h) > 0 &&
+        (!Number.isFinite(item.change1h) || item.change1h >= 0) &&
+        (!Number.isFinite(item.change5m) || item.change5m >= 0) &&
+        Number(item.buys24h) > Number(item.sells24h))
       .sort((a, b) => b.score - a.score)[0];
     if (!candidate) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
