@@ -74,6 +74,7 @@ function snapshot(account, marks = {}) {
     const marketValueUsd = round(p.quantity * mark);
     return { asset, quantity: round(p.quantity), averageEntryPriceUsd: p.averageEntryPriceUsd,
       markPriceUsd: mark, marketValueUsd, unrealizedPnlUsd: round(marketValueUsd - p.costBasisUsd),
+      openedAt: p.openedAt || null,
       exitSignal: mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
   });
   const equityUsd = equity(account, marks);
@@ -149,7 +150,7 @@ function placeOrder(account, input, now = new Date()) {
       existing.averageEntryPriceUsd = existing.costBasisUsd / newQty;
       existing.markPriceUsd = fillPriceUsd;
     } else {
-      account.positions[asset] = { quantity, costBasisUsd: notionalUsd, averageEntryPriceUsd: fillPriceUsd, markPriceUsd: fillPriceUsd };
+      account.positions[asset] = { quantity, costBasisUsd: notionalUsd, averageEntryPriceUsd: fillPriceUsd, markPriceUsd: fillPriceUsd, openedAt: new Date(now).toISOString() };
     }
   } else {
     if (!existing || existing.quantity <= 0) fail('NO_PAPER_POSITION', 'No open paper position exists for this asset.');
