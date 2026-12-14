@@ -26,7 +26,7 @@ language plpgsql security definer set search_path = ''
 as $function$
 declare v_row private.qx_paper_accounts%rowtype;
 begin
-  if p_network not in ('solana','bsc') or p_wallet is null or length(p_wallet) < 20 or length(p_wallet) > 64
+  if p_network is null or p_network not in ('solana','bsc') or p_wallet is null or length(p_wallet) < 20 or length(p_wallet) > 64
      or p_initial_state is null or jsonb_typeof(p_initial_state) <> 'object'
      or p_initial_state->>'mode' <> 'PAPER' or p_initial_state->>'wallet' <> p_wallet then
     raise exception 'INVALID_PAPER_ACCOUNT';
