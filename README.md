@@ -63,4 +63,4 @@ npm run worker
 
 ## Project direction
 
-QX AI Trader is being developed in stages: dashboard and wallet authentication, market analysis, paper trading, risk controls, chain integrations, security review, then a controlled live launch. The current branch is not a production-ready live trading release.
+The agreed delivery order is **demo/paper trading first, real trading later**. See [`DEMO_READINESS.md`](./DEMO_READINESS.md) for the demo scope, acceptance checks, and remaining blockers. The current dry-run endpoint records an intent only; it is not yet a complete paper-trading portfolio or P&L simulator. The current branch is not a production-ready live trading release.
