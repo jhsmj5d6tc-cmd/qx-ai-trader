@@ -84,4 +84,14 @@ test(() => {
   assert.throws(() => placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, idempotencyKey:key(10) }, now), e => e.code === 'PAPER_ACCOUNT_STOPPED');
 }, 'market marks trigger stop-loss signal and daily loss halt');
 
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:20 }, now);
+  placeOrder(a, { asset:'TOKEN-DAY', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(11) }, now);
+  const nextDay = new Date('2026-12-15T12:00:00.000Z');
+  const updated = updateMarks(a, { 'TOKEN-DAY':9 }, nextDay);
+  assert.equal(a.day, '2026-12-15');
+  assert.equal(updated.dailyPnlUsd, 0);
+  assert.equal(updated.status, 'active');
+}, 'daily risk baseline rolls over using freshly marked equity');
+
 console.log('QX paper trading tests:', passed, 'passed');
