@@ -169,8 +169,11 @@ async function refreshPaperAccount(){
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
   renderPaper(data);
-  const h=await fetch(apiUrl('/api/paper/orders?limit=10'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);$('paperTradeCount').textContent=String((history.orders||[]).length);}
-  $('paperMessage').textContent='Virtual account ready. Demo mode only.';
+  const h=await fetch(apiUrl('/api/paper/orders?limit=200'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);$('paperTradeCount').textContent=String((history.orders||[]).length);}
+  const er=await fetch(apiUrl('/api/paper/engine/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const engine=await er.json().catch(()=>({}));
+  const running=Boolean(er.ok&&engine.running);const toggle=$('paperToggleBtn');if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
+  $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
+  $('paperMessage').textContent=running?'Autonomous paper engine is running. Simulated orders only.':'Virtual account ready. Press START BOT to begin automated paper trading.';
  }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
  const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled;
 }
@@ -198,7 +201,7 @@ async function paperControl(action){
  const n=selectedNetwork();try{const r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');renderPaper(j);$('paperMessage').textContent=j.message||('Paper trading '+action+' complete.')}catch(e){$('paperMessage').textContent=e.message||'Paper account update failed'}
 }
 $('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);$('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
-$('paperToggleBtn').addEventListener('click',async()=>{const action=$('paperToggleBtn').dataset.action||'resume';$('paperToggleBtn').disabled=true;await paperControl(action);await refreshPaperAccount();$('paperToggleBtn').disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);});
+$('paperToggleBtn').addEventListener('click',async()=>{const action=$('paperToggleBtn').dataset.action||'start';$('paperToggleBtn').disabled=true;await paperControl(action);await refreshPaperAccount();$('paperToggleBtn').disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);});
 
 async function checkBackend(){
  const state=$('systemState');
