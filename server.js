@@ -752,9 +752,9 @@ app.post('/api/ai/analyze', requireWalletSession, async (req, res) => {
 // resolves their actual DEX pairs and ranks only pairs with usable market data.
 // This is discovery/advisory data only; it never creates or executes orders.
 const MARKET_SCAN_CONFIG = Object.freeze({
-  minLiquidityUsd: Math.max(5000, Number(process.env.QX_MIN_LIQUIDITY_USD || 5000)),
-  minVolume24hUsd: Math.max(10000, Number(process.env.QX_MIN_VOLUME24H_USD || 10000)),
-  minTransactions24h: Math.max(5, Number(process.env.QX_MIN_TXNS24H || 8)),
+  minLiquidityUsd: Math.max(2000, Number(process.env.QX_MIN_LIQUIDITY_USD || 2500)),
+  minVolume24hUsd: Math.max(5000, Number(process.env.QX_MIN_VOLUME24H_USD || 5000)),
+  minTransactions24h: Math.max(2, Number(process.env.QX_MIN_TXNS24H || 3)),
   maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 50))),
   batchSize: 30
 });
@@ -1273,7 +1273,7 @@ async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) 
       Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
       Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
       Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5
+      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1
     );
     if (!candidate) {
       return {
@@ -1797,23 +1797,6 @@ async function runPaperAutoCycle(session, engine) {
       paperAutoEngines.delete(paperEngineKey(session));
       return;
     }
-    // Exit on the configured profit signal; no loss threshold can halt the engine.
-    for (const position of account.positions || []) {
-      if (position.exitSignal !== 'TAKE_PROFIT') continue;
-      const quote = await fetchPaperQuote(session.network, position.asset);
-      const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
-      if (!(notionalUsd > 0)) continue;
-      await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
-        asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
-        notionalUsd, slippageBps: 50, closePosition: true,
-        idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
-      }));
-      engine.lastAction = 'TAKE_PROFIT:' + position.asset.slice(0, 8);
-      return;
-    }
-    // Paper trading uses a deterministic market-data rule set so it keeps
-    // working even when the optional OpenAI API has no credits. This never
-    // signs, broadcasts, or moves real funds.
     let scan = marketScanCache.data;
     if (!scan || Date.now() - marketScanCache.at > 3000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
@@ -1826,17 +1809,41 @@ async function runPaperAutoCycle(session, engine) {
         } finally { marketScanInFlight = null; }
       }
     }
+    // Rotate out on market momentum reversal; this is not a loss-based halt.
+    for (const position of account.positions || []) {
+      const market = (scan.results || []).find(item => item.network === session.network && item.tokenAddress === position.asset);
+      const momentumExit = market && (
+        (Number.isFinite(market.change5m) && market.change5m <= -1.5) ||
+        (Number.isFinite(market.change1h) && market.change1h <= -4) ||
+        (Number(market.sells24h) > Number(market.buys24h) * 1.4)
+      );
+      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit) continue;
+      const quote = await fetchPaperQuote(session.network, position.asset);
+      const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
+      if (!(notionalUsd > 0)) continue;
+      await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
+        asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
+        notionalUsd, slippageBps: 50, closePosition: true,
+        idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
+      }));
+      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : 'MOMENTUM_EXIT:') + position.asset.slice(0, 8);
+      engine.lastDecisionAt = new Date().toISOString();
+      return;
+    }
+    // Paper trading uses a deterministic market-data rule set so it keeps
+    // working even when the optional OpenAI API has no credits. This never
+    // signs, broadcasts, or moves real funds.
     const candidate = (scan.results || [])
       .filter(item => item.network === session.network &&
         !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5)) &&
-        Number(item.change24h) > -2 &&
-        (!Number.isFinite(item.change1h) || item.change1h >= -1) &&
-        (!Number.isFinite(item.change5m) || item.change5m >= -0.5) &&
-        Number(item.buys24h) >= Number(item.sells24h) * 0.8)
+        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
+        Number(item.change24h) > -8 &&
+        (!Number.isFinite(item.change1h) || item.change1h >= -4) &&
+        (!Number.isFinite(item.change5m) || item.change5m >= -1.5) &&
+        Number(item.buys24h) >= Number(item.sells24h) * 0.5)
       .sort((a, b) => b.score - a.score)[0];
     if (!candidate) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
