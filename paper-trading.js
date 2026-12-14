@@ -195,10 +195,14 @@ function updateMarks(account, marks = {}, now = new Date()) {
   }
   const currentDay = new Date(now).toISOString().slice(0, 10);
   if (currentDay !== account.day) {
-    // Start a new daily-risk window using the freshly marked portfolio value.
-    // Keep an existing STOP state in place; the owner must explicitly resume.
+    // Start a fresh daily-risk window. A daily-loss pause is temporary and
+    // automatically clears on the next UTC day; explicit user stops remain.
     account.day = currentDay;
     account.dayStartEquityUsd = equity(account);
+    if (account.stopReason === 'DAILY_LOSS_LIMIT_REACHED') {
+      account.status = 'active';
+      account.stopReason = null;
+    }
     account.updatedAt = new Date(now).toISOString();
   }
   const current = equity(account);
