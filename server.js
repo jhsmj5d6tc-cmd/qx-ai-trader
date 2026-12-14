@@ -1667,7 +1667,7 @@ async function runPaperAutoCycle(session, engine) {
     // working even when the optional OpenAI API has no credits. This never
     // signs, broadcasts, or moves real funds.
     let scan = marketScanCache.data;
-    if (!scan || Date.now() - marketScanCache.at > 10000) {
+    if (!scan || Date.now() - marketScanCache.at > 3000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
         marketScanInFlight = performMarketScan();
