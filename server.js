@@ -1781,10 +1781,10 @@ app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
   }
 });
 app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
-  startPaperAutoEngine(req.walletSession);
   try {
     const state = await updatePaperAccount(req, account => paperTrading.resumeAccount(account));
-    return res.json({ ok: true, ...state, message: 'Paper trading resumed in demo mode only.' });
+    startPaperAutoEngine(req.walletSession);
+    return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession), message: 'Autonomous paper engine resumed. Simulated orders only.' });
   } catch (error) {
     return res.status(503).json({ error: 'PAPER_RESUME_UNAVAILABLE' });
   }
