@@ -215,7 +215,7 @@ $('qxConnect').addEventListener('click',connect);$('qxNetwork').addEventListener
 </script>
 </body></html>
 +Number(d.cashUsd||0).toFixed(2);
- const pnl=Number(d.realizedPnlUsd||0)+Number(d.unrealizedPnlUsd||0);$('paperPnl').textContent=(pnl>=0?'+':'')+'
+ const pnl=Number(d.totalPnlUsd??(Number(d.realizedPnlUsd||0)+Number(d.unrealizedPnlUsd||0)));$('paperPnl').textContent=(pnl>=0?'+':'')+'
  const state=$('systemState');
  try{
   const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});
