@@ -169,7 +169,7 @@ async function refreshPaperAccount(){
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
   renderPaper(data);
-  const h=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);$('paperTradeCount').textContent=String((history.orders||[]).length);}
+  const h=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok){renderPaperHistory(history.orders||[]);}
   const er=await fetch(apiUrl('/api/paper/engine/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const engine=await er.json().catch(()=>({}));
   const running=Boolean(er.ok&&engine.running);const toggle=$('paperToggleBtn');if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
   $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
