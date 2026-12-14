@@ -100,7 +100,7 @@ test(() => {
   assert.equal(marked.positions.length, 1);
   const additionalBuy = placeOrder(a, { asset:'TOKEN-NEW', side:'buy', referencePriceUsd:1, notionalUsd:5, idempotencyKey:key(10) }, now);
   assert.equal(additionalBuy.created, true);
-  const exit = placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, idempotencyKey:key(14) }, now);
+  const exit = placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, closePosition:true, idempotencyKey:key(14) }, now);
   assert.equal(exit.created, true);
 }, 'losses do not halt the account or block new buys');
 
