@@ -13,6 +13,8 @@ test(() => {
   assert.equal(s.mode, 'PAPER');
   assert.equal(s.virtualStartingBalanceUsd, 10000);
   assert.equal(s.cashUsd, 10000);
+  assert.equal(s.maxTradeUsd, 10000);
+  assert.equal(s.dailyLossLimitUsd, 0);
   assert.equal(s.equityUsd, 10000);
   assert.equal(s.realTradingEnabled, false);
 }, 'new account starts with virtual capital only');
@@ -90,26 +92,27 @@ test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
   placeOrder(a, { asset:'TOKEN-RISK', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(9) }, now);
   const marked = updateMarks(a, { 'TOKEN-RISK':7.9 }, now);
-  assert.equal(marked.status, 'stopped');
-  assert.equal(marked.stopReason, 'DAILY_LOSS_LIMIT_REACHED');
+  assert.equal(marked.status, 'active');
+  assert.equal(marked.stopReason, null);
   assert.equal(marked.positions[0].exitSignal, null);
   assert.equal(marked.positions.length, 1);
-  assert.throws(() => placeOrder(a, { asset:'TOKEN-NEW', side:'buy', referencePriceUsd:1, notionalUsd:5, idempotencyKey:key(10) }, now), e => e.code === 'PAPER_ACCOUNT_STOPPED');
+  const additionalBuy = placeOrder(a, { asset:'TOKEN-NEW', side:'buy', referencePriceUsd:1, notionalUsd:5, idempotencyKey:key(10) }, now);
+  assert.equal(additionalBuy.created, true);
   const exit = placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, idempotencyKey:key(14) }, now);
   assert.equal(exit.created, true);
-}, 'losing positions remain open while the daily pause blocks new buys');
+}, 'losses do not halt the account or block new buys');
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
   placeOrder(a, { asset:'TOKEN-RESET', side:'buy', referencePriceUsd:10, notionalUsd:50,
     slippageBps:0, idempotencyKey:key(17) }, now);
   updateMarks(a, { 'TOKEN-RESET':7.9 }, now);
-  assert.equal(a.status, 'stopped');
+  assert.equal(a.status, 'active');
   const nextDay = new Date('2026-12-15T00:01:00.000Z');
   const resumed = updateMarks(a, { 'TOKEN-RESET':7.9 }, nextDay);
   assert.equal(resumed.status, 'active');
   assert.equal(a.stopReason, null);
-}, 'daily loss pause automatically resets on the next UTC day');
+}, 'daily rollover does not impose a loss pause');
 
 test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:20 }, now);
@@ -125,10 +128,10 @@ test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
   placeOrder(a, { asset:'TOKEN-EXIT', side:'buy', referencePriceUsd:10, notionalUsd:50, slippageBps:0, idempotencyKey:key(12) }, now);
   updateMarks(a, { 'TOKEN-EXIT':7.9 }, now);
-  assert.equal(a.status, 'stopped');
+  assert.equal(a.status, 'active');
   const exit = placeOrder(a, { asset:'TOKEN-EXIT', side:'sell', referencePriceUsd:7.9, notionalUsd:10, slippageBps:0, idempotencyKey:key(13) }, now);
   assert.equal(exit.created, true);
   assert.ok(exit.account.positions[0].quantity < a.positions['TOKEN-EXIT'].quantity + 0.000001);
-}, 'daily-loss halt blocks new buys but permits risk-reducing sells');
+}, 'losses never halt buys or sells');
 
 console.log('QX paper trading tests:', passed, 'passed');
