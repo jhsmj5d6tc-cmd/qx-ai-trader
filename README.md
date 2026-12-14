@@ -7,7 +7,9 @@ QX AI Trader is a development-stage trading dashboard and API for market analysi
 - Wallet ownership authentication uses one-time challenges and wallet signatures.
 - Trading authorization is separate from basic wallet authentication and is stored through Supabase RPCs.
 - AI budget reservations and settlement are stored through Supabase RPCs.
-- The current server includes paper/dry-run trade recording.
+- The server now exposes authenticated paper-account, quote, simulated-order, order-history, stop, and resume endpoints. The paper ledger is persisted through a versioned Supabase RPC migration.
+- The paper engine simulates fills, slippage, virtual fees, positions, cash, realized/unrealized P&L, idempotency, per-trade limits, open-position limits, stop-loss/take-profit signals, and a daily-loss halt.
+- The dashboard includes a separate PAPER / DEMO panel. Live-trading authorization controls are hidden during the demo phase.
 - The execution worker includes encrypted session/transaction handling, a durable pre-broadcast marker, and reconciliation guards.
 - GitHub Actions runs the worker safety tests and JavaScript syntax checks.
 
@@ -26,7 +28,8 @@ Do not treat a successful CI run, wallet connection, or trading authorization as
 
 - `migration-foundation.sql` is a **review-only proposal** for the current API's budget, authorization, and dry-run RPCs.
 - `migration-reconciliation.sql` is a **review-only proposal** for selected execution reconciliation and session proof RPCs. It assumes execution tables already exist.
-- Neither file has been applied or validated against the live Supabase schema. The worker queue/session tables and all worker RPCs are not yet provisioned by these two files.
+- `migration-paper-ledger.sql` is a **review-only proposal** for the persistent demo ledger and versioned compare-and-swap RPCs. It has not been applied or integration-tested.
+- No migration file has been applied or validated against the live Supabase schema. The worker queue/session tables and all worker RPCs are not yet provisioned by these files.
 - Apply nothing until the SQL has been reviewed against the dedicated project's live schema and a backup/rollback plan is ready.
 
 ## Environment
@@ -63,4 +66,4 @@ npm run worker
 
 ## Project direction
 
-The agreed delivery order is **demo/paper trading first, real trading later**. See [`DEMO_READINESS.md`](./DEMO_READINESS.md) for the demo scope, acceptance checks, and remaining blockers. The current dry-run endpoint records an intent only; it is not yet a complete paper-trading portfolio or P&L simulator. The current branch is not a production-ready live trading release.
+The agreed delivery order is **demo/paper trading first, real trading later**. See [`DEMO_READINESS.md`](./DEMO_READINESS.md) for the demo scope, acceptance checks, and remaining blockers. The paper-trading engine and authenticated API/UI are implemented on the review branch, but they remain unavailable until the paper-ledger migration is reviewed and applied to the dedicated Supabase project and a deployed API version is verified. Demo quote/fill behavior still needs integration testing and acceptance testing. The current branch is not a production-ready live trading release.
