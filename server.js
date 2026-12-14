@@ -457,7 +457,7 @@ function validateTradingAuthorizationInput(body) {
   const takeProfitPct = parsePositiveMoney(body && body.takeProfitPct, 'takeProfitPct');
   if (takeProfitPct < 0.5 || takeProfitPct > 500) fail('INVALID_TAKE_PROFIT', 'Take profit must be between 0.5% and 500%.');
   const maxOpenPositions = Number(body && body.maxOpenPositions);
-  if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 50) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 50.');
+  if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 500) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 500.');
   if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
   return { budgetUsd, maxTradeUsd, riskProfile, maxDailyLossUsd, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
 }
@@ -1920,7 +1920,7 @@ app.get('/api/paper/engine/status', requireWalletSession, (req, res) => {
 app.post('/api/paper/start', requireWalletSession, async (req, res) => {
   try {
     const state = await updatePaperAccount(req, account => {
-      account.maxOpenPositions = 50;
+      account.maxOpenPositions = 500;
       account.takeProfitPct = Math.min(Number(account.takeProfitPct) || 3.5, 3.5);
       return paperTrading.resumeAccount(account);
     });
