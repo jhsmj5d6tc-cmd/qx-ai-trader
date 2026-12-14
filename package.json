@@ -1,6 +1,7 @@
+
 {
   "name": "qx-ai-trader-api",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "QX AI TRADER API server",
   "main": "server.js",
@@ -12,6 +13,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@solana/web3.js": "1.98.4",
     "ethers": "6.15.0",
     "express": "4.21.2"
   }
