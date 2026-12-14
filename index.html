@@ -165,7 +165,8 @@ async function refreshPaperAccount(){
  $('paperMessage').textContent='Loading persistent virtual account…';
  try{
   const r=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxDailyLossUsd:300,maxSlippageBps:50,maxOpenPositions:5,stopLossPct:5,takeProfitPct:10})});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper account unavailable');
+  const created=await r.json().catch(()=>({}));if(!r.ok)throw Error(created.message||created.error||'Paper account unavailable');
+  const latest=await fetch(apiUrl('/api/paper/account'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const j=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(j.message||j.error||'Paper account unavailable');
   renderPaper(j);
   const h=await fetch(apiUrl('/api/paper/orders?limit=10'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const history=await h.json().catch(()=>({}));if(h.ok)renderPaperHistory(history.orders||[]);
   $('paperMessage').textContent='Virtual account ready. Demo mode only.';
