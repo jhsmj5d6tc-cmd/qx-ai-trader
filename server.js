@@ -9,6 +9,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
+const { validateDryRunIntent } = require('./qx-solana-dry-run');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -119,6 +120,27 @@ async function supabaseBudgetRpc(functionName, args) {
   }
   return payload;
 }
+async function supabaseRpc(functionName, args) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('SUPABASE_NOT_CONFIGURED');
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${functionName}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      'content-type': 'application/json',
+      accept: 'application/json'
+    },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(10000)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    console.error('Supabase dry-run RPC failed:', functionName, response.status);
+    throw new Error('DRY_RUN_DATABASE_UNAVAILABLE');
+  }
+  return payload;
+}
+
 async function reserveAiBudget() {
   const requestId = crypto.randomUUID();
   const result = await supabaseBudgetRpc('qx_ai_budget_reserve', {
@@ -389,6 +411,7 @@ app.get('/api/status', (_req, res) => {
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
+    solanaDryRunIntentRecordingEnabled: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && OWNER_FEE_WALLETS.solana),
     bscSwapBuildReady: false, bscLiveTradingEnabled: false,
     notice: 'Internal market discovery and AI analysis only. Token details are hidden; live order execution is disabled on both networks.'
   });
@@ -1040,6 +1063,64 @@ app.post('/api/bsc/build', requireWalletSession, async (req, res) => {
     const known = new Set(['BSC_RPC_WRONG_CHAIN', 'BSC_TOKEN_CONTRACT_NOT_FOUND']);
     const status = known.has(error.message) ? 422 : 502;
     return res.status(status).json({ error: known.has(error.message) ? error.message : 'BSC_BUILD_UNAVAILABLE', message: error.message });
+  }
+});
+
+// Persist a Solana trade intent for audit/risk testing only. This route never
+// requests a Jupiter transaction, signs, broadcasts, or moves funds.
+app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (!OWNER_FEE_WALLETS.solana || !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+    return res.status(503).json({ error: 'SOLANA_FEE_WALLET_NOT_CONFIGURED' });
+  }
+  try {
+    const intent = validateDryRunIntent({
+      ...(req.body || {}),
+      network: req.body && req.body.network ? req.body.network : 'solana',
+      feeWallet: OWNER_FEE_WALLETS.solana
+    }, req.walletSession.address);
+    const saved = await supabaseRpc('qx_record_solana_dry_run_intent', {
+      p_wallet: intent.wallet,
+      p_token_mint: intent.tokenMint,
+      p_side: intent.side,
+      p_notional_usd: intent.notionalUsd,
+      p_budget_usd: intent.budgetUsd,
+      p_max_trade_usd: intent.maxTradeUsd,
+      p_max_daily_loss_usd: intent.maxDailyLossUsd,
+      p_max_slippage_bps: intent.maxSlippageBps,
+      p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
+      p_fee_wallet: OWNER_FEE_WALLETS.solana,
+      p_idempotency_key: intent.idempotencyKey
+    });
+    const trade = saved && saved.trade;
+    if (!trade || !trade.id) throw new Error('DRY_RUN_DATABASE_INVALID_RESPONSE');
+    return res.status(saved.created ? 201 : 200).json({
+      ok: true,
+      created: saved.created === true,
+      tradeId: trade.id,
+      sessionId: trade.session_id,
+      status: 'dry_run',
+      network: 'solana',
+      estimatedNotionalUsd: intent.notionalUsd,
+      estimatedPlatformFeeUsd: intent.estimatedPlatformFeeUsd,
+      platformFeeBps: 50,
+      riskProfile: intent.riskProfile,
+      maxTradeUsd: intent.maxTradeUsd,
+      maxDailyLossUsd: intent.maxDailyLossUsd,
+      maxSlippageBps: intent.maxSlippageBps,
+      realTradingEnabled: false,
+      signed: false,
+      broadcast: false,
+      fundsMoved: false
+    });
+  } catch (error) {
+    const status = error && error.code ? 400 : 503;
+    return res.status(status).json({
+      error: error && error.code ? error.code : 'DRY_RUN_UNAVAILABLE',
+      message: error && error.code ? error.message : 'Dry-run intent could not be safely recorded.'
+    });
   }
 });
 
