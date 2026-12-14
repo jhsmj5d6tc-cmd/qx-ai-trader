@@ -752,10 +752,10 @@ app.post('/api/ai/analyze', requireWalletSession, async (req, res) => {
 // resolves their actual DEX pairs and ranks only pairs with usable market data.
 // This is discovery/advisory data only; it never creates or executes orders.
 const MARKET_SCAN_CONFIG = Object.freeze({
-  minLiquidityUsd: Math.max(0, Number(process.env.QX_MIN_LIQUIDITY_USD || 10000)),
-  minVolume24hUsd: Math.max(0, Number(process.env.QX_MIN_VOLUME24H_USD || 25000)),
-  minTransactions24h: Math.max(0, Number(process.env.QX_MIN_TXNS24H || 20)),
-  maxResults: Math.min(30, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 15))),
+  minLiquidityUsd: Math.max(5000, Number(process.env.QX_MIN_LIQUIDITY_USD || 7500)),
+  minVolume24hUsd: Math.max(10000, Number(process.env.QX_MIN_VOLUME24H_USD || 15000)),
+  minTransactions24h: Math.max(8, Number(process.env.QX_MIN_TXNS24H || 12)),
+  maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 30))),
   batchSize: 30
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
@@ -1556,9 +1556,9 @@ function paperInitialState(req) {
     maxTradeUsd: body.maxTradeUsd === undefined ? 500 : body.maxTradeUsd,
     maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 300 : body.maxDailyLossUsd,
     maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
-    maxOpenPositions: body.maxOpenPositions === undefined ? 5 : body.maxOpenPositions,
-    stopLossPct: body.stopLossPct === undefined ? 5 : body.stopLossPct,
-    takeProfitPct: body.takeProfitPct === undefined ? 10 : body.takeProfitPct
+    maxOpenPositions: body.maxOpenPositions === undefined ? 10 : body.maxOpenPositions,
+    stopLossPct: body.stopLossPct === undefined ? 2.5 : body.stopLossPct,
+    takeProfitPct: body.takeProfitPct === undefined ? 3 : body.takeProfitPct
   });
 }
 async function loadPaperAccount(req) {
@@ -1612,7 +1612,7 @@ async function refreshPaperAccountMarks(req) {
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
-const PAPER_AUTO_INTERVAL_MS = Math.max(5000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 5000));
+const PAPER_AUTO_INTERVAL_MS = Math.max(3000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 3000));
 const PAPER_AUTO_BUY_CONFIDENCE = 85;
 const PAPER_AUTO_BUY_USD = 50;
 function paperEngineKey(session) { return session.network + ':' + session.address; }
@@ -1667,7 +1667,7 @@ async function runPaperAutoCycle(session, engine) {
     // working even when the optional OpenAI API has no credits. This never
     // signs, broadcasts, or moves real funds.
     let scan = marketScanCache.data;
-    if (!scan || Date.now() - marketScanCache.at > 30000) {
+    if (!scan || Date.now() - marketScanCache.at > 10000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
         marketScanInFlight = performMarketScan();
@@ -1683,7 +1683,7 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10 &&
+        Number.isFinite(item.ageMinutes) && item.ageMinutes >= 5 &&
         Number(item.change24h) > 0 && Number(item.buys24h) > Number(item.sells24h))
       .sort((a, b) => b.score - a.score)[0];
     if (!candidate) {
