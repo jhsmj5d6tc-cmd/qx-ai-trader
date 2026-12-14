@@ -63,6 +63,18 @@ test(() => {
 }, 'stop blocks new orders and resume re-enables paper mode');
 
 test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:1000, maxTradeUsd:1000 }, now);
+  placeOrder(a, { asset:'TOKEN-FULL-EXIT', side:'buy', referencePriceUsd:0.00000123,
+    notionalUsd:100, slippageBps:0, idempotencyKey:key(15) }, now);
+  const before = a.positions['TOKEN-FULL-EXIT'].quantity;
+  const exit = placeOrder(a, { asset:'TOKEN-FULL-EXIT', side:'sell', referencePriceUsd:0.00000121,
+    notionalUsd:1, slippageBps:50, closePosition:true, idempotencyKey:key(16) }, now);
+  assert.equal(exit.created, true);
+  assert.equal(exit.order.quantity, Math.round(before * 1e6) / 1e6);
+  assert.equal(exit.account.positions.length, 0);
+}, 'explicit full-position exit closes exact held quantity despite USD rounding');
+
+test(() => {
   const history = listOrders(account, 2);
   assert.equal(history.length, 2);
   assert.throws(() => listOrders(account, 201), e => e.code === 'INVALID_LIMIT');
