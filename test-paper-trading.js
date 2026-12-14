@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { createAccount, snapshot, placeOrder, stopAccount, resumeAccount, listOrders } = require('./paper-trading');
+const { createAccount, snapshot, updateMarks, placeOrder, stopAccount, resumeAccount, listOrders } = require('./paper-trading');
 let passed = 0;
 function test(fn, label) { fn(); passed++; console.log('PASS', label); }
 function key(n) { return 'paper-test-key-' + String(n).padStart(4,'0'); }
@@ -70,5 +70,16 @@ test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:100, maxDailyLossUsd:20 }, now);
   assert.throws(() => placeOrder(a, { asset:'TOKEN-X', side:'buy', referencePriceUsd:1, notionalUsd:100, slippageBps:0, idempotencyKey:key(8) }, now), e => e.code === 'INSUFFICIENT_VIRTUAL_CASH');
 }, 'virtual cash reserves fees and rejects unaffordable orders');
+
+
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:10 }, now);
+  placeOrder(a, { asset:'TOKEN-RISK', side:'buy', referencePriceUsd:10, notionalUsd:50, idempotencyKey:key(9) }, now);
+  const marked = updateMarks(a, { 'TOKEN-RISK':7.9 }, now);
+  assert.equal(marked.status, 'stopped');
+  assert.equal(marked.stopReason, 'DAILY_LOSS_LIMIT_REACHED');
+  assert.equal(marked.positions[0].exitSignal, 'STOP_LOSS');
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-RISK', side:'sell', referencePriceUsd:7.9, notionalUsd:10, idempotencyKey:key(10) }, now), e => e.code === 'PAPER_ACCOUNT_STOPPED');
+}, 'market marks trigger stop-loss signal and daily loss halt');
 
 console.log('QX paper trading tests:', passed, 'passed');
