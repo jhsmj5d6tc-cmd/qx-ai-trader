@@ -856,11 +856,36 @@ async function fetchDexJson(url) {
   return response.json();
 }
 
+async function fetchJupiterTokenFeed() {
+  const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
+  if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
+  const response = await fetch('https://api.jup.ag/tokens/v2/toptrending/1h', {
+    headers, signal: AbortSignal.timeout(12000)
+  });
+  if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
+  if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
+  const payload = await response.json();
+  return Array.isArray(payload) ? payload : [];
+}
+
 async function performMarketScan() {
-  const profiles = await fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1');
-  const candidates = (Array.isArray(profiles) ? profiles : [])
+  const [profilesResult, jupiterResult] = await Promise.allSettled([
+    fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1'),
+    fetchJupiterTokenFeed()
+  ]);
+  if (profilesResult.status !== 'fulfilled' && jupiterResult.status !== 'fulfilled') {
+    throw new Error('ALL_MARKET_DATA_SOURCES_UNAVAILABLE');
+  }
+  const profiles = profilesResult.status === 'fulfilled' && Array.isArray(profilesResult.value)
+    ? profilesResult.value : [];
+  const jupiterTokens = jupiterResult.status === 'fulfilled' ? jupiterResult.value : [];
+  const dexCandidates = profiles
     .filter(item => item && ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()) &&
       typeof item.tokenAddress === 'string' && item.tokenAddress.length > 10);
+  const jupiterCandidates = jupiterTokens
+    .filter(item => item && typeof item.id === 'string' && item.id.length >= 32)
+    .map(item => ({ chainId: 'solana', tokenAddress: item.id }));
+  const candidates = [...dexCandidates, ...jupiterCandidates];
   const addressesByChain = {
     solana: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'solana').map(x => x.tokenAddress))],
     bsc: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'bsc').map(x => x.tokenAddress))]
@@ -885,8 +910,12 @@ async function performMarketScan() {
   const results = [...byPair.values()]
     .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
     .slice(0, MARKET_SCAN_CONFIG.maxResults);
+  const activeSources = [];
+  if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener');
+  if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Tokens API');
   return {
-    source: 'DEX Screener public API',
+    source: activeSources.join(' + '),
+    sources: activeSources,
     scannedAt: new Date().toISOString(),
     networks: ['solana', 'bsc'],
     candidatesDiscovered: candidates.length,
