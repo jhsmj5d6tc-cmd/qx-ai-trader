@@ -1772,10 +1772,10 @@ async function runPaperAutoCycle(session, engine) {
       paperAutoEngines.delete(paperEngineKey(session));
       return;
     }
-    // Exit positions automatically on stop-loss/take-profit. A daily-loss
-    // halt closes remaining exposure before the paper engine shuts down.
+    // Never liquidate a position because it is losing. Automatic exits are
+    // take-profit only; a daily-loss pause blocks new buys but leaves holdings open.
     for (const position of account.positions || []) {
-      if (!position.exitSignal && !dailyRiskHalt) continue;
+      if (position.exitSignal !== 'TAKE_PROFIT') continue;
       const quote = await fetchPaperQuote(session.network, position.asset);
       const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
       if (!(notionalUsd > 0)) continue;
@@ -1784,7 +1784,7 @@ async function runPaperAutoCycle(session, engine) {
         notionalUsd, slippageBps: 50, closePosition: true,
         idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
       }));
-      engine.lastAction = (position.exitSignal || 'DAILY_LOSS_EXIT') + ':' + position.asset.slice(0, 8);
+      engine.lastAction = 'TAKE_PROFIT:' + position.asset.slice(0, 8);
       return;
     }
     if (dailyRiskHalt) {
