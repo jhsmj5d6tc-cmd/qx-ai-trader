@@ -1583,7 +1583,7 @@ async function refreshPaperAccountMarks(req) {
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
-const PAPER_AUTO_INTERVAL_MS = Math.max(30000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 60000));
+const PAPER_AUTO_INTERVAL_MS = Math.max(5000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 5000));
 const PAPER_AUTO_BUY_CONFIDENCE = 85;
 const PAPER_AUTO_BUY_USD = 50;
 function paperEngineKey(session) { return session.network + ':' + session.address; }
@@ -1650,6 +1650,7 @@ async function runPaperAutoCycle(session, engine) {
     }
     const candidate = (scan.results || [])
       .filter(item => item.network === session.network &&
+        !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
         Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
