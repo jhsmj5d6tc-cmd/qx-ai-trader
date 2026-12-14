@@ -1743,7 +1743,7 @@ async function refreshPaperAccountMarks(req) {
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
-const PAPER_AUTO_INTERVAL_MS = Math.max(3000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 3000));
+const PAPER_AUTO_INTERVAL_MS = Math.max(1000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 1000));
 const PAPER_AUTO_BUY_CONFIDENCE = 85;
 const PAPER_AUTO_BUY_USD = 50;
 function paperEngineKey(session) { return session.network + ':' + session.address; }
@@ -1788,10 +1788,10 @@ async function runPaperAutoCycle(session, engine) {
       return;
     }
     if (dailyRiskHalt) {
-      engine.lastAction = 'DAILY_LOSS_LIMIT_REACHED';
-      engine.stopped = true;
-      if (engine.timer) clearInterval(engine.timer);
-      paperAutoEngines.delete(paperEngineKey(session));
+      // Keep the engine alive during the account's daily loss pause. It will
+      // resume automatically when the persisted account rolls into a new day.
+      engine.lastAction = 'DAILY_LOSS_PAUSE_UNTIL_RESET';
+      engine.lastDecisionAt = new Date().toISOString();
       return;
     }
     // Paper trading uses a deterministic market-data rule set so it keeps
