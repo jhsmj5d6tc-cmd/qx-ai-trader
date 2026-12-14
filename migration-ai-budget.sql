@@ -32,6 +32,8 @@ create table if not exists private.qx_ai_budget_reservations (
 );
 alter table private.qx_ai_budget_reservations enable row level security;
 revoke all on table private.qx_ai_budget_reservations from public, anon, authenticated, service_role;
+create index if not exists qx_ai_budget_reservations_month_start_idx
+  on private.qx_ai_budget_reservations(month_start);
 
 create or replace function public.qx_ai_budget_reserve(
   p_request_id uuid,
