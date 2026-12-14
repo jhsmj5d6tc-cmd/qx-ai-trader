@@ -39,11 +39,20 @@ Deliver a paper-trading/demo release first. Real-money execution remains out of 
 
 Do not start this phase until Phase 1 acceptance checks pass. It requires pinned and audited Solana and BNB execution adapters, explicit chain-specific session authorization/revocation proofs, transaction decoding and policy enforcement, testnet/devnet integration tests, reconciliation and stale-job recovery tests, independent security review, production monitoring, and explicit owner approval.
 
+## Implemented on the review branch
+
+- Deterministic paper engine module with virtual balance, simulated buy/sell fills, slippage, virtual fees, idempotency, positions, realized/unrealized P&L, risk caps, stop/resume, stop-loss/take-profit signals, and daily-loss halt.
+- Authenticated API endpoints for paper account, market quote, simulated order, order history, stop, and resume.
+- Supabase ledger migration using versioned compare-and-swap writes to protect concurrent updates.
+- Separate demo-only dashboard panel; live authorization controls are hidden during the demo phase.
+- Unit tests cover the paper engine. GitHub Actions has reported successful worker and paper-engine tests on an earlier engine commit; the latest revisions are being rechecked.
+
 ## Current repository blockers
 
-- Current `/api/ai/internal-dry-run` and `/api/solana/dry-run` record a dry-run intent only; they do not provide a complete virtual portfolio, fill simulator, positions, or P&L ledger.
+- The existing AI-driven dry-run endpoint still records a dry-run intent only. The new paper ledger is a separate user-directed paper-order flow; AI auto-entry into the paper ledger is not connected yet.
 - Current market scanner and AI analysis are advisory/discovery components. The internal analysis intentionally hides token identity from the browser.
 - `migration-foundation.sql` is a review-only proposal for API budget/authorization/dry-run RPCs, not a demo portfolio ledger.
+- `migration-paper-ledger.sql` is a review-only proposal; it must be reviewed and applied before paper API endpoints can operate.
 - `migration-reconciliation.sql` assumes execution queue/session tables already exist.
 - No live Solana or BNB adapters are present. The execution worker remains fail-closed.
 - Neither SQL proposal has been applied or validated against the live Supabase project.
