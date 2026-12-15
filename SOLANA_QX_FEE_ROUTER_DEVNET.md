@@ -95,3 +95,21 @@ No policy action is a substitute for router validation. The program allowlist
 does not validate CPI instruction bytes, account order, fee recipient, or route
 destination. Never grant an unrestricted session or whitelist System Program
 to collect the QX fee.
+
+
+## Jupiter V2 /build compatibility constraints (checked against Jupiter's current docs)
+
+- The API endpoint is Swap API V2 `/build`; the on-chain swap program in the official CPI example is still Jupiter Aggregator V6 (`JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`). Do not confuse the API version with a new on-chain program ID.
+- `/build` returns raw instructions and is the supported path when a caller needs CPI composition. Its transactions cannot be submitted through `/execute`.
+- CPI cannot use Address Lookup Tables. The off-chain builder must constrain route size with `maxAccounts` (and/or `maxBytes`) and the on-chain router must reject an account list that exceeds its fixed cap.
+- `/build` may return setup, cleanup, other, and tip instructions in addition to the swap instruction. The router must not blindly forward these. It must create only canonical vault ATAs itself, wrap/unwrap native SOL itself, and reject any unrecognised setup/cleanup/tip instruction until separately implemented and validated.
+- The initial route scope is only SOL↔SPL-token (classic SPL Token). Token-2022 and token↔token routes stay disabled until extension behavior and fee denomination are explicitly handled.
+- After CPI, read the actual source/destination token-account amounts, require exact input debit and minimum output, and calculate the QX fee from actual native-SOL input/output. Quote values are not settlement proof.
+
+## Corrected session spend-policy requirement
+
+A SOL-output SELL still sends the QX fee from the vault to the fixed QX fee wallet. Therefore its LazorKit session needs both:
+- a token spending action for the exact input mint and authorised input cap; and
+- a narrowly bounded SOL spending action for the maximum possible 50 bps fee (plus any explicitly budgeted account rent, if applicable).
+
+Do not omit the SOL action merely because SOL is the swap output. Conversely, do not grant a broad/unlimited SOL allowance. The owner must be able to revoke the session and withdraw the vault at all times.
