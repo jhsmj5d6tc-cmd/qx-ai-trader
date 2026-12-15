@@ -70,7 +70,7 @@ async function main() {
       ? 'DEPLOYED_BINARY_MATCHES_SUPPLIED_BUILD_HASH'
       : 'INSPECTION_ONLY_SOURCE_BUILD_HASH_NOT_VERIFIED'
   };
-  process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 
   requireCondition(EXPECTED_SHA256,
     'Inspection only: build the pinned commercial source reproducibly and set LAZORKIT_EXPECTED_PROGRAMDATA_SHA256 before claiming binary/source verification.');
@@ -79,6 +79,6 @@ async function main() {
 }
 
 main().catch(error => {
-  process.stderr.write('LAZORKIT_DEVNET_VERIFY_FAILED: ' + error.message + '\\n');
+  process.stderr.write('LAZORKIT_DEVNET_VERIFY_FAILED: ' + error.message + '\n');
   process.exitCode = 1;
 });
