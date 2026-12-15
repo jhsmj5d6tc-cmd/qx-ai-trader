@@ -2239,10 +2239,11 @@ async function runPaperAutoCycle(session, engine) {
       return;
     }
     let scan = marketScanCache.data;
-    // When no token qualifies, refresh discovery more frequently so the engine
-    // does not appear idle behind a long-lived empty-market snapshot. Keep a
-    // short shared cache (12s) during HOLD; normal active scans retain 45s.
-    const marketCacheTtlMs = String(engine.lastAction || '').startsWith('HOLD_NO_QUALIFIED_MARKET') ? 12000 : 45000;
+    // Refill the discovery queue quickly when every candidate is rejected.
+    // Provider feeds remain cached/coalesced, so this refreshes pair discovery
+    // without serially waiting on each rejected token or hammering Jupiter.
+    const searchingNextBatch = String(engine.lastAction || '').startsWith('SEARCHING_NEXT_BATCH');
+    const marketCacheTtlMs = searchingNextBatch ? 5000 : 45000;
     if (!scan || Date.now() - marketScanCache.at > marketCacheTtlMs) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
@@ -2423,7 +2424,10 @@ async function runPaperAutoCycle(session, engine) {
           Number.isFinite(Number(item.change5m)) && (Number(item.change5m) < -50 || Number(item.change5m) > 50))
           .slice(0, 3).map(item => Number(item.change5m).toFixed(1))
       };
-      engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
+      // Rejected assets are skipped immediately. Keep the detailed rejection
+      // counters in server diagnostics, while the dashboard shows an active
+      // search state instead of a misleading HOLD/STOP-style status.
+      engine.lastDiagnostic = 'NO_QUALIFIED_CANDIDATE:network=' + session.network +
         ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
         ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length +
         ',activity=' + activityCandidates.length + ',tier=' + selectedTier +
@@ -2433,6 +2437,8 @@ async function runPaperAutoCycle(session, engine) {
         ',samples24h=' + rejectionSamples.change24h.join('/') +
         ',samples1h=' + rejectionSamples.change1h.join('/') +
         ',samples5m=' + rejectionSamples.change5m.join('/');
+      engine.lastAction = 'SEARCHING_NEXT_BATCH:network=' + session.network +
+        ',skipped=' + unheld.length + ',nextScanInMs=5000';
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
