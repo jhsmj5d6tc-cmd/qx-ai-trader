@@ -37,6 +37,9 @@ The submit path requires all of the following before recording success:
 ## Account-creation policy and limitations
 
 - Jupiter setup, cleanup, other, and tip instructions remain rejected.
+
+- The Jupiter swap instruction is also rejected if its top-level program or any account meta references the System Program or Associated Token Program. This blocks the common direct and CPI account-creation paths before simulation; routes that require either program are intentionally rejected.
+- This strict allow/deny check may reject otherwise valid routes. It is preferable to missing the no-account-creation requirement.
 - No token account is created, wrapped, or closed by QX.
 - SOL-input buys require an existing wSOL account in the connected user's wallet.
 - Swaps that require Jupiter to create a missing token ATA are rejected before signing; no ATA is created.
