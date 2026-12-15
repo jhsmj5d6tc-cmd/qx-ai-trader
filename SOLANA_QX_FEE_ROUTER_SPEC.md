@@ -91,6 +91,12 @@ The Rust program now contains a **Devnet-only prototype implementation**, not a 
 - Adds a per-vault nonce PDA to reject reused/stale swap requests; the vault pays one-time state rent.
 - Validates exact input debit, net minimum output, route expiry, route hash, fixed program IDs, token-account ownership/state, and delegate/close-authority absence.
 
-The current program ID is still the System Program placeholder and is explicitly **not deployable**. The program is pinned to the commercial LazorKit V2 Devnet ID and must be built/deployed under a new QX Devnet program keypair after CI passes. The router has not yet passed SBF build, Devnet CPI, Devnet fee settlement, or independent audit. The per-vault nonce and ATA rent also require explicit inclusion in the LazorKit session's bounded SOL policy. This prototype must not be used with real funds.
+The current program ID is still the System Program placeholder and is explicitly **not deployable**. The program is pinned to the commercial LazorKit V2 Devnet ID and must be built/deployed under a new QX Devnet program keypair after CI passes. The router SBF build now passes and is retained as a prototype artifact in Actions run `49656551695`; the System Program placeholder ID makes that artifact non-deployable. The router has not passed Devnet CPI, Devnet fee settlement, or independent audit. The per-vault nonce and ATA rent also require explicit inclusion in the LazorKit session's bounded SOL policy. This prototype must not be used with real funds.
 
 The QX instruction does not serialize or expose LazorKit's `userSeed`. It accepts the LazorKit wallet account and verifies the derived vault PDA plus the forwarded vault signer; this avoids putting the wallet-derivation seed into the transaction instruction data.
+
+### External LazorKit release gate
+
+The pinned commercial source commit builds reproducibly to the vendor's published Devnet release hash `d95e5c2b929168dc3165a83896d3097129092dc8aa68290c3ffc3afd4be9bfff` (152,864 bytes). The live Devnet ProgramData executable is different: 160,560 bytes, SHA-256 `0c6a178c562c13ea884b06d539d058749f292886b27e12efa55c418764621d6d`, ProgramData `4h931GQuq1kPGrmQrYqgv2qidoUJDLKaCP5YzkEm1qwz`, upgrade authority `hij78MKbJSSs15qvkHWTDCtnmba2c1W4r1V22g5sD8w`. The vendor must reconcile the deployed binary with the published source release.
+
+The commercial V2 Mainnet program ID `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8` is not deployed on Mainnet at the latest read-only check. Mainnet release remains a LazorKit vendor dependency.
