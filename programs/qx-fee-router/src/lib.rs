@@ -44,7 +44,6 @@ pub mod qx_fee_router {
         validate_lazorkit_vault(
             &ctx.accounts.wallet_pda,
             &ctx.accounts.vault,
-            &request.wallet_seed,
         )?;
         validate_program_accounts(&ctx.accounts)?;
         validate_mints_and_atas(&ctx.accounts, &request)?;
@@ -232,7 +231,7 @@ pub mod qx_fee_router {
 
 #[derive(Accounts)]
 pub struct ExecuteSwap<'info> {
-    /// CHECK: Must be the LazorKit V2 wallet PDA derived from request.wallet_seed.
+    /// CHECK: Must be a LazorKit V2 wallet account; vault signer binding is verified below.
     pub wallet_pda: UncheckedAccount<'info>,
     /// CHECK: Must be the LazorKit V2 vault PDA and signer forwarded by Execute.
     #[account(mut)]
@@ -279,7 +278,6 @@ pub struct VaultState {
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SwapRequest {
-    pub wallet_seed: [u8; 32],
     pub nonce: u64,
     pub input_mint: Pubkey,
     pub output_mint: Pubkey,
@@ -428,21 +426,11 @@ fn read_u64(data: &[u8], offset: usize) -> Result<u64> {
 fn validate_lazorkit_vault<'info>(
     wallet_pda: &UncheckedAccount<'info>,
     vault: &UncheckedAccount<'info>,
-    wallet_seed: &[u8; 32],
 ) -> Result<()> {
     require_keys_eq!(
         *wallet_pda.owner,
         LAZORKIT_V2_DEVNET_PROGRAM_ID,
         RouterError::WrongLazorKitOwner
-    );
-    let (expected_wallet, _) = Pubkey::find_program_address(
-        &[b"lk2:wallet", wallet_seed],
-        &LAZORKIT_V2_DEVNET_PROGRAM_ID,
-    );
-    require_keys_eq!(
-        wallet_pda.key(),
-        expected_wallet,
-        RouterError::WrongLazorKitWallet
     );
     let (expected_vault, _) = Pubkey::find_program_address(
         &[b"lk2:vault", wallet_pda.key().as_ref()],
@@ -946,7 +934,6 @@ mod tests {
 
     fn request() -> SwapRequest {
         SwapRequest {
-            wallet_seed: [9u8; 32],
             nonce: 0,
             input_mint: Pubkey::new_unique(),
             output_mint: Pubkey::new_unique(),
