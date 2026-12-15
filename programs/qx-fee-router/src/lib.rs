@@ -1015,18 +1015,18 @@ mod tests {
     #[test]
     fn decodes_captured_ray_v2_instruction_layout_for_both_directions() {
         let sol_to_usdc = hex_to_bytes(
-            "bb64facc31c4af148096980000000000aa7c080000000000320000000000010000006910270001",
+            "bb64facc31c4af1430d39700000000008c71080000000000320000000000010000006910270001",
         );
         assert_eq!(
-            validate_jupiter_route_v2(&sol_to_usdc, 10_000_000, 550_000, false).unwrap(),
-            (10_000_000, 556_202)
+            validate_jupiter_route_v2(&sol_to_usdc, 9_950_000, 550_000, false).unwrap(),
+            (9_950_000, 553_356)
         );
         let usdc_to_sol = hex_to_bytes(
-            "bb64facc31c4af1440420f0000000000f5f7100100000000320000000000010000006910270001",
+            "bb64facc31c4af1440420f00000000003c00110100000000320000000000010000006910270001",
         );
         assert_eq!(
             validate_jupiter_route_v2(&usdc_to_sol, 1_000_000, 17_700_000, true).unwrap(),
-            (1_000_000, 17_889_269)
+            (1_000_000, 17_891_388)
         );
     }
 
