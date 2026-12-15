@@ -48,6 +48,10 @@ jobs:
           LAZORKIT_EXPECTED_PROGRAMDATA_SHA256: ${{ steps.elf.outputs.sha256 }}
           SOLANA_DEVNET_RPC_URL: https://api.devnet.solana.com
         run: node scripts/verify-lazorkit-v2-devnet.js
+      - name: Inspect LazorKit V2 Mainnet deployment status (read-only)
+        env:
+          SOLANA_MAINNET_RPC_URL: https://api.mainnet-beta.solana.com
+        run: node scripts/inspect-lazorkit-v2-mainnet.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
