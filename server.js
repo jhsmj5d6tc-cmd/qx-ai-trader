@@ -14,7 +14,7 @@ const { Connection, VersionedTransaction } = require('@solana/web3.js');
 const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
-const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
+const { feeMatchesBps } = require('./solana-fees');
 const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
 
