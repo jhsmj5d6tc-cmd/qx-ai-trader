@@ -2152,6 +2152,13 @@ async function runPaperAutoCycle(session, engine) {
     return;
   }
   if (engine.inFlight) return;
+  // Keep the worker alive during provider/database outages, but back off
+  // repeated failures instead of hammering dependencies every 1.5 seconds.
+  if (Number(engine.nextRetryAt || 0) > Date.now()) {
+    engine.running = !engine.stopped;
+    engine.lastAction = 'RECOVERING_AFTER_TRANSIENT_ERROR';
+    return;
+  }
   engine.inFlight = true;
   engine.lastCycleAt = new Date().toISOString();
   let cycleFailed = false;
@@ -2168,13 +2175,18 @@ async function runPaperAutoCycle(session, engine) {
       (Array.isArray(lease) && (lease[0] === true || lease[0]?.qx_paper_engine_acquire === true));
     if (!leaseAcquired) {
       engine.leaseHeld = false;
-      engine.running = false;
+      engine.running = !engine.stopped;
+      engine.consecutiveFailures = Number(engine.consecutiveFailures || 0) + 1;
+      const retryMs = Math.min(30000, 1500 * (2 ** Math.min(5, engine.consecutiveFailures - 1)));
+      engine.nextRetryAt = Date.now() + retryMs;
       engine.lastAction = 'WAITING_FOR_SINGLE_ENGINE_LEASE';
+      engine.lastError = 'ENGINE_LEASE_BUSY';
       cycleFailed = true;
       return;
     }
     engine.leaseHeld = true;
     engine.running = true;
+    engine.nextRetryAt = 0;
     // Refresh position marks every 5 seconds so displayed unrealized P/L follows verified market quotes more closely.
     // This avoids a Supabase write on every engine tick while keeping the dashboard live.
     let account;
@@ -2387,6 +2399,8 @@ async function runPaperAutoCycle(session, engine) {
   } catch (error) {
     cycleFailed = true;
     engine.consecutiveFailures = Number(engine.consecutiveFailures || 0) + 1;
+    const retryMs = Math.min(30000, 1500 * (2 ** Math.min(5, engine.consecutiveFailures - 1)));
+    engine.nextRetryAt = Date.now() + retryMs;
     engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
     engine.lastAction = 'RETRYING_AFTER_ERROR';
     // A transient provider/database failure must not stop the user's engine.
@@ -2401,6 +2415,7 @@ async function runPaperAutoCycle(session, engine) {
   } finally {
     if (!cycleFailed && !engine.stopped) {
       engine.consecutiveFailures = 0;
+      engine.nextRetryAt = 0;
       engine.lastSuccessAt = new Date().toISOString();
       engine.lastError = null;
     }
@@ -2420,7 +2435,7 @@ function startPaperAutoEngine(session) {
   const engine = { session: engineSession, ownerId: crypto.randomUUID(),
     leaseHeld: false, running: false, stopped: false, inFlight: false, timer: null,
     startedAt: new Date().toISOString(), lastAction: 'ACQUIRING_ENGINE_LEASE', lastError: null,
-    consecutiveFailures: 0, lastSuccessAt: null };
+    consecutiveFailures: 0, nextRetryAt: 0, lastSuccessAt: null };
   paperAutoEngines.set(key, engine);
   runPaperAutoCycle(engineSession, engine).catch(error => {
     engine.lastError = String(error && error.message || 'PAPER_AUTO_START_FAILED').slice(0, 120);
