@@ -2356,11 +2356,25 @@ async function runPaperAutoCycle(session, engine) {
         Number(item.buys24h) >= Math.max(1, Number(item.sells24h) * 0.05) &&
         Number(item.volumeLiquidityRatio) >= 0.0005 && Number(item.volumeLiquidityRatio) <= 75
       );
+    // Guarded high-volatility lane: a very large 24h move is not an automatic
+    // rejection when current momentum has stabilized. Require BOTH short
+    // windows to be present and bounded, meaningful real buy flow, and a
+    // non-extreme turnover ratio. Reject implausible 24h outliers above 100k%.
+    const spikeGuardCandidates = strictCandidates.length || fallbackCandidates.length ||
+      wideCandidates.length || activityCandidates.length ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h > 300 && item.change24h <= 100000 &&
+        Number.isFinite(item.change1h) && item.change1h >= -5 && item.change1h <= 25 &&
+        Number.isFinite(item.change5m) && item.change5m >= -3 && item.change5m <= 8 &&
+        Number(item.buys24h) >= Math.max(2, Number(item.sells24h) * 0.75) &&
+        Number.isFinite(item.volumeLiquidityRatio) &&
+        item.volumeLiquidityRatio >= 0.01 && item.volumeLiquidityRatio <= 8
+      );
     const selectedTier = strictCandidates.length ? 'STRICT' :
       fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' :
-      activityCandidates.length ? 'ACTIVITY' : 'NONE';
+      activityCandidates.length ? 'ACTIVITY' : spikeGuardCandidates.length ? 'SPIKE_GUARD' : 'NONE';
     const candidates = (strictCandidates.length ? strictCandidates :
-      fallbackCandidates.length ? fallbackCandidates : wideCandidates.length ? wideCandidates : activityCandidates)
+      fallbackCandidates.length ? fallbackCandidates : wideCandidates.length ? wideCandidates :
+      activityCandidates.length ? activityCandidates : spikeGuardCandidates)
       .sort((a, b) => b.score - a.score)
       .slice(0, 20);
     if (!candidates.length) {
@@ -2407,6 +2421,7 @@ async function runPaperAutoCycle(session, engine) {
     if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE:candidates=' + fallbackCandidates.length;
     if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
     if (selectedTier === 'ACTIVITY') engine.lastAction = 'ACTIVITY_MARKET_FILTER_ACTIVE:candidates=' + activityCandidates.length;
+    if (selectedTier === 'SPIKE_GUARD') engine.lastAction = 'SPIKE_GUARD_FILTER_ACTIVE:candidates=' + spikeGuardCandidates.length;
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
