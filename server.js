@@ -910,6 +910,7 @@ async function fetchJupiterTokenFeed() {
 // and allows roughly 10 requests/minute. Keep this feed independently cached
 // so the 3-second dashboard push loop never hammers the public endpoint.
 let geckoTokenFeedCache = { at: 0, data: [] };
+let geckoPoolFeedCache = { at: 0, pools: [] };
 let geckoTokenFeedInFlight = null;
 async function fetchGeckoTokenFeed() {
   if (Date.now() - geckoTokenFeedCache.at < 65000) return geckoTokenFeedCache.data;
@@ -932,12 +933,15 @@ async function fetchGeckoTokenFeed() {
       return { network, payload: await response.json() };
     }));
     const tokens = [];
+    const allPools = [];
     let successfulNetworks = 0;
     for (const result of results) {
       if (result.status !== 'fulfilled') continue;
       successfulNetworks += 1;
       const { network, payload } = result.value;
-      for (const pool of Array.isArray(payload && payload.data) ? payload.data : []) {
+      const pools = Array.isArray(payload && payload.data) ? payload.data : [];
+      for (const pool of pools) {
+        allPools.push({ network, pool, included: Array.isArray(payload.included) ? payload.included : [] });
         const baseId = pool && pool.relationships && pool.relationships.base_token &&
           pool.relationships.base_token.data && pool.relationships.base_token.data.id;
         const prefix = network + '_';
@@ -947,6 +951,7 @@ async function fetchGeckoTokenFeed() {
       }
     }
     if (successfulNetworks > 0) {
+      geckoPoolFeedCache = { at: Date.now(), pools: allPools };
       geckoTokenFeedCache = {
         at: Date.now(),
         data: [...new Map(tokens.map(item => [item.chainId + ':' + item.tokenAddress, item])).values()]
@@ -961,6 +966,63 @@ async function fetchGeckoTokenFeed() {
   } finally {
     geckoTokenFeedInFlight = null;
   }
+}
+
+function normalizeGeckoPool(entry) {
+  const network = entry && entry.network;
+  const pool = entry && entry.pool;
+  const attrs = pool && pool.attributes || {};
+  if (!['solana', 'bsc'].includes(network)) return null;
+  const baseId = pool.relationships?.base_token?.data?.id || '';
+  const quoteId = pool.relationships?.quote_token?.data?.id || '';
+  const prefix = network + '_';
+  if (!baseId.startsWith(prefix)) return null;
+  const tokenAddress = baseId.slice(prefix.length);
+  const included = Array.isArray(entry.included) ? entry.included : [];
+  const baseToken = included.find(item => item && item.type === 'token' && item.id === baseId)?.attributes || {};
+  const quoteToken = included.find(item => item && item.type === 'token' && item.id === quoteId)?.attributes || {};
+  const priceUsd = finiteNumber(attrs.base_token_price_usd, NaN);
+  const liquidityUsd = finiteNumber(attrs.reserve_in_usd);
+  const volume24hUsd = finiteNumber(attrs.volume_usd?.h24);
+  const txns = attrs.transactions?.h24 || {};
+  const buys24h = finiteNumber(txns.buys);
+  const sells24h = finiteNumber(txns.sells);
+  if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !pool.address) return null;
+  if (liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+      volume24hUsd < MARKET_SCAN_CONFIG.minVolume24hUsd ||
+      buys24h + sells24h < MARKET_SCAN_CONFIG.minTransactions24h) return null;
+  const changes = attrs.price_change_percentage || {};
+  const change1h = finiteNumber(changes.h1, NaN);
+  const change5m = finiteNumber(changes.m5, NaN);
+  const change24h = finiteNumber(changes.h24);
+  const createdAt = Date.parse(attrs.pool_created_at || '');
+  const ageMinutes = Number.isFinite(createdAt) ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
+  if (ageMinutes !== null && ageMinutes < 5) return null;
+  const activity = buys24h + sells24h;
+  const buyPressure = activity > 0 ? buys24h / activity : 0;
+  const turnover = liquidityUsd > 0 ? volume24hUsd / liquidityUsd : 0;
+  const score = Math.round(Math.max(0, Math.min(100,
+    Math.min(24, Math.log10(Math.max(1, liquidityUsd)) * 3.2) +
+    Math.min(24, Math.log10(Math.max(1, volume24hUsd)) * 3.2) +
+    Math.min(12, Math.log10(Math.max(1, activity)) * 3) +
+    Math.max(0, Math.min(16, (buyPressure - 0.5) * 64)) +
+    (Number.isFinite(change1h) ? Math.max(0, Math.min(12, change1h * 0.6)) : 0) +
+    (Number.isFinite(change5m) ? Math.max(0, Math.min(8, change5m * 1.5)) : 0) +
+    (turnover >= 0.15 && turnover <= 5 ? 4 : 0)
+  )));
+  return {
+    network, dex: 'GeckoTerminal', pairAddress: pool.address, tokenAddress,
+    name: String(baseToken.name || attrs.name || '').slice(0, 80),
+    symbol: String(baseToken.symbol || '').slice(0, 24),
+    quoteSymbol: String(quoteToken.symbol || '').slice(0, 16),
+    priceUsd, change24h, change1h, change5m, volume24hUsd, liquidityUsd,
+    marketCapUsd: finiteNumber(attrs.market_cap_usd || attrs.fdv_usd),
+    buys24h, sells24h, transactions24h: activity,
+    ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+    volumeLiquidityRatio: Number((liquidityUsd > 0 ? volume24hUsd / liquidityUsd : 0).toFixed(3)),
+    score, pairUrl: 'https://www.geckoterminal.com/' + network + '/pools/' + encodeURIComponent(pool.address),
+    imageUrl: null, observedAt: new Date().toISOString()
+  };
 }
 
 async function performMarketScan() {
@@ -989,13 +1051,19 @@ async function performMarketScan() {
     bsc: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'bsc').map(x => x.tokenAddress))]
   };
   const pairResults = [];
+  const dexScanErrors = [];
   for (const chain of ['solana', 'bsc']) {
     const addresses = addressesByChain[chain];
     for (let i = 0; i < addresses.length; i += MARKET_SCAN_CONFIG.batchSize) {
       const batch = addresses.slice(i, i + MARKET_SCAN_CONFIG.batchSize);
       if (!batch.length) continue;
-      const data = await fetchDexJson(`https://api.dexscreener.com/tokens/v1/${chain}/${batch.map(encodeURIComponent).join(',')}`);
-      if (Array.isArray(data)) pairResults.push(...data);
+      try {
+        const data = await fetchDexJson(`https://api.dexscreener.com/tokens/v1/${chain}/${batch.map(encodeURIComponent).join(',')}`);
+        if (Array.isArray(data)) pairResults.push(...data);
+      } catch (error) {
+        dexScanErrors.push(String(error && error.message || 'DEX_SCAN_FAILED').slice(0, 80));
+        break;
+      }
     }
   }
   const byPair = new Map();
@@ -1005,13 +1073,20 @@ async function performMarketScan() {
     const old = byPair.get(item.pairAddress);
     if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
   }
+  // GeckoTerminal supplies full pool metrics, not just token discovery. Use
+  // those cached pools whenever DexScreener is rate-limited or incomplete.
+  const geckoPools = geckoPoolFeedCache.pools.map(normalizeGeckoPool).filter(Boolean);
+  for (const item of geckoPools) {
+    const old = byPair.get(item.pairAddress);
+    if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
+  }
   const results = [...byPair.values()]
     .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
     .slice(0, MARKET_SCAN_CONFIG.maxResults);
   const activeSources = [];
   if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener');
   if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Tokens API');
-  if (geckoResult.status === 'fulfilled') activeSources.push('GeckoTerminal Trending (1m cache)');
+  if (geckoResult.status === 'fulfilled' || geckoPoolFeedCache.pools.length) activeSources.push('GeckoTerminal Trending Pools (1m cache)');
   return {
     source: activeSources.join(' + '),
     sources: activeSources,
@@ -1020,6 +1095,7 @@ async function performMarketScan() {
     candidatesDiscovered: candidates.length,
     pairsEvaluated: pairResults.length,
     qualifyingPairs: results.length,
+    providerErrors: dexScanErrors,
     filters: {
       minLiquidityUsd: MARKET_SCAN_CONFIG.minLiquidityUsd,
       minVolume24hUsd: MARKET_SCAN_CONFIG.minVolume24hUsd,
@@ -1645,33 +1721,47 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
 async function fetchPaperQuoteUncached(network, asset) {
   const validAsset = network === 'solana' ? validSolanaAddress(asset) : network === 'bsc' ? validEvmAddress(asset) : false;
   if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
-  const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
-    headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
-  });
-  if (!response.ok) throw new Error('PAPER_QUOTE_UNAVAILABLE');
-  const payload = await response.json().catch(() => ({}));
-  const chainId = network === 'solana' ? 'solana' : 'bsc';
-  const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
-  const candidates = pairs.filter(pair => {
-    // DexScreener pair.priceUsd is the BASE token price. Never treat it
-    // as the requested token's price when the token appears as quoteToken.
-    const matches = pair && pair.chainId === chainId &&
-      String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase();
-    // Keep the quote gate aligned with the scanner; a stricter 10k gate here
-    // rejected candidates that the scanner had already qualified at 2.5k.
-    return matches && Number(pair.liquidity?.usd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
-      Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
-  }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
-  const pair = candidates[0];
-  if (!pair) throw Object.assign(new Error('NO_LIQUID_MARKET'), { code: 'NO_LIQUID_MARKET' });
-  return {
-    asset, network, priceUsd: Number(pair.priceUsd),
-    liquidityUsd: Number(pair.liquidity.usd),
-    pairAddress: pair.pairAddress || null,
-    dexId: pair.dexId || null,
-    source: 'DexScreener',
-    fetchedAt: new Date().toISOString()
+  let dexError = null;
+  try {
+    const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
+      headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error(response.status === 429 ? 'DEXSCREENER_RATE_LIMITED' : 'PAPER_QUOTE_UNAVAILABLE');
+    const payload = await response.json().catch(() => ({}));
+    const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
+    const candidates = pairs.filter(pair => {
+      const matches = pair && pair.chainId === network &&
+        String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase();
+      return matches && Number(pair.liquidity?.usd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+        Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
+    }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
+    const pair = candidates[0];
+    if (pair) return {
+      asset, network, priceUsd: Number(pair.priceUsd), liquidityUsd: Number(pair.liquidity.usd),
+      pairAddress: pair.pairAddress || null, dexId: pair.dexId || null,
+      source: 'DexScreener', fetchedAt: new Date().toISOString()
+    };
+    dexError = new Error('NO_LIQUID_MARKET');
+  } catch (error) { dexError = error; }
+
+  // Reuse the one-minute GeckoTerminal trending-pool snapshot; do not issue
+  // one public API request per held position or every engine tick.
+  try { await fetchGeckoTokenFeed(); } catch (_) {}
+  const fallback = geckoPoolFeedCache.pools
+    .filter(entry => entry.network === network &&
+      String(entry.pool?.relationships?.base_token?.data?.id || '').toLowerCase() ===
+        (network + '_' + asset).toLowerCase())
+    .map(normalizeGeckoPool).filter(item => item &&
+      item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
+    .sort((a,b) => b.liquidityUsd - a.liquidityUsd)[0];
+  if (fallback) return {
+    asset, network, priceUsd: fallback.priceUsd, liquidityUsd: fallback.liquidityUsd,
+    pairAddress: fallback.pairAddress, dexId: 'GeckoTerminal',
+    source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
   };
+  throw Object.assign(new Error(dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'), {
+    code: dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'
+  });
 }
 const paperQuoteCache = new Map();
 const paperQuoteFailureCache = new Map();
