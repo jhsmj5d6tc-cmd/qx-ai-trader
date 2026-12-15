@@ -3323,11 +3323,10 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       ...(Array.isArray(build.otherInstructions) ? build.otherInstructions : []),
       ...(build.tipInstruction ? [build.tipInstruction] : [])
     ];
-    const feeAccountIncluded = allInstructions.some(instruction =>
-      instruction && Array.isArray(instruction.accounts) &&
-      instruction.accounts.some(account => account && account.pubkey === feeAccount)
-    ) || Object.values(build.addressesByLookupTableAddress || {}).some(addresses =>
-      Array.isArray(addresses) && addresses.includes(feeAccount)
+    const feeAccountIncluded = Boolean(
+      build.swapInstruction &&
+      Array.isArray(build.swapInstruction.accounts) &&
+      build.swapInstruction.accounts.some(account => account && account.pubkey === feeAccount)
     );
     if (!feeAccountIncluded) {
       return res.status(502).json({ error: 'JUPITER_FEE_ACCOUNT_NOT_IN_TRANSACTION' });
