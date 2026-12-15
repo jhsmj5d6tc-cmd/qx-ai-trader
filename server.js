@@ -2127,6 +2127,13 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
     if (req.query.view === 'dashboard') {
       const loaded = await loadPaperAccount(req);
+      // A previous explicit START is persisted in the paper ledger. Rebuild its
+      // in-memory runner after a Render restart, but never start a fresh account
+      // merely because its wallet connected.
+      if (loaded.state.botEnabled === true && loaded.state.status === 'active') {
+        const currentEngine = paperAutoEngines.get(paperEngineKey(req.walletSession));
+        if (!currentEngine || !currentEngine.running) startPaperAutoEngine(req.walletSession);
+      }
       const account = paperTrading.snapshot(loaded.state);
       return res.json({
         ...account,
@@ -2202,14 +2209,15 @@ app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
   }
 });
 app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
-  stopPaperAutoEngine(req.walletSession);
   try {
     const state = await updatePaperAccount(req, account => {
       account.botEnabled = false;
       return paperTrading.stopAccount(account);
     });
+    stopPaperAutoEngine(req.walletSession);
     return res.json({ ok: true, ...state, message: 'Paper trading stopped. No new simulated orders are allowed.' });
   } catch (error) {
+    stopPaperAutoEngine(req.walletSession);
     return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE' });
   }
 });
