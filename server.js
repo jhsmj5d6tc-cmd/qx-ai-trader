@@ -2522,7 +2522,7 @@ app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
   try {
     const loaded = await loadPaperAccount(req);
     const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
-    return res.json({ mode: 'PAPER', orders: paperTrading.listOrders(loaded.state, limit) });
+    return res.json({ mode: 'PAPER', totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0, version: loaded.version, orders: paperTrading.listOrders(loaded.state, limit) });
   } catch (error) {
     if (error.code) return res.status(400).json({ error: error.code, message: error.message });
     return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE' });
