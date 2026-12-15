@@ -1,5 +1,5 @@
 -- QX AI Trader: durable, one-time wallet-approved Solana order records.
--- REVIEW ONLY: this migration has NOT been applied to Supabase.
+-- Applied to Supabase project gyzkoaiwxvrrbnstebhb as migration qx_solana_wallet_approved_orders.
 -- Orders are server-created, wallet-bound and expire. The database RPC is the
 -- single atomic consume boundary so API restarts/multiple instances cannot replay.
 begin;
