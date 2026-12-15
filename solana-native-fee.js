@@ -73,10 +73,12 @@ function verifyNativeTransferInstruction(message, loadedAddresses, payer, feeWal
   if (keys.some(key => !key)) reject('NATIVE_SOL_FEE_ACCOUNT_KEYS_INVALID');
   let matches = 0;
   for (const ix of rawInstructions) {
-    if (!ix || !Number.isInteger(ix.programIdIndex) || !Array.isArray(ix.accountKeyIndexes || ix.accounts)) continue;
+    if (!ix || !Number.isInteger(ix.programIdIndex)) continue;
+    const rawIndexes = ix.accountKeyIndexes || ix.accounts;
+    if (!rawIndexes || typeof rawIndexes.length !== 'number') continue;
+    const indexes = Array.from(rawIndexes);
     const program = keys[ix.programIdIndex];
     if (program !== SystemProgram.programId.toBase58()) continue;
-    const indexes = ix.accountKeyIndexes || ix.accounts;
     const data = Buffer.isBuffer(ix.data) || ix.data instanceof Uint8Array
       ? Buffer.from(ix.data)
       : decodeBase58(ix.data);
