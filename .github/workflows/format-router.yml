@@ -1,0 +1,26 @@
+name: Format QX router source artifact
+
+on:
+  push:
+    branches: ["feature/solana-qx-fee-router-scaffold"]
+    paths:
+      - "programs/qx-fee-router/src/lib.rs"
+      - ".github/workflows/format-router.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Format Rust workspace
+        run: cargo fmt --all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatted-qx-router-source
+          path: programs/qx-fee-router/src/lib.rs
+          retention-days: 3
