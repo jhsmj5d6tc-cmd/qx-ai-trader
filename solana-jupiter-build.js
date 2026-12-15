@@ -122,10 +122,14 @@ function makeInstructions(build) {
       !build.swapInstruction) {
     fail('JUPITER_BUILD_INSTRUCTIONS_MISSING');
   }
+  // Strict no-account-creation policy: Jupiter setup instructions can create
+  // ATAs or wrap SOL, while cleanup can close temporary token accounts. Reject
+  // both rather than trusting provider-supplied setup/cleanup instructions.
+  if (build.setupInstructions.length !== 0 || build.cleanupInstruction) {
+    fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
+  }
   const raw = [
-    ...build.setupInstructions,
     build.swapInstruction,
-    ...(build.cleanupInstruction ? [build.cleanupInstruction] : []),
     ...build.otherInstructions,
     ...(build.tipInstruction ? [build.tipInstruction] : [])
   ];
