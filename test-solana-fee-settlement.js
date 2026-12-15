@@ -69,6 +69,22 @@ test(() => {
 }, 'fee balance not owned by QX is rejected');
 
 test(() => {
+  const transaction = tx();
+  delete transaction.meta.postTokenBalances[0].owner;
+  assert.throws(() => verify({
+    transaction, feeAccount, feeMint, feeWallet, baseAmount: '10000'
+  }), error => error.code === 'FEE_SETTLEMENT_FEE_OWNER_MISSING');
+}, 'post-transaction balance without an explicit owner is rejected');
+
+test(() => {
+  const transaction = tx();
+  delete transaction.meta.preTokenBalances[0].owner;
+  assert.throws(() => verify({
+    transaction, feeAccount, feeMint, feeWallet, baseAmount: '10000'
+  }), error => error.code === 'FEE_SETTLEMENT_FEE_OWNER_MISSING');
+}, 'pre-transaction balance without an explicit owner is rejected');
+
+test(() => {
   assert.throws(() => verify({
     transaction: tx({ mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }),
     feeAccount, feeMint, feeWallet, baseAmount: '10000'
