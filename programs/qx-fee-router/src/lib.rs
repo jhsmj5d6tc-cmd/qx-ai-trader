@@ -14,22 +14,16 @@ declare_id!("11111111111111111111111111111111");
 pub const QX_FEE_BPS: u64 = 50;
 pub const BPS_DENOMINATOR: u64 = 10_000;
 pub const MAX_SLIPPAGE_BPS: u16 = 500;
-pub const JUPITER_ROUTE_V2_DISCRIMINATOR: [u8; 8] =
-    [187, 100, 250, 204, 49, 196, 175, 20];
-pub const JUPITER_PROGRAM_ID: Pubkey =
-    pubkey!("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
-pub const JUPITER_EVENT_AUTHORITY: Pubkey =
-    pubkey!("D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf");
+pub const JUPITER_ROUTE_V2_DISCRIMINATOR: [u8; 8] = [187, 100, 250, 204, 49, 196, 175, 20];
+pub const JUPITER_PROGRAM_ID: Pubkey = pubkey!("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
+pub const JUPITER_EVENT_AUTHORITY: Pubkey = pubkey!("D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf");
 pub const RAYDIUM_AMM_V4_PROGRAM_ID: Pubkey =
     pubkey!("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
-pub const SPL_TOKEN_PROGRAM_ID: Pubkey =
-    pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const SPL_TOKEN_PROGRAM_ID: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
     pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-pub const WRAPPED_SOL_MINT: Pubkey =
-    pubkey!("So11111111111111111111111111111111111111112");
-pub const QX_FEE_WALLET: Pubkey =
-    pubkey!("5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj");
+pub const WRAPPED_SOL_MINT: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
+pub const QX_FEE_WALLET: Pubkey = pubkey!("5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj");
 pub const LAZORKIT_V2_DEVNET_PROGRAM_ID: Pubkey =
     pubkey!("57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv");
 
@@ -54,7 +48,10 @@ pub mod qx_fee_router {
 
         let sol_is_input = request.input_mint == WRAPPED_SOL_MINT;
         let sol_is_output = request.output_mint == WRAPPED_SOL_MINT;
-        require!(sol_is_input ^ sol_is_output, RouterError::OnlySolTokenPairsSupported);
+        require!(
+            sol_is_input ^ sol_is_output,
+            RouterError::OnlySolTokenPairsSupported
+        );
 
         let fee_wallet_before = ctx.accounts.fee_wallet.lamports();
         let input_ata_before_create = ctx.accounts.input_token_account.to_account_info();
@@ -116,7 +113,10 @@ pub mod qx_fee_router {
             &request.input_mint,
             &ctx.accounts.vault.key(),
         )?;
-        require!(input_after_setup >= swap_input, RouterError::UnexpectedInputDebit);
+        require!(
+            input_after_setup >= swap_input,
+            RouterError::UnexpectedInputDebit
+        );
         let output_after_setup = read_token_amount(
             &ctx.accounts.output_token_account.to_account_info(),
             &request.output_mint,
@@ -160,7 +160,10 @@ pub mod qx_fee_router {
                 &ctx.accounts.vault.to_account_info(),
                 &ctx.accounts.token_program.to_account_info(),
             )?;
-            require!(output_received >= request.min_output, RouterError::OutputBelowMinimum);
+            require!(
+                output_received >= request.min_output,
+                RouterError::OutputBelowMinimum
+            );
         } else {
             // Unwrap only after measuring the wSOL token delta. Existing wSOL
             // in the ATA is returned to the vault but is not included in fee base.
@@ -174,7 +177,10 @@ pub mod qx_fee_router {
             let net_output = output_received
                 .checked_sub(output_fee)
                 .ok_or(RouterError::ArithmeticOverflow)?;
-            require!(net_output >= request.min_output, RouterError::OutputBelowMinimum);
+            require!(
+                net_output >= request.min_output,
+                RouterError::OutputBelowMinimum
+            );
             transfer_sol(
                 &ctx.accounts.vault.to_account_info(),
                 &ctx.accounts.fee_wallet.to_account_info(),
@@ -183,15 +189,25 @@ pub mod qx_fee_router {
             )?;
         }
 
-        let fee_paid = ctx.accounts.fee_wallet.lamports()
+        let fee_paid = ctx
+            .accounts
+            .fee_wallet
+            .lamports()
             .checked_sub(fee_wallet_before)
             .ok_or(RouterError::FeeSettlementMismatch)?;
-        let expected_fee = if sol_is_input { fee } else { calculate_qx_fee(output_received)? };
+        let expected_fee = if sol_is_input {
+            fee
+        } else {
+            calculate_qx_fee(output_received)?
+        };
         require!(fee_paid == expected_fee, RouterError::FeeSettlementMismatch);
 
         // A nonzero prior output balance is preserved; the output delta alone
         // is tested above. input_before is read to ensure the source ATA is valid.
-        require!(input_before <= input_after_setup || sol_is_input, RouterError::InvalidBalanceDelta);
+        require!(
+            input_before <= input_after_setup || sol_is_input,
+            RouterError::InvalidBalanceDelta
+        );
         Ok(())
     }
 }
@@ -244,12 +260,24 @@ pub struct SwapRequest {
 }
 
 pub fn validate_swap_request(request: &SwapRequest, current_slot: u64) -> Result<()> {
-    require!(request.input_mint != request.output_mint, RouterError::IdenticalMints);
+    require!(
+        request.input_mint != request.output_mint,
+        RouterError::IdenticalMints
+    );
     require!(request.max_input > 0, RouterError::ZeroInputAmount);
     require!(request.min_output > 0, RouterError::ZeroMinimumOutput);
-    require!(request.valid_until_slot >= current_slot, RouterError::ExpiredRequest);
-    require!(request.route_hash != [0u8; 32], RouterError::MissingRouteHash);
-    require!(!request.jupiter_data.is_empty(), RouterError::MissingJupiterInstruction);
+    require!(
+        request.valid_until_slot >= current_slot,
+        RouterError::ExpiredRequest
+    );
+    require!(
+        request.route_hash != [0u8; 32],
+        RouterError::MissingRouteHash
+    );
+    require!(
+        !request.jupiter_data.is_empty(),
+        RouterError::MissingJupiterInstruction
+    );
     Ok(())
 }
 
@@ -266,7 +294,9 @@ pub fn calculate_qx_fee(base_amount: u64) -> Result<u64> {
 pub fn split_sol_input_amount(gross_amount: u64) -> Result<(u64, u64)> {
     require!(gross_amount > 0, RouterError::ZeroInputAmount);
     let fee = calculate_qx_fee(gross_amount)?;
-    let net_amount = gross_amount.checked_sub(fee).ok_or(RouterError::ArithmeticOverflow)?;
+    let net_amount = gross_amount
+        .checked_sub(fee)
+        .ok_or(RouterError::ArithmeticOverflow)?;
     require!(net_amount > 0, RouterError::ZeroNetInputAmount);
     Ok((fee, net_amount))
 }
@@ -280,7 +310,10 @@ pub fn validate_jupiter_route_v2(
     output_is_sol: bool,
 ) -> Result<(u64, u64)> {
     require!(data.len() == 39, RouterError::UnsupportedJupiterInstruction);
-    require!(data[..8] == JUPITER_ROUTE_V2_DISCRIMINATOR, RouterError::UnsupportedJupiterInstruction);
+    require!(
+        data[..8] == JUPITER_ROUTE_V2_DISCRIMINATOR,
+        RouterError::UnsupportedJupiterInstruction
+    );
 
     let input_amount = read_u64(data, 8)?;
     let quoted_output = read_u64(data, 16)?;
@@ -289,24 +322,40 @@ pub fn validate_jupiter_route_v2(
     let positive_slippage_bps = read_u16(data, 28)?;
     let route_count = read_u32(data, 30)?;
 
-    require!(input_amount == expected_input, RouterError::UnexpectedInputDebit);
+    require!(
+        input_amount == expected_input,
+        RouterError::UnexpectedInputDebit
+    );
     require!(quoted_output > 0, RouterError::ZeroMinimumOutput);
-    require!(slippage_bps <= MAX_SLIPPAGE_BPS, RouterError::SlippageTooHigh);
+    require!(
+        slippage_bps <= MAX_SLIPPAGE_BPS,
+        RouterError::SlippageTooHigh
+    );
     require!(platform_fee_bps == 0, RouterError::UnexpectedJupiterFee);
-    require!(positive_slippage_bps == 0, RouterError::UnexpectedJupiterFee);
+    require!(
+        positive_slippage_bps == 0,
+        RouterError::UnexpectedJupiterFee
+    );
     require!(route_count == 1, RouterError::UnsupportedRoutePlan);
 
     // Pinned official Jupiter IDL: Swap::RaydiumV2 is enum variant 105.
     require!(data[34] == 105, RouterError::UnsupportedRoutePlan);
-    require!(read_u16(data, 35)? == 10_000, RouterError::UnsupportedRoutePlan);
-    require!(data[37] == 0 && data[38] == 1, RouterError::UnsupportedRoutePlan);
+    require!(
+        read_u16(data, 35)? == 10_000,
+        RouterError::UnsupportedRoutePlan
+    );
+    require!(
+        data[37] == 0 && data[38] == 1,
+        RouterError::UnsupportedRoutePlan
+    );
 
     let gross_min = ((quoted_output as u128)
         .checked_mul((BPS_DENOMINATOR as u128) - (slippage_bps as u128))
         .ok_or(RouterError::ArithmeticOverflow)?
         / (BPS_DENOMINATOR as u128)) as u64;
     let net_min = if output_is_sol {
-        gross_min.checked_sub(calculate_qx_fee(gross_min)?)
+        gross_min
+            .checked_sub(calculate_qx_fee(gross_min)?)
             .ok_or(RouterError::ArithmeticOverflow)?
     } else {
         gross_min
@@ -316,23 +365,29 @@ pub fn validate_jupiter_route_v2(
 }
 
 fn read_u16(data: &[u8], offset: usize) -> Result<u16> {
-    let bytes: [u8; 2] = data.get(offset..offset + 2)
+    let bytes: [u8; 2] = data
+        .get(offset..offset + 2)
         .ok_or(RouterError::UnsupportedJupiterInstruction)?
-        .try_into().map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
+        .try_into()
+        .map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
     Ok(u16::from_le_bytes(bytes))
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Result<u32> {
-    let bytes: [u8; 4] = data.get(offset..offset + 4)
+    let bytes: [u8; 4] = data
+        .get(offset..offset + 4)
         .ok_or(RouterError::UnsupportedJupiterInstruction)?
-        .try_into().map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
+        .try_into()
+        .map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
     Ok(u32::from_le_bytes(bytes))
 }
 
 fn read_u64(data: &[u8], offset: usize) -> Result<u64> {
-    let bytes: [u8; 8] = data.get(offset..offset + 8)
+    let bytes: [u8; 8] = data
+        .get(offset..offset + 8)
         .ok_or(RouterError::UnsupportedJupiterInstruction)?
-        .try_into().map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
+        .try_into()
+        .map_err(|_| error!(RouterError::UnsupportedJupiterInstruction))?;
     Ok(u64::from_le_bytes(bytes))
 }
 
@@ -341,49 +396,132 @@ fn validate_lazorkit_vault<'info>(
     vault: &UncheckedAccount<'info>,
     wallet_seed: &[u8; 32],
 ) -> Result<()> {
-    require_keys_eq!(*wallet_pda.owner, LAZORKIT_V2_DEVNET_PROGRAM_ID, RouterError::WrongLazorKitOwner);
+    require_keys_eq!(
+        *wallet_pda.owner,
+        LAZORKIT_V2_DEVNET_PROGRAM_ID,
+        RouterError::WrongLazorKitOwner
+    );
     let (expected_wallet, _) = Pubkey::find_program_address(
         &[b"lk2:wallet", wallet_seed],
         &LAZORKIT_V2_DEVNET_PROGRAM_ID,
     );
-    require_keys_eq!(wallet_pda.key(), expected_wallet, RouterError::WrongLazorKitWallet);
+    require_keys_eq!(
+        wallet_pda.key(),
+        expected_wallet,
+        RouterError::WrongLazorKitWallet
+    );
     let (expected_vault, _) = Pubkey::find_program_address(
         &[b"lk2:vault", wallet_pda.key().as_ref()],
         &LAZORKIT_V2_DEVNET_PROGRAM_ID,
     );
     require_keys_eq!(vault.key(), expected_vault, RouterError::WrongVault);
     require!(vault.is_signer, RouterError::VaultMustSign);
-    require_keys_eq!(*vault.owner, system_program::ID, RouterError::WrongVaultOwner);
+    require_keys_eq!(
+        *vault.owner,
+        system_program::ID,
+        RouterError::WrongVaultOwner
+    );
     require!(vault.data_is_empty(), RouterError::WrongVaultOwner);
     Ok(())
 }
 
 fn validate_program_accounts(accounts: &ExecuteSwap<'_>) -> Result<()> {
-    require_keys_eq!(accounts.token_program.key(), SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
-    require_keys_eq!(accounts.associated_token_program.key(), ASSOCIATED_TOKEN_PROGRAM_ID, RouterError::WrongAssociatedTokenProgram);
-    require_keys_eq!(accounts.system_program.key(), system_program::ID, RouterError::WrongSystemProgram);
-    require_keys_eq!(accounts.jupiter_program.key(), JUPITER_PROGRAM_ID, RouterError::WrongJupiterProgram);
-    require_keys_eq!(accounts.event_authority.key(), JUPITER_EVENT_AUTHORITY, RouterError::WrongJupiterEventAuthority);
-    require!(accounts.token_program.executable, RouterError::ProgramNotExecutable);
-    require!(accounts.associated_token_program.executable, RouterError::ProgramNotExecutable);
-    require!(accounts.jupiter_program.executable, RouterError::ProgramNotExecutable);
-    require!(accounts.event_authority.data_is_empty() || accounts.event_authority.owner == &JUPITER_PROGRAM_ID, RouterError::WrongJupiterEventAuthority);
-    require_keys_eq!(accounts.fee_wallet.key(), QX_FEE_WALLET, RouterError::WrongFeeRecipient);
-    require_keys_eq!(*accounts.fee_wallet.owner, system_program::ID, RouterError::WrongFeeRecipient);
-    require!(accounts.fee_wallet.data_is_empty(), RouterError::WrongFeeRecipient);
+    require_keys_eq!(
+        accounts.token_program.key(),
+        SPL_TOKEN_PROGRAM_ID,
+        RouterError::WrongTokenProgram
+    );
+    require_keys_eq!(
+        accounts.associated_token_program.key(),
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+        RouterError::WrongAssociatedTokenProgram
+    );
+    require_keys_eq!(
+        accounts.system_program.key(),
+        system_program::ID,
+        RouterError::WrongSystemProgram
+    );
+    require_keys_eq!(
+        accounts.jupiter_program.key(),
+        JUPITER_PROGRAM_ID,
+        RouterError::WrongJupiterProgram
+    );
+    require_keys_eq!(
+        accounts.event_authority.key(),
+        JUPITER_EVENT_AUTHORITY,
+        RouterError::WrongJupiterEventAuthority
+    );
+    require!(
+        accounts.token_program.executable,
+        RouterError::ProgramNotExecutable
+    );
+    require!(
+        accounts.associated_token_program.executable,
+        RouterError::ProgramNotExecutable
+    );
+    require!(
+        accounts.jupiter_program.executable,
+        RouterError::ProgramNotExecutable
+    );
+    require!(
+        accounts.event_authority.data_is_empty()
+            || accounts.event_authority.owner == &JUPITER_PROGRAM_ID,
+        RouterError::WrongJupiterEventAuthority
+    );
+    require_keys_eq!(
+        accounts.fee_wallet.key(),
+        QX_FEE_WALLET,
+        RouterError::WrongFeeRecipient
+    );
+    require_keys_eq!(
+        *accounts.fee_wallet.owner,
+        system_program::ID,
+        RouterError::WrongFeeRecipient
+    );
+    require!(
+        accounts.fee_wallet.data_is_empty(),
+        RouterError::WrongFeeRecipient
+    );
     Ok(())
 }
 
 fn validate_mints_and_atas(accounts: &ExecuteSwap<'_>, request: &SwapRequest) -> Result<()> {
-    require_keys_eq!(accounts.input_mint.key(), request.input_mint, RouterError::InvalidMint);
-    require_keys_eq!(accounts.output_mint.key(), request.output_mint, RouterError::InvalidMint);
-    require_keys_eq!(*accounts.input_mint.owner, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
-    require_keys_eq!(*accounts.output_mint.owner, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
-    require!(accounts.input_mint.data_len() >= 82 && accounts.output_mint.data_len() >= 82, RouterError::InvalidMint);
+    require_keys_eq!(
+        accounts.input_mint.key(),
+        request.input_mint,
+        RouterError::InvalidMint
+    );
+    require_keys_eq!(
+        accounts.output_mint.key(),
+        request.output_mint,
+        RouterError::InvalidMint
+    );
+    require_keys_eq!(
+        *accounts.input_mint.owner,
+        SPL_TOKEN_PROGRAM_ID,
+        RouterError::WrongTokenProgram
+    );
+    require_keys_eq!(
+        *accounts.output_mint.owner,
+        SPL_TOKEN_PROGRAM_ID,
+        RouterError::WrongTokenProgram
+    );
+    require!(
+        accounts.input_mint.data_len() >= 82 && accounts.output_mint.data_len() >= 82,
+        RouterError::InvalidMint
+    );
     let input_ata = associated_token_address(&accounts.vault.key(), &accounts.input_mint.key());
     let output_ata = associated_token_address(&accounts.vault.key(), &accounts.output_mint.key());
-    require_keys_eq!(accounts.input_token_account.key(), input_ata, RouterError::WrongTokenAccount);
-    require_keys_eq!(accounts.output_token_account.key(), output_ata, RouterError::WrongTokenAccount);
+    require_keys_eq!(
+        accounts.input_token_account.key(),
+        input_ata,
+        RouterError::WrongTokenAccount
+    );
+    require_keys_eq!(
+        accounts.output_token_account.key(),
+        output_ata,
+        RouterError::WrongTokenAccount
+    );
     Ok(())
 }
 
@@ -391,21 +529,55 @@ fn associated_token_address(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(
         &[owner.as_ref(), SPL_TOKEN_PROGRAM_ID.as_ref(), mint.as_ref()],
         &ASSOCIATED_TOKEN_PROGRAM_ID,
-    ).0
+    )
+    .0
 }
 
 fn read_token_amount(account: &AccountInfo, mint: &Pubkey, owner: &Pubkey) -> Result<u64> {
-    require_keys_eq!(*account.owner, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
+    require_keys_eq!(
+        *account.owner,
+        SPL_TOKEN_PROGRAM_ID,
+        RouterError::WrongTokenProgram
+    );
     let data = account.try_borrow_data()?;
     require!(data.len() == 165, RouterError::InvalidTokenAccount);
-    let account_mint = Pubkey::new_from_array(data[0..32].try_into().map_err(|_| error!(RouterError::InvalidTokenAccount))?);
-    let account_owner = Pubkey::new_from_array(data[32..64].try_into().map_err(|_| error!(RouterError::InvalidTokenAccount))?);
+    let account_mint = Pubkey::new_from_array(
+        data[0..32]
+            .try_into()
+            .map_err(|_| error!(RouterError::InvalidTokenAccount))?,
+    );
+    let account_owner = Pubkey::new_from_array(
+        data[32..64]
+            .try_into()
+            .map_err(|_| error!(RouterError::InvalidTokenAccount))?,
+    );
     require_keys_eq!(account_mint, *mint, RouterError::WrongTokenAccount);
     require_keys_eq!(account_owner, *owner, RouterError::WrongTokenAccount);
-    require!(data[108] == 1, RouterError::TokenAccountFrozenOrUninitialized);
-    require!(u32::from_le_bytes(data[72..76].try_into().map_err(|_| error!(RouterError::InvalidTokenAccount))?) == 0, RouterError::TokenDelegateNotAllowed);
-    require!(u32::from_le_bytes(data[129..133].try_into().map_err(|_| error!(RouterError::InvalidTokenAccount))?) == 0, RouterError::TokenCloseAuthorityNotAllowed);
-    Ok(u64::from_le_bytes(data[64..72].try_into().map_err(|_| error!(RouterError::InvalidTokenAccount))?))
+    require!(
+        data[108] == 1,
+        RouterError::TokenAccountFrozenOrUninitialized
+    );
+    require!(
+        u32::from_le_bytes(
+            data[72..76]
+                .try_into()
+                .map_err(|_| error!(RouterError::InvalidTokenAccount))?
+        ) == 0,
+        RouterError::TokenDelegateNotAllowed
+    );
+    require!(
+        u32::from_le_bytes(
+            data[129..133]
+                .try_into()
+                .map_err(|_| error!(RouterError::InvalidTokenAccount))?
+        ) == 0,
+        RouterError::TokenCloseAuthorityNotAllowed
+    );
+    Ok(u64::from_le_bytes(
+        data[64..72]
+            .try_into()
+            .map_err(|_| error!(RouterError::InvalidTokenAccount))?,
+    ))
 }
 
 fn create_ata_idempotent<'info>(
@@ -428,10 +600,18 @@ fn create_ata_idempotent<'info>(
         ],
         data: vec![1], // CreateIdempotent
     };
-    invoke(&ix, &[
-        payer.clone(), ata.clone(), payer.clone(), mint.clone(),
-        system.clone(), token_program.clone(), associated_program.clone(),
-    ])?;
+    invoke(
+        &ix,
+        &[
+            payer.clone(),
+            ata.clone(),
+            payer.clone(),
+            mint.clone(),
+            system.clone(),
+            token_program.clone(),
+            associated_program.clone(),
+        ],
+    )?;
     Ok(())
 }
 
@@ -441,7 +621,9 @@ fn transfer_sol<'info>(
     system: &AccountInfo<'info>,
     lamports: u64,
 ) -> Result<()> {
-    if lamports == 0 { return Ok(()); }
+    if lamports == 0 {
+        return Ok(());
+    }
     let mut data = Vec::with_capacity(12);
     data.extend_from_slice(&2u32.to_le_bytes());
     data.extend_from_slice(&lamports.to_le_bytes());
@@ -457,7 +639,10 @@ fn transfer_sol<'info>(
     Ok(())
 }
 
-fn sync_native<'info>(account: &AccountInfo<'info>, token_program: &AccountInfo<'info>) -> Result<()> {
+fn sync_native<'info>(
+    account: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
+) -> Result<()> {
     let ix = Instruction {
         program_id: SPL_TOKEN_PROGRAM_ID,
         accounts: vec![AccountMeta::new(*account.key, false)],
@@ -482,7 +667,15 @@ fn close_token_account<'info>(
         ],
         data: vec![9], // CloseAccount
     };
-    invoke(&ix, &[account.clone(), destination.clone(), authority.clone(), token_program.clone()])?;
+    invoke(
+        &ix,
+        &[
+            account.clone(),
+            destination.clone(),
+            authority.clone(),
+            token_program.clone(),
+        ],
+    )?;
     Ok(())
 }
 
@@ -493,23 +686,67 @@ fn build_and_validate_jupiter_instruction(
     accounts: &ExecuteSwap<'_>,
     remaining: &[AccountInfo<'_>],
 ) -> Result<Instruction> {
-    validate_jupiter_route_v2(&request.jupiter_data, swap_input, request.min_output, output_is_sol)?;
-    require!(remaining.len() == 9, RouterError::UnsupportedJupiterAccounts);
-    require_keys_eq!(*remaining[0].key, RAYDIUM_AMM_V4_PROGRAM_ID, RouterError::WrongRaydiumProgram);
-    require!(remaining[0].executable, RouterError::ProgramNotExecutable);
-    require_keys_eq!(*remaining[1].key, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
-    require!(remaining[1].executable, RouterError::ProgramNotExecutable);
-    require_keys_eq!(*remaining[8].key, accounts.vault.key(), RouterError::WrongVault);
-    require!(!remaining[8].is_writable && !remaining[8].is_signer, RouterError::UnexpectedAccountPrivileges);
-    require!(remaining[2].is_writable, RouterError::UnexpectedAccountPrivileges);
-    require_keys_eq!(*remaining[2].owner, RAYDIUM_AMM_V4_PROGRAM_ID, RouterError::WrongRaydiumProgram);
-    require!(!remaining[3].is_writable, RouterError::UnexpectedAccountPrivileges);
-    require!(remaining[4].is_writable && remaining[5].is_writable, RouterError::UnexpectedAccountPrivileges);
-    require!(remaining[6].is_writable && remaining[7].is_writable, RouterError::UnexpectedAccountPrivileges);
-    require!(!remaining.iter().any(|a| a.is_signer), RouterError::UnexpectedAccountPrivileges);
+    validate_jupiter_route_v2(
+        &request.jupiter_data,
+        swap_input,
+        request.min_output,
+        output_is_sol,
+    )?;
     require!(
-        (remaining[6].key == &accounts.input_token_account.key() && remaining[7].key == &accounts.output_token_account.key())
-            || (remaining[7].key == &accounts.input_token_account.key() && remaining[6].key == &accounts.output_token_account.key()),
+        remaining.len() == 9,
+        RouterError::UnsupportedJupiterAccounts
+    );
+    require_keys_eq!(
+        *remaining[0].key,
+        RAYDIUM_AMM_V4_PROGRAM_ID,
+        RouterError::WrongRaydiumProgram
+    );
+    require!(remaining[0].executable, RouterError::ProgramNotExecutable);
+    require_keys_eq!(
+        *remaining[1].key,
+        SPL_TOKEN_PROGRAM_ID,
+        RouterError::WrongTokenProgram
+    );
+    require!(remaining[1].executable, RouterError::ProgramNotExecutable);
+    require_keys_eq!(
+        *remaining[8].key,
+        accounts.vault.key(),
+        RouterError::WrongVault
+    );
+    require!(
+        !remaining[8].is_writable && !remaining[8].is_signer,
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require!(
+        remaining[2].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require_keys_eq!(
+        *remaining[2].owner,
+        RAYDIUM_AMM_V4_PROGRAM_ID,
+        RouterError::WrongRaydiumProgram
+    );
+    require!(
+        !remaining[3].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require!(
+        remaining[4].is_writable && remaining[5].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require!(
+        remaining[6].is_writable && remaining[7].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require!(
+        !remaining.iter().any(|a| a.is_signer),
+        RouterError::UnexpectedAccountPrivileges
+    );
+    require!(
+        (remaining[6].key == &accounts.input_token_account.key()
+            && remaining[7].key == &accounts.output_token_account.key())
+            || (remaining[7].key == &accounts.input_token_account.key()
+                && remaining[6].key == &accounts.output_token_account.key()),
         RouterError::WrongTokenAccount
     );
 
@@ -538,7 +775,10 @@ fn build_and_validate_jupiter_instruction(
         accounts: metas,
         data: request.jupiter_data.clone(),
     };
-    require!(calculate_route_hash(&ix) == request.route_hash, RouterError::RouteHashMismatch);
+    require!(
+        calculate_route_hash(&ix) == request.route_hash,
+        RouterError::RouteHashMismatch
+    );
     Ok(ix)
 }
 
@@ -709,7 +949,10 @@ mod tests {
 
     #[test]
     fn sol_input_fee_is_charged_on_gross_and_net_is_wrapped() {
-        assert_eq!(split_sol_input_amount(1_000_000_000).unwrap(), (5_000_000, 995_000_000));
+        assert_eq!(
+            split_sol_input_amount(1_000_000_000).unwrap(),
+            (5_000_000, 995_000_000)
+        );
         assert_eq!(split_sol_input_amount(199).unwrap(), (0, 199));
         assert!(split_sol_input_amount(0).is_err());
     }
@@ -735,10 +978,20 @@ mod tests {
 
     #[test]
     fn decodes_captured_ray_v2_instruction_layout_for_both_directions() {
-        let sol_to_usdc = hex_to_bytes("bb64facc31c4af148096980000000000aa7c080000000000320000000000010000006910270001");
-        assert_eq!(validate_jupiter_route_v2(&sol_to_usdc, 10_000_000, 550_000, false).unwrap(), (10_000_000, 556_202));
-        let usdc_to_sol = hex_to_bytes("bb64facc31c4af1440420f0000000000f5f7100100000000320000000000010000006910270001");
-        assert_eq!(validate_jupiter_route_v2(&usdc_to_sol, 1_000_000, 17_700_000, true).unwrap(), (1_000_000, 17_889_269));
+        let sol_to_usdc = hex_to_bytes(
+            "bb64facc31c4af148096980000000000aa7c080000000000320000000000010000006910270001",
+        );
+        assert_eq!(
+            validate_jupiter_route_v2(&sol_to_usdc, 10_000_000, 550_000, false).unwrap(),
+            (10_000_000, 556_202)
+        );
+        let usdc_to_sol = hex_to_bytes(
+            "bb64facc31c4af1440420f0000000000f5f7100100000000320000000000010000006910270001",
+        );
+        assert_eq!(
+            validate_jupiter_route_v2(&usdc_to_sol, 1_000_000, 17_700_000, true).unwrap(),
+            (1_000_000, 17_889_269)
+        );
     }
 
     #[test]
@@ -772,9 +1025,12 @@ mod tests {
 }
 
 fn hex_to_bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes().chunks_exact(2).map(|pair| {
-        let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
-        let lo = (pair[1] as char).to_digit(16).unwrap() as u8;
-        (hi << 4) | lo
-    }).collect()
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
+            let lo = (pair[1] as char).to_digit(16).unwrap() as u8;
+            (hi << 4) | lo
+        })
+        .collect()
 }
