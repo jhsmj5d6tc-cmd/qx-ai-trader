@@ -79,3 +79,28 @@ JUPITER_TAKER=<derived-vault-pda> node scripts/capture-jupiter-v2-cpi.js
 ```
 
 The script validates canonical base58 public-key encoding and records whether the taker came from `JUPITER_TAKER` or from its generated unfunded fallback. It accepts no secret key and still does not sign, submit, or broadcast. Note that the current utility calls Jupiter's production API; a supplied Devnet PDA therefore tests API instruction construction for that address, **not Devnet execution**. The actual router proof still requires validating the resulting accounts against the intended cluster and executing the constrained CPI flow on Devnet.
+
+## Captured Jupiter V2 route evidence — 2026-12-16
+
+A read-only GitHub Actions capture was run against the production Jupiter V2 `/build` API using a deterministic, **uncreated** LazorKit V2 Devnet vault PDA fixture. No transaction was signed or submitted. The capture artifact is retained in Actions run `49652015478` (artifact `jupiter-v2-cpi-captures`).
+
+The unrestricted capture returned a SOL→USDC multi-hop route whose route plan included a swap enum value `210` and a Whirlpool leg. That route is outside the pinned IDL's known enum set and is rejected by the QX prototype. This is why the capture was repeated with the official `dexes=Raydium` restriction.
+
+The Raydium-restricted capture returned both directions with:
+- Jupiter program: `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`.
+- Instruction discriminator: `bb64facc31c4af14` (`route_v2`).
+- Exactly 19 instruction accounts: 10 fixed Jupiter V2 accounts plus 9 Raydium accounts.
+- Exactly one route-plan leg, 10,000 bps, input index 0, output index 1.
+- Route-plan swap enum variant `105`, `RaydiumV2`, matching the pinned official Jupiter IDL.
+- The first remaining account is Raydium AMM V4 program `675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8`; the second is classic SPL Token Program.
+- SOL→USDC build: input 10,000,000 lamports, quote output 556,202 USDC base units, slippage 50 bps, four setup instructions, one SPL Token cleanup instruction.
+- USDC→SOL build: input 1,000,000 USDC base units, quote output 17,889,269 lamports, slippage 50 bps, one setup instruction, one SPL Token cleanup instruction.
+
+The prototype now accepts **only** this observed single-hop `route_v2` / `RaydiumV2` form. It rejects multi-hop, split routes, other DEX variants, shared-account routes, Token-2022, token↔token, optional destination accounts, extra signers, unexpected writable privileges, and any Jupiter platform/positive-slippage fee. It constructs the CPI metas itself, binds the first 10 accounts to the vault's canonical ATAs/mints/programs, validates the 9-account Raydium tail, and checks the exact route hash.
+
+### Important evidence limits
+
+- The PDA in the capture is a deterministic test fixture derived from LazorKit V2 Devnet seeds and program ID. It is not a created/funded LazorKit wallet.
+- The request went to Jupiter's production API, not a Devnet Jupiter API. A mainnet API build with a Devnet PDA is instruction-schema evidence only.
+- The official IDL is pinned from `jup-ag/rfq-v2-sdk` commit `f3f30ff2af48f63c11f326a486b8b0eb9611714f` at `vendor/jupiter/aggregator-idl.json`. The capture's `RaydiumV2` enum variant matches this IDL; the unsupported enum 210 in the unrestricted route does not.
+- No QX SBF deployment, LazorKit Execute → QX → Jupiter CPI, ATA rent, wSOL lifecycle, atomic fee receipt, session policy, or Devnet transaction has yet been proven. Do not enable the live gate.
