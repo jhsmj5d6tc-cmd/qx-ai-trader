@@ -42,6 +42,7 @@ pub mod qx_vault {
     pub fn withdraw_sol(ctx: Context<OwnerVault>, lamports: u64) -> Result<()> {
         require!(lamports > 0, VaultError::ZeroAmount);
         let vault_info = ctx.accounts.vault.to_account_info();
+        let owner_info = ctx.accounts.owner.to_account_info();
         let rent_floor = Rent::get()?.minimum_balance(vault_info.data_len());
         let available = vault_info
             .lamports()
@@ -49,16 +50,17 @@ pub mod qx_vault {
             .ok_or(VaultError::InsufficientAvailableBalance)?;
         require!(lamports <= available, VaultError::InsufficientAvailableBalance);
 
-        **vault_info.try_borrow_mut_lamports()? = vault_info
+        // Compute both values before taking mutable lamport borrows.
+        let vault_after = vault_info
             .lamports()
             .checked_sub(lamports)
             .ok_or(VaultError::ArithmeticOverflow)?;
-        **ctx.accounts.owner.to_account_info().try_borrow_mut_lamports()? = ctx
-            .accounts
-            .owner
+        let owner_after = owner_info
             .lamports()
             .checked_add(lamports)
             .ok_or(VaultError::ArithmeticOverflow)?;
+        **vault_info.try_borrow_mut_lamports()? = vault_after;
+        **owner_info.try_borrow_mut_lamports()? = owner_after;
         Ok(())
     }
 
@@ -145,6 +147,25 @@ pub struct VaultState {
     pub session_active: bool,
 }
 
+pub fn validate_session_spend(
+    vault: &VaultState,
+    signer: Pubkey,
+    amount: u64,
+    nonce: u64,
+    current_slot: u64,
+) -> Result<()> {
+    require!(vault.session_active, VaultError::SessionRevoked);
+    require_keys_eq!(signer, vault.session_key, VaultError::InvalidSessionSigner);
+    require!(current_slot <= vault.session_expiry_slot, VaultError::SessionExpired);
+    require!(nonce == vault.next_nonce, VaultError::NonceMismatch);
+    require!(amount > 0 && amount <= vault.max_per_trade, VaultError::PerTradeLimitExceeded);
+    let new_total = vault.total_spent
+        .checked_add(amount)
+        .ok_or(VaultError::ArithmeticOverflow)?;
+    require!(new_total <= vault.max_total_spend, VaultError::AggregateLimitExceeded);
+    Ok(())
+}
+
 #[error_code]
 pub enum VaultError {
     #[msg("Amount must be greater than zero.")]
@@ -163,4 +184,53 @@ pub enum VaultError {
     SessionLifetimeTooLong,
     #[msg("Per-trade and aggregate spend limits are invalid.")]
     InvalidSpendLimit,
+    #[msg("Trading session has been revoked.")]
+    SessionRevoked,
+    #[msg("Transaction signer is not the registered session key.")]
+    InvalidSessionSigner,
+    #[msg("Trading session has expired.")]
+    SessionExpired,
+    #[msg("Execution nonce is stale or has already been used.")]
+    NonceMismatch,
+    #[msg("Trade exceeds the per-transaction spend ceiling.")]
+    PerTradeLimitExceeded,
+    #[msg("Trade exceeds the aggregate authorized-spend ceiling.")]
+    AggregateLimitExceeded,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn active_vault() -> VaultState {
+        VaultState {
+            owner: Pubkey::new_unique(),
+            session_key: Pubkey::new_unique(),
+            session_expiry_slot: 500,
+            max_per_trade: 1_000,
+            max_total_spend: 2_000,
+            total_spent: 1_000,
+            next_nonce: 7,
+            bump: 254,
+            session_active: true,
+        }
+    }
+
+    #[test]
+    fn session_accepts_only_bounded_valid_spend() {
+        let vault = active_vault();
+        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 7, 500).is_ok());
+        assert!(validate_session_spend(&vault, vault.session_key, 1_001, 7, 500).is_err());
+        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 6, 500).is_err());
+        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 7, 501).is_err());
+        assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
+    }
+
+    #[test]
+    fn session_rejects_aggregate_overrun_and_revocation() {
+        let mut vault = active_vault();
+        assert!(validate_session_spend(&vault, vault.session_key, 1_001, 7, 500).is_err());
+        vault.session_active = false;
+        assert!(validate_session_spend(&vault, vault.session_key, 1, 7, 500).is_err());
+    }
 }
