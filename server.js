@@ -2925,60 +2925,15 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
 });
 
 app.post('/api/solana/build', requireWalletSession, async (req, res) => {
-  if (!sessionOwnsNetworkWallet(req, 'solana', req.body && req.body.taker)) return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
-  return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Solana live trading is disabled until SOL-native fee settlement and transaction verification are implemented.' });
-  if (!OWNER_FEE_WALLETS.solana || !validSolanaAddress(OWNER_FEE_WALLETS.solana)) return res.status(503).json({ error: 'SOLANA_FEE_WALLET_NOT_CONFIGURED' });
-  if (!JUPITER_API_KEY) {
-    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY in the server environment.' });
+  if (!sessionOwnsNetworkWallet(req, 'solana', req.body && req.body.taker)) {
+    return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   }
-  const { inputMint, outputMint, amount, taker, feeMint, slippageBps = 50 } = req.body || {};
-  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) || inputMint === outputMint ||
-      !validSolanaAddress(taker) || !validUnsignedAmount(amount)) {
-    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
-  }
-  if (feeMint !== inputMint && feeMint !== outputMint) {
-    return res.status(400).json({ error: 'INVALID_FEE_MINT', message: 'feeMint must be the input or output token mint.' });
-  }
-  if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 300) {
-    return res.status(400).json({ error: 'INVALID_SLIPPAGE', message: 'Slippage must be between 10 and 300 bps.' });
-  }
-  const feeAccount = feeAccountForMint(feeMint);
-  if (!feeAccount) {
-    return res.status(503).json({ error: 'FEE_TOKEN_ACCOUNT_NOT_CONFIGURED', feeMint,
-      message: 'No configured fee token account for this mint. No swap build was requested.' });
-  }
-  try {
-    const verifiedFeeAccount = await verifySolanaFeeTokenAccount(feeAccount, feeMint);
-    const params = new URLSearchParams({
-      inputMint, outputMint, amount, taker, feeAccount,
-      platformFeeBps: String(PLATFORM_FEE_BPS),
-      slippageBps: String(slippageBps), transactionVersion: '0'
-    });
-    const upstream = await fetch(`https://api.jup.ag/swap/v2/build?${params.toString()}`, {
-      headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
-      signal: AbortSignal.timeout(20_000)
-    });
-    const payload = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status, details: payload });
-    if (!payload.swapInstruction || !payload.blockhashWithMetadata) {
-      return res.status(502).json({ error: 'INVALID_JUPITER_BUILD_RESPONSE' });
-    }
-    return res.json({
-      mode: 'unsigned-build-only', realTradingEnabled: false,
-      platformFeeBps: PLATFORM_FEE_BPS, platformFeePercent: 0.50,
-      feeMint, verifiedFeeAccount, build: payload,
-      warning: 'Unsigned instructions only. Client must inspect, simulate, and obtain explicit wallet signature before broadcast.'
-    });
-  } catch (error) {
-    const known = new Set([
-      'FEE_TOKEN_ACCOUNT_NOT_FOUND', 'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
-      'FEE_TOKEN_ACCOUNT_DATA_INVALID', 'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
-      'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH', 'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED',
-      'INVALID_SOLANA_ADDRESS_BYTES'
-    ]);
-    const status = known.has(error.message) ? 422 : 502;
-    return res.status(status).json({ error: known.has(error.message) ? error.message : 'SOLANA_BUILD_UNAVAILABLE', message: error.message });
-  }
+  // Fail closed until the complete build -> simulate -> wallet-sign -> broadcast
+  // -> finalized confirmation pipeline verifies QX's full 50 bps settlement.
+  return res.status(503).json({
+    error: 'LIVE_TRADING_NOT_ENABLED',
+    message: 'Solana execution is disabled until QX fee settlement and end-to-end transaction verification are complete.'
+  });
 });
 
 app.get('/api/config/public', (_req, res) => {
