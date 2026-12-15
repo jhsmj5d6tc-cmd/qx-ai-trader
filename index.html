@@ -251,12 +251,33 @@ async function submitPaperOrder(){
 }
 async function paperControl(action){
  const n=selectedNetwork();
- try{const r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');renderPaper(j);$('paperMessage').textContent=j.message||('Paper trading '+action+' complete.')}
- catch(e){$('paperMessage').textContent=e.message||'Paper account update failed'}
+ try{
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  let r;
+  try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');
+  renderPaper(j);
+  $('paperMessage').textContent=j.message||('Paper trading '+action+' complete.');
+  return true;
+ }catch(e){
+  $('paperMessage').textContent=e.name==='AbortError'?'Stop request timed out. The engine was halted locally; check status after reconnecting.':(e.message||'Paper account update failed');
+  return false;
+ }
 }
 $('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);
 $('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
-$('paperToggleBtn').addEventListener('click',async()=>{const action=$('paperToggleBtn').dataset.action||'start';$('paperToggleBtn').disabled=true;await paperControl(action);await refreshPaperAccount();$('paperToggleBtn').disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);});
+$('paperToggleBtn').addEventListener('click',async()=>{
+ const toggle=$('paperToggleBtn'),action=toggle.dataset.action||'start';
+ toggle.disabled=true;
+ if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
+ else $('paperMessage').textContent='Starting paper engine…';
+ const ok=await paperControl(action);
+ if(ok)await refreshPaperAccount();
+ toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
+});
 async function checkBackend(){
  const state=$('systemState');
  try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
