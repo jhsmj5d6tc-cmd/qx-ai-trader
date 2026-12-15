@@ -204,8 +204,8 @@ async function checkSolanaFeeReadiness(){
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(result.message||result.error||'Native SOL fee readiness check failed');
   if(result.ready){
-   message.textContent='READY · QX native SOL wallet verified · Fee 0.50% · '+(side==='buy'
-    ?'An existing wSOL account in your wallet will be used; the 0.50% SOL fee is additional to the buy amount.'
+   message.textContent='READY · QX native SOL recipient configured · Fee 0.50% · '+(side==='buy'
+    ?'Your wallet must already have a funded wSOL account; QX will not wrap SOL or create an account. The 0.50% native SOL fee is additional to the buy amount.'
     :'Fee is based on minimum SOL proceeds after slippage, so it cannot exceed 0.50% of actual SOL received.')
     +' No QX ATA or account creation.';
   }else{
