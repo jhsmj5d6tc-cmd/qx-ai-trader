@@ -128,7 +128,13 @@ const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
-const MANUAL_SOLANA_SWAP_ENABLED = process.env.MANUAL_SOLANA_SWAP_ENABLED === 'true';
+// Keep wallet-approved live swaps hard-locked until QX's 0.50% fee is
+// included in the signed transaction and verified on-chain. The environment
+// flag alone must never bypass this release gate.
+const SOLANA_QX_FEE_SETTLEMENT_READY = false;
+const MANUAL_SOLANA_SWAP_ENABLED =
+  process.env.MANUAL_SOLANA_SWAP_ENABLED === 'true' &&
+  SOLANA_QX_FEE_SETTLEMENT_READY;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-sol';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
