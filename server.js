@@ -2346,12 +2346,15 @@ async function runPaperAutoCycle(session, engine) {
     if (!candidates.length) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
         ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
-        ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length;
+        ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length +
+        ',activity=' + activityCandidates.length + ',tier=' + selectedTier;
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
-    if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE';
-    if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE';
+    if (selectedTier === 'STRICT') engine.lastAction = 'STRICT_MARKET_FILTER_ACTIVE:candidates=' + strictCandidates.length;
+    if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE:candidates=' + fallbackCandidates.length;
+    if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
+    if (selectedTier === 'ACTIVITY') engine.lastAction = 'ACTIVITY_MARKET_FILTER_ACTIVE:candidates=' + activityCandidates.length;
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
