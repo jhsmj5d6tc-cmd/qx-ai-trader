@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
+use sha2::{Digest, Sha256};
 use anchor_lang::solana_program::{
-    hash::hash,
     instruction::{AccountMeta, Instruction},
     program::invoke,
     pubkey::pubkey,
@@ -91,11 +91,6 @@ pub mod qx_fee_router {
         let input_before = read_token_amount(
             &ctx.accounts.input_token_account.to_account_info(),
             &request.input_mint,
-            &ctx.accounts.vault.key(),
-        )?;
-        let output_before = read_token_amount(
-            &ctx.accounts.output_token_account.to_account_info(),
-            &request.output_mint,
             &ctx.accounts.vault.key(),
         )?;
 
@@ -715,12 +710,12 @@ fn close_token_account<'info>(
     Ok(())
 }
 
-fn build_and_validate_jupiter_instruction(
+fn build_and_validate_jupiter_instruction<'info>(
     request: &SwapRequest,
     swap_input: u64,
     output_is_sol: bool,
-    accounts: &ExecuteSwap<'_>,
-    remaining: &[AccountInfo<'_>],
+    accounts: &ExecuteSwap<'info>,
+    remaining: &[AccountInfo<'info>],
 ) -> Result<Instruction> {
     validate_jupiter_route_v2(
         &request.jupiter_data,
@@ -827,13 +822,16 @@ fn calculate_route_hash(ix: &Instruction) -> [u8; 32] {
         bytes.push(meta.is_signer as u8);
         bytes.push(meta.is_writable as u8);
     }
-    hash(&bytes).to_bytes()
+    let digest = Sha256::digest(&bytes);
+    let mut output = [0u8; 32];
+    output.copy_from_slice(&digest);
+    output
 }
 
-fn invoke_jupiter(
+fn invoke_jupiter<'info>(
     ix: &Instruction,
-    accounts: &ExecuteSwap<'_>,
-    remaining: &[AccountInfo<'_>],
+    accounts: &ExecuteSwap<'info>,
+    remaining: &[AccountInfo<'info>],
 ) -> Result<()> {
     let mut infos = vec![
         accounts.vault.to_account_info(),
@@ -1044,7 +1042,7 @@ mod tests {
         let mut fee = raydium_v2_data(1_000, 2_000, 50);
         fee[26] = 1;
         assert!(validate_jupiter_route_v2(&fee, 1_000, 1, false).is_err());
-        let mut slip = raydium_v2_data(1_000, 2_000, 501);
+        let slip = raydium_v2_data(1_000, 2_000, 501);
         assert!(validate_jupiter_route_v2(&slip, 1_000, 1, false).is_err());
         assert!(validate_jupiter_route_v2(&[0u8; 39], 1_000, 1, false).is_err());
     }
