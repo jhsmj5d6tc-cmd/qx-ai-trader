@@ -1994,12 +1994,17 @@ async function savePaperAccount(req, version, state) {
   const row = Array.isArray(saved) ? saved[0] : saved;
   return Boolean(row && row.saved === true);
 }
-async function updatePaperAccount(req, mutate) {
-  for (let attempt = 0; attempt < 5; attempt++) {
+async function updatePaperAccount(req, mutate, options = {}) {
+  const maxAttempts = Math.max(1, Math.min(30, Number(options.maxAttempts) || 5));
+  const retryDelayMs = Math.max(0, Math.min(250, Number(options.retryDelayMs) || 0));
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const loaded = await loadPaperAccount(req);
     const result = mutate(loaded.state);
     if (result && result.noSave) return result.value;
     if (await savePaperAccount(req, loaded.version, loaded.state)) return result;
+    if (retryDelayMs && attempt + 1 < maxAttempts) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(retryDelayMs * (attempt + 1), 250)));
+    }
   }
   throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
 }
@@ -2118,11 +2123,16 @@ async function runPaperAutoCycle(session, engine) {
       const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
       if (!(notionalUsd > 0)) continue;
       try {
-        await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
-          asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
-          notionalUsd, slippageBps: 50, closePosition: true,
-          idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
-        }));
+        await updatePaperAccount(req, state => {
+          if (engine.stopped || state.botEnabled !== true || state.status !== 'active') {
+            return { noSave: true, value: { skipped: 'BOT_STOP_REQUESTED' } };
+          }
+          return paperTrading.placeOrder(state, {
+            asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
+            notionalUsd, slippageBps: 50, closePosition: true,
+            idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
+          });
+        });
       } catch (sellError) {
         if (sellError && sellError.code === 'NO_LIQUID_MARKET') {
           engine.lastAction = 'SKIP_EXIT_NO_LIQUID_MARKET:' + position.asset.slice(0, 8);
@@ -2203,7 +2213,9 @@ async function runPaperAutoCycle(session, engine) {
       let order;
       try {
         order = await updatePaperAccount(req, state => {
-        if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
+        if (engine.stopped || state.botEnabled !== true || state.status !== 'active') {
+          throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
+        }
         if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
         if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
         const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
@@ -2409,16 +2421,19 @@ app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
   }
 });
 app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
+  // Stop the local timer immediately; never wait for the ledger write to halt new cycles.
+  stopPaperAutoEngine(req.walletSession);
   try {
     const state = await updatePaperAccount(req, account => {
       account.botEnabled = false;
       return paperTrading.stopAccount(account);
-    });
-    stopPaperAutoEngine(req.walletSession);
-    return res.json({ ok: true, ...state, message: 'Paper trading stopped. No new simulated orders are allowed.' });
+    }, { maxAttempts: 25, retryDelayMs: 20 });
+    return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession),
+      message: 'Paper trading stopped. No new simulated orders are allowed.' });
   } catch (error) {
-    stopPaperAutoEngine(req.walletSession);
-    return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE' });
+    console.error('Paper stop persistence failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE',
+      message: 'The engine was halted immediately, but the stop state could not be confirmed in storage. Retry once the service reconnects.' });
   }
 });
 app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
