@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
 const { VersionedTransaction } = require('@solana/web3.js');
+const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
 const paperTrading = require('./paper-trading');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
@@ -593,17 +594,6 @@ function feeAccountForMint(mint) {
   return validSolanaAddress(account) ? account : null;
 }
 
-// Check that the provider's integer fee is within one smallest token unit
-// of the requested basis-point rate, using the amount denominated in feeToken.
-function feeMatchesBps(feeAmount, baseAmount, bps) {
-  if (typeof feeAmount !== 'string' || !/^[0-9]+$/.test(feeAmount) ||
-      typeof baseAmount !== 'string' || !/^[1-9][0-9]*$/.test(baseAmount)) return false;
-  const actual = BigInt(feeAmount) * 10000n;
-  const expected = BigInt(baseAmount) * BigInt(bps);
-  const difference = actual > expected ? actual - expected : expected - actual;
-  return difference <= 10000n;
-}
-
 function encodeBase58(bytes) {
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   let number = BigInt('0x' + Buffer.from(bytes).toString('hex'));
@@ -657,15 +647,8 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
   }
   if (!TOKEN_PROGRAMS.has(value.owner)) throw new Error('FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
   const raw = Buffer.from(value.data[0], 'base64');
-  // SPL token account base layout: mint[0..32], owner[32..64], state[108].
-  if (raw.length < 165) throw new Error('FEE_TOKEN_ACCOUNT_DATA_INVALID');
-  const mintBytes = decodeBase58(expectedMint);
-  const ownerBytes = decodeBase58(OWNER_FEE_WALLETS.solana);
-  if (mintBytes.length !== 32 || ownerBytes.length !== 32) throw new Error('INVALID_SOLANA_ADDRESS_BYTES');
-  if (!raw.subarray(0, 32).equals(mintBytes)) throw new Error('FEE_TOKEN_ACCOUNT_MINT_MISMATCH');
-  if (!raw.subarray(32, 64).equals(ownerBytes)) throw new Error('FEE_TOKEN_ACCOUNT_OWNER_MISMATCH');
-  // State 2 is frozen: it cannot receive the platform fee. Only state 1 is usable.
-  if (raw[108] !== 1) throw new Error(raw[108] === 2 ? 'FEE_TOKEN_ACCOUNT_FROZEN' : 'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED');
+  const inspection = inspectFeeTokenAccountData(raw, expectedMint, OWNER_FEE_WALLETS.solana);
+  if (!inspection.valid) throw new Error(inspection.reason);
   return { account: accountAddress, mint: expectedMint, owner: OWNER_FEE_WALLETS.solana, tokenProgram: value.owner };
 }
 
