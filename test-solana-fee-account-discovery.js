@@ -40,7 +40,7 @@ function rpcWith(value) {
 async function run() {
   const valid = {
     pubkey: tokenAccount,
-    account: { owner: tokenProgram, data: [tokenData(), 'base64'] }
+    account: { owner: tokenProgram, executable: false, data: [tokenData(), 'base64'] }
   };
 
   const found = await findExistingFeeTokenAccount({
@@ -64,7 +64,7 @@ async function run() {
     () => findExistingFeeTokenAccount({
       rpcRequest: rpcWith({ value: [{
         ...valid,
-        account: { owner: tokenProgram, data: [tokenData({ state: 2 }), 'base64'] }
+        account: { owner: tokenProgram, executable: false, data: [tokenData({ state: 2 }), 'base64'] }
       }] }),
       feeWallet, mint, tokenPrograms
     }),
@@ -76,7 +76,7 @@ async function run() {
     () => findExistingFeeTokenAccount({
       rpcRequest: rpcWith({ value: [{
         ...valid,
-        account: { owner: tokenProgram, data: [tokenData({ authority: tokenAccount }), 'base64'] }
+        account: { owner: tokenProgram, executable: false, data: [tokenData({ authority: tokenAccount }), 'base64'] }
       }] }),
       feeWallet, mint, tokenPrograms
     }),
@@ -92,6 +92,42 @@ async function run() {
     error => error.code === 'FEE_ACCOUNT_DISCOVERY_INPUT_INVALID'
   );
   console.log('PASS validates discovery configuration');
+
+  await assert.rejects(
+    () => findExistingFeeTokenAccount({
+      rpcRequest: rpcWith({ value: [{
+        ...valid,
+        account: { owner: tokenProgram, executable: true, data: [tokenData(), 'base64'] }
+      }] }),
+      feeWallet, mint, tokenPrograms
+    }),
+    error => error.code === 'FEE_TOKEN_ACCOUNT_DATA_INVALID'
+  );
+  console.log('PASS rejects executable accounts');
+
+  await assert.rejects(
+    () => findExistingFeeTokenAccount({
+      rpcRequest: rpcWith({ value: [{
+        ...valid,
+        account: { owner: tokenProgram, executable: false, data: [tokenData(), 'jsonParsed'] }
+      }] }),
+      feeWallet, mint, tokenPrograms
+    }),
+    error => error.code === 'FEE_TOKEN_ACCOUNT_DATA_INVALID'
+  );
+  console.log('PASS rejects unexpected RPC account-data encodings');
+
+  await assert.rejects(
+    () => findExistingFeeTokenAccount({
+      rpcRequest: async () => ({ value: [{
+        pubkey: 'not-a-solana-address',
+        account: { owner: tokenProgram, executable: false, data: [tokenData(), 'base64'] }
+      }] }),
+      feeWallet, mint, tokenPrograms
+    }),
+    error => error.code === 'FEE_TOKEN_ACCOUNT_DATA_INVALID'
+  );
+  console.log('PASS rejects malformed account addresses');
 
   console.log('All Solana fee-account discovery tests passed.');
 }
