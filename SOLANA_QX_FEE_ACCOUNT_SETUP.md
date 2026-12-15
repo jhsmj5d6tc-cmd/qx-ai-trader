@@ -7,7 +7,7 @@ This guide describes the no-creation fee-account policy for the wallet-approved 
 - Network: Solana mainnet-beta
 - QX fee wallet: the public address configured as `QX_FEE_WALLET_SOLANA`
 - No private key is stored by the API.
-- The API never creates an associated token account (ATA), wraps SOL, or submits a setup transaction. The transaction builder accepts only the Jupiter swap instruction and rejects all provider-supplied setup, cleanup, other, or tip instructions, preventing auxiliary account-creation or cleanup operations from entering the user's transaction.
+- The API never creates an associated token account (ATA), wraps SOL, or submits a setup transaction. The same strict account-data checks are applied again when the signed order is submitted, including the account address, token-program owner, non-executable state, base64 data encoding, mint, and QX token authority. The transaction builder accepts only the Jupiter swap instruction and rejects all provider-supplied setup, cleanup, other, or tip instructions, preventing auxiliary account-creation or cleanup operations from entering the user's transaction.
 
 ## How fee-account discovery works
 
