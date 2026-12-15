@@ -1,6 +1,6 @@
 # QX Vault PDA — implementation contract
 
-Status: architecture approved by the product owner; implementation and deployment are NOT complete.
+Status: architecture approved by the product owner; partial scaffold only. SOL vault deposits/withdrawals, trading-session state, separate recovery permission state, and per-mint recovery allowlist management are present in source. Swap execution, token custody, recovery execution, fee settlement, UI/worker integration, deployment, and audit are NOT complete.
 Target branch: `feature/qx-vault-pda`.
 
 ## Product flow and single-page UX
@@ -23,8 +23,9 @@ Target branch: `feature/qx-vault-pda`.
 - `VaultAuthority`: deterministic PDA derived from `[b"qx-vault-authority", owner]`; signs token-program/Jupiter CPIs. It is not a user keypair.
 - Token accounts: canonical ATAs owned by `VaultAuthority`; only explicitly supported token programs and mints are accepted.
 - Native SOL: held by the authority PDA as a System Program-owned, zero-data PDA account, with creation and transfer paths explicitly tested. Do not confuse the program-owned state PDA with the SOL custody account.
-- `SessionState`: program-owned PDA tied to the vault; stores session pubkey, expiry slot, allowed router/program scope, allowed input/output mints, per-trade input ceiling, aggregate input ceiling/counter, max slippage, and active/revoked state.
-- A unique nonce or monotonic sequence is checked and incremented for each successful execution to prevent replay.
+- Trading session and recovery permission are distinct authorities. Revoking the trading session on STOP must not implicitly revoke an owner-approved recovery permission.
+- Recovery permission stores a separate recovery signer, finite expiry, strict maximum slippage, and active/revoked state in the user's vault state. Each allowed mint is separately owner-approved in a PDA derived from [b"qx-recovery-mint", owner, mint]; revocation closes that allowlist entry back to the owner.
+- A unique nonce or monotonic sequence is checked and incremented for each successful trading execution to prevent replay. Recovery executions must also use idempotent request IDs and bounded retry policy.
 
 Every PDA must be re-derived and checked on-chain using canonical bumps. Never trust a caller-supplied PDA address or bump. Only the QX program may sign for its vault authority PDA.
 
@@ -34,7 +35,10 @@ Every PDA must be re-derived and checked on-chain using canonical bumps. Never t
 - `deposit_sol` / `deposit_token`: owner signer; explicit amount; destination must be this owner's vault authority/ATA.
 - `create_session`: owner signer; sets a session public key and all bounded policy fields. Reject zero/overly broad limits, unsupported mints/programs, and unreasonable expiry.
 - `revoke_session`: owner signer; immediate on-chain invalidation.
+- `configure_recovery` / `revoke_recovery`: owner signer; configure or immediately revoke a separate recovery signer, expiry, and maximum slippage (hard-capped at 500 bps in the current scaffold).
+- `allow_recovery_mint` / `revoke_recovery_mint`: owner signer; add/remove exact mint addresses from the recovery allowlist.
 - `execute_swap`: session signer; verify vault owner binding, session active and unexpired, nonce, allowed mints, per-trade and aggregate input caps, slippage ceiling, Jupiter program ID, route data/account metas, and all token-account authorities. Invoke the pinned Jupiter program only through QX and sign with the validated vault-authority PDA.
+- `execute_recovery_sell` (NOT IMPLEMENTED): recovery signer only; must sell an existing vault token balance into SOL only, enforce the separate recovery permission and exact mint allowlist, reject buy/withdraw/transfer instructions, enforce the slippage ceiling, and keep all proceeds in the same user's vault.
 - `withdraw_sol` / `withdraw_token`: owner signer only; destination must equal the recorded owner wallet or an explicitly owner-approved destination. No session key may withdraw or change destination.
 - Optional `close_vault`: owner signer only, after session revocation and zero balances.
 
