@@ -195,11 +195,10 @@ async function manualWalletSwap(){
  const inputMint=side==='buy'?solMint:mint,outputMint=side==='buy'?mint:solMint;
  const button=$('manualSwapBtn');button.disabled=true;
  try{
-  $('manualSwapMessage').textContent='Requesting a fresh Jupiter quote and unsigned transaction…';
-  const orderResponse=await fetch(apiUrl('/api/solana/order'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address})});
-  const order=await orderResponse.json().catch(()=>({}));if(!orderResponse.ok)throw Error(order.message||order.error||'Could not prepare swap');
-  const feeText=order.platformFee?('Platform fee: '+order.platformFee.feeBps+' bps; fee mint '+(order.feeMint||'shown by Jupiter')):('Jupiter fee rate: '+(order.feeBps??'not reported')+' bps');
-  const summary='Review in your wallet before signing.\\nAction: '+side.toUpperCase()+'\\nToken mint: '+mint+'\\nInput amount (raw units): '+amount+'\\nExpected output (raw units): '+(order.outAmount||'not supplied')+'\\nRouter: '+(order.router||'Jupiter')+'\\n'+feeText+'\\n\\nContinue to wallet signature?';
+  $('manualSwapMessage').textContent='Preparing a Jupiter V2 transaction with QX 0.50% input-token fee…';
+  const buildResponse=await fetch(apiUrl('/api/solana/build'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,slippageBps:50})});
+  const order=await buildResponse.json().catch(()=>({}));if(!buildResponse.ok)throw Error(order.message||order.error||'Could not prepare a fee-verified swap');
+  const summary='Review the exact transaction in your wallet before signing.\\nAction: '+side.toUpperCase()+'\\nToken mint: '+mint+'\\nInput amount (raw units): '+amount+'\\nQX platform fee: 50 bps (0.50%) in the input token.\\nSimulated compute units: '+(order.simulatedComputeUnits||'—')+'\\nPriority fee cap: '+(order.priorityFeeMicroLamports||'—')+' micro-lamports/CU.\\n\\nContinue to wallet signature?';
   if(!window.confirm(summary))throw Error('Swap cancelled before wallet signature.');
   $('manualSwapMessage').textContent='Waiting for your wallet to review and sign this exact transaction…';
   const bytes=Uint8Array.from(atob(order.transaction),c=>c.charCodeAt(0));
@@ -207,10 +206,14 @@ async function manualWalletSwap(){
   const signed=await wallet.provider.signTransaction(unsigned);
   if(!signed||typeof signed.serialize!=='function')throw Error('Wallet did not return a valid signed transaction');
   const signedTransaction=bytesToBase64(signed.serialize());
-  $('manualSwapMessage').textContent='Signature received. Submitting the signed order to Jupiter…';
-  const executeResponse=await fetch(apiUrl('/api/solana/execute'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({requestId:order.requestId,signedTransaction})});
-  const result=await executeResponse.json().catch(()=>({}));if(!executeResponse.ok)throw Error(result.message||result.error||'Jupiter did not confirm the swap');
-  $('manualSwapMessage').textContent='SWAP CONFIRMED · '+(result.signature||'Transaction confirmed')+' · Input '+(result.totalInputAmount||amount)+' · Output '+(result.totalOutputAmount||'—')+'.';
+  $('manualSwapMessage').textContent='Signature received. Sending once to Solana and waiting for finalized fee verification…';
+  const submitResponse=await fetch(apiUrl('/api/solana/submit'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({requestId:order.requestId,signedTransaction})});
+  const result=await submitResponse.json().catch(()=>({}));
+  if(!submitResponse.ok){
+   if(result.state==='unknown'||result.transactionFinalized)throw Error(result.message||'Transaction status requires reconciliation. Do not retry.');
+   throw Error(result.message||result.error||'Swap was not confirmed');
+  }
+  $('manualSwapMessage').textContent='SWAP FINALIZED · '+(result.signature||'Transaction confirmed')+' · QX fee received: '+(result.feeSettlement?.feeAmount||'verified')+' raw units.';
  }catch(error){
   $('manualSwapMessage').textContent=error.code===4001?'Wallet signing was rejected.':(error.message||'Swap failed. Check the wallet and transaction status before retrying.');
  }finally{updateManualSwapControls()}
