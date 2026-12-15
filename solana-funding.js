@@ -47,13 +47,18 @@ function verifyFundingReceipt({ transaction, expectedSignature, expectedSender, 
   if (!/^(0|[1-9][0-9]*)$/.test(String(expectedLamports))) fail('FUNDING_EXPECTED_AMOUNT_INVALID');
   const instructions = transaction.transaction.message.instructions;
   if (!Array.isArray(instructions)) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
-  const matches = instructions.filter(ix =>
-    ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer' &&
+  const systemTransfers = instructions.filter(ix => ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer');
+  const inner = Array.isArray(transaction.meta.innerInstructions) ? transaction.meta.innerInstructions : [];
+  const innerSystemTransfers = inner.flatMap(group => Array.isArray(group.instructions) ? group.instructions : [])
+    .filter(ix => ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer');
+  const matches = systemTransfers.filter(ix =>
     ix.parsed.info && ix.parsed.info.source === expectedSender &&
     ix.parsed.info.destination === expectedRecipient &&
     String(ix.parsed.info.lamports) === String(expectedLamports)
   );
-  if (matches.length !== 1) fail('FUNDING_TRANSFER_NOT_EXACTLY_MATCHED');
+  if (systemTransfers.length !== 1 || innerSystemTransfers.length !== 0 || matches.length !== 1) {
+    fail('FUNDING_TRANSFER_NOT_EXACTLY_MATCHED');
+  }
   return {
     verified: true,
     signature: expectedSignature,
