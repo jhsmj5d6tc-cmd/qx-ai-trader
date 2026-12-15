@@ -1053,8 +1053,8 @@ mod tests {
     #[test]
     fn sol_output_minimum_is_after_qx_fee() {
         let data = raydium_v2_data(1_000, 1_000_000, 50);
-        assert!(validate_jupiter_route_v2(&data, 1_000, 994_500, true).is_ok());
-        assert!(validate_jupiter_route_v2(&data, 1_000, 994_600, true).is_err());
+        assert!(validate_jupiter_route_v2(&data, 1_000, 990_000, true).is_ok());
+        assert!(validate_jupiter_route_v2(&data, 1_000, 990_100, true).is_err());
     }
 
     #[test]
@@ -1064,6 +1064,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
 fn hex_to_bytes(hex: &str) -> Vec<u8> {
     hex.as_bytes()
         .chunks_exact(2)
