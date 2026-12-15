@@ -87,3 +87,12 @@ Do not select a provider solely because it can generate a Solana key. Confirm su
 - Existing Solana swap code is wallet-approved and live execution is locked.
 - Telegram integration is not required for this product direction and must not be deployed as a dependency.
 - No managed signer provider has yet been configured. Therefore this branch must not create real wallets, sign transactions, or enable live trading yet.
+
+
+## Repository integration finding
+
+The existing execution worker is not yet compatible with this design: worker.js currently retrieves an encrypted session secret from Supabase, decrypts it in the worker process, and passes it to the chain adapter. That is explicitly not acceptable for the QX managed-wallet path. The Turnkey implementation must replace this with a signer reference lookup and a remote signing call; no wallet secret should be fetched or decrypted by the worker. Keep the existing worker path disabled for QX managed wallets until this refactor and tests are complete.
+
+The existing Solana Jupiter build module already assembles/simulates versioned transactions and supports adding a native SOL QX fee instruction. However, its current guard rejects account setup instructions and ATA creation. The first managed-wallet release must either use already-created token accounts and retain this restriction, or separately design and audit safe account setup; do not silently relax it.
+
+Turnkey's official Jupiter integration describes policy-checked signing of unsigned Jupiter transactions and transaction parsing, including program, token-mint, transfer-amount, and fee constraints. This validates the technical direction, but it does not mean QX's specific policies are already authored or tested.
