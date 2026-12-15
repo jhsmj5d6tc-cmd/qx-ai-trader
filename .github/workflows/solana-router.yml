@@ -48,10 +48,14 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings -A unexpected_cfgs
       - name: Install Solana SBF toolchain
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v3.0.4/install)"
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.2.2/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Rust toolchain required by Anchor 1.2.1 dependencies
+        run: rustup toolchain install 1.89.0
       - name: Build QX router SBF artifact (not deployable while ID is placeholder)
-        run: cargo build-sbf --manifest-path programs/qx-fee-router/Cargo.toml
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          RUSTUP_TOOLCHAIN=1.89.0 cargo build-sbf --manifest-path programs/qx-fee-router/Cargo.toml --tools-version v1.53 --arch v0
       - uses: actions/upload-artifact@v4
         with:
           name: qx-fee-router-sbf-prototype
