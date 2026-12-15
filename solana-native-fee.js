@@ -26,8 +26,8 @@ function calculateNativeSolFeeLamports(baseAmountLamports, feeBps = 50) {
     reject('NATIVE_SOL_FEE_INPUT_INVALID');
   }
   const base = BigInt(baseAmountLamports);
-  // Round up to the next lamport so the fee can never be below the configured rate.
-  const fee = (base * BigInt(feeBps) + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR;
+  // Round to the nearest lamport; sub-lamport fees are rejected rather than charged disproportionately.
+  const fee = (base * BigInt(feeBps) + BPS_DENOMINATOR / 2n) / BPS_DENOMINATOR;
   if (fee < 1n || fee >= base) reject('NATIVE_SOL_FEE_AMOUNT_INVALID');
   return fee.toString();
 }
