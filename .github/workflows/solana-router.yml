@@ -5,6 +5,7 @@ on:
     branches: [main, "fix/**", "feature/**", "security/**"]
     paths:
       - "programs/qx-fee-router/**"
+      - "programs/qx-vault/**"
       - "scripts/**"
       - "package.json"
       - "Anchor.toml"
@@ -15,6 +16,7 @@ on:
     branches: ["feature/**", "security/**"]
     paths:
       - "programs/qx-fee-router/**"
+      - "programs/qx-vault/**"
       - "scripts/**"
       - "package.json"
       - "Anchor.toml"
@@ -52,7 +54,7 @@ jobs:
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - name: Install Rust toolchain required by Anchor 1.2.1 dependencies
         run: rustup toolchain install 1.89.0
-      - name: Build QX router SBF artifact (not deployable while ID is placeholder)
+      - name: Build QX fee router SBF artifact (placeholder program ID; not deployable)
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           RUSTUP_TOOLCHAIN=1.89.0 cargo build-sbf --manifest-path programs/qx-fee-router/Cargo.toml --tools-version v1.53 --arch v0
@@ -60,5 +62,15 @@ jobs:
         with:
           name: qx-fee-router-sbf-prototype
           path: target/deploy/qx_fee_router.so
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build QX Vault SBF artifact (placeholder program ID; not deployable)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          RUSTUP_TOOLCHAIN=1.89.0 cargo build-sbf --manifest-path programs/qx-vault/Cargo.toml --tools-version v1.53 --arch v0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qx-vault-sbf-prototype
+          path: target/deploy/qx_vault.so
           if-no-files-found: error
           retention-days: 7
