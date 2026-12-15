@@ -1,11 +1,11 @@
 use anchor_lang::prelude::*;
-use sha2::{Digest, Sha256};
 use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
     program::invoke,
     pubkey::pubkey,
     system_program,
 };
+use sha2::{Digest, Sha256};
 
 // This program is a Devnet-only prototype until it has a separately generated
 // program keypair, an independent audit, and a controlled Devnet integration test.
