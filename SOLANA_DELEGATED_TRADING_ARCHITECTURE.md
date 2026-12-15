@@ -112,3 +112,7 @@ node scripts/verify-lazorkit-v2-devnet.js
 ```
 
 This utility establishes deployment identity only when the source-build hash is independently reproducible; it does not replace audit review or Devnet execution tests.
+
+### Verifier parser and regression coverage
+
+The loader-state parsing is isolated in `solana-lazorkit-verifier.js` and covered by `test-solana-lazorkit-verifier.js`. Tests cover Program → ProgramData linkage, executable/owner checks, loader-state tags, immutable and upgrade-authority ProgramData layouts, executable hashing, malformed option tags, truncation, and missing executable bytes. These are parser regression tests only; they do not claim that the commercial program is deployed or source-matched.
