@@ -15,6 +15,7 @@ const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAM
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
 const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
+const { findExistingFeeTokenAccount } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
@@ -139,8 +140,9 @@ const SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS = (() => {
     ? configured : DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS;
 })();
 // Keep wallet-approved live swaps hard-locked until QX's 0.50% fee is
-// included in the signed transaction and verified on-chain. The environment
-// flag alone must never bypass this release gate.
+// included in the signed transaction and verified on-chain. Fee-account
+// discovery may select only an already-existing QX-owned token account; it
+// never creates token accounts. The environment flag cannot bypass this gate.
 const SOLANA_QX_FEE_SETTLEMENT_READY = false;
 const MANUAL_SOLANA_SWAP_ENABLED =
   process.env.MANUAL_SOLANA_SWAP_ENABLED === 'true' &&
@@ -167,16 +169,6 @@ const TOKEN_PROGRAMS = new Set([
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 ]);
 
-// Configure pre-created SPL token accounts owned by the Solana fee wallet.
-// Example: SOLANA_FEE_ACCOUNTS='{"So11111111111111111111111111111111111111112":"<token-account>"}'
-// Each account is verified against the RPC on every build. Never put secrets here.
-let SOLANA_FEE_ACCOUNTS = {};
-try {
-  const parsed = JSON.parse(process.env.SOLANA_FEE_ACCOUNTS || '{}');
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) SOLANA_FEE_ACCOUNTS = parsed;
-} catch (_) {
-  console.error('Invalid SOLANA_FEE_ACCOUNTS JSON. Solana fee builds will fail closed.');
-}
 
 app.disable('x-powered-by');
 // GitHub Pages hosts the static UI separately from this Node API. Allow only
@@ -598,10 +590,6 @@ function isHexData(value) {
 function validUnsignedAmount(value) {
   return typeof value === 'string' && /^[1-9][0-9]{0,39}$/.test(value);
 }
-function feeAccountForMint(mint) {
-  const account = SOLANA_FEE_ACCOUNTS[mint];
-  return validSolanaAddress(account) ? account : null;
-}
 
 function encodeBase58(bytes) {
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -646,6 +634,16 @@ async function rpcRequest(url, method, params) {
   const payload = await response.json();
   if (payload.error) throw new Error(payload.error.message || 'RPC_ERROR');
   return payload.result;
+}
+
+async function findSolanaFeeTokenAccount(mint, commitment = 'confirmed') {
+  return findExistingFeeTokenAccount({
+    rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
+    feeWallet: OWNER_FEE_WALLETS.solana,
+    mint,
+    tokenPrograms: TOKEN_PROGRAMS,
+    commitment
+  });
 }
 
 async function verifySolanaFeeTokenAccount(accountAddress, expectedMint, commitment = 'confirmed') {
@@ -693,19 +691,18 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
   }
 
   const inspect = async mint => {
-    const account = feeAccountForMint(mint);
-    if (!account) return { configured: false, valid: false, reason: 'FEE_ACCOUNT_NOT_CONFIGURED' };
     if (!validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
-      return { configured: true, valid: false, reason: 'QX_FEE_WALLET_NOT_CONFIGURED' };
+      return { configured: false, valid: false, reason: 'QX_FEE_WALLET_NOT_CONFIGURED' };
     }
     try {
-      await verifySolanaFeeTokenAccount(account, mint);
+      await findSolanaFeeTokenAccount(mint);
       return { configured: true, valid: true, reason: null };
     } catch (error) {
       const allowedReasons = new Set([
         'FEE_TOKEN_ACCOUNT_NOT_FOUND',
         'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
         'FEE_TOKEN_ACCOUNT_DATA_INVALID',
+        'FEE_TOKEN_ACCOUNT_RESPONSE_INVALID',
         'INVALID_SOLANA_ADDRESS_BYTES',
         'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
         'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH',
@@ -715,7 +712,8 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
       return {
         configured: true,
         valid: false,
-        reason: allowedReasons.has(error.message) ? error.message : 'FEE_ACCOUNT_RPC_UNAVAILABLE'
+        reason: allowedReasons.has(error.code || error.message)
+          ? (error.code || error.message) : 'FEE_ACCOUNT_RPC_UNAVAILABLE'
       };
     }
   };
@@ -2887,7 +2885,6 @@ app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
   if (pending.feeBps !== 50 || !validSolanaAddress(pending.feeMint) ||
       !validSolanaAddress(pending.feeAccount) ||
       !validUnsignedAmount(pending.feeBaseAmount) ||
-      feeAccountForMint(pending.feeMint) !== pending.feeAccount ||
       !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
     return res.status(422).json({ error: 'SOLANA_ORDER_FEE_METADATA_INVALID' });
   }
@@ -3088,12 +3085,10 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
   // First implementation supports an input-mint fee account only. This makes
   // the 50 bps base amount exact and avoids guessing an output amount.
   const feeMint = inputMint;
-  const feeAccount = feeAccountForMint(feeMint);
-  if (!feeAccount) {
-    return res.status(422).json({ error: 'QX_FEE_ACCOUNT_NOT_CONFIGURED_FOR_INPUT_MINT' });
-  }
 
   try {
+    const feeAccountInfo = await findSolanaFeeTokenAccount(feeMint);
+    const feeAccount = feeAccountInfo.account;
     await verifySolanaFeeTokenAccount(feeAccount, feeMint);
     const params = new URLSearchParams({
       inputMint,
