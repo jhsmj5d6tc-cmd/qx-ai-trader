@@ -15,7 +15,7 @@ const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAM
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
 const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
-const { findExistingFeeTokenAccount } = require('./solana-fee-account-discovery');
+const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
@@ -647,16 +647,20 @@ async function findSolanaFeeTokenAccount(mint, commitment = 'confirmed') {
 }
 
 async function verifySolanaFeeTokenAccount(accountAddress, expectedMint, commitment = 'confirmed') {
+  if (!validSolanaAddress(accountAddress) || !validSolanaAddress(expectedMint) ||
+      !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+    throw new Error('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  }
   const result = await rpcRequest(SOLANA_RPC_URL, 'getAccountInfo', [accountAddress, { encoding: 'base64', commitment }]);
   const value = result && result.value;
-  if (!value || !Array.isArray(value.data) || typeof value.data[0] !== 'string') {
-    throw new Error('FEE_TOKEN_ACCOUNT_NOT_FOUND');
-  }
-  if (!TOKEN_PROGRAMS.has(value.owner)) throw new Error('FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
-  const raw = Buffer.from(value.data[0], 'base64');
-  const inspection = inspectFeeTokenAccountData(raw, expectedMint, OWNER_FEE_WALLETS.solana);
-  if (!inspection.valid) throw new Error(inspection.reason);
-  return { account: accountAddress, mint: expectedMint, owner: OWNER_FEE_WALLETS.solana, tokenProgram: value.owner };
+  if (!value) throw new Error('FEE_TOKEN_ACCOUNT_NOT_FOUND');
+  return inspectExistingFeeTokenAccountInfo({
+    accountAddress,
+    accountInfo: value,
+    expectedMint,
+    feeWallet: OWNER_FEE_WALLETS.solana,
+    tokenPrograms: TOKEN_PROGRAMS
+  });
 }
 
 app.get('/api/status', (_req, res) => {
