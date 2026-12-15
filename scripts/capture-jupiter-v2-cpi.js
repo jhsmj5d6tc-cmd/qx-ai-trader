@@ -7,11 +7,13 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { Keypair, PublicKey } = require('@solana/web3.js');
+const crypto = require('node:crypto');
+const { PublicKey } = require('@solana/web3.js');
 
 const API_BASE = 'https://api.jup.ag/swap/v2/build';
 const WSOL = 'So11111111111111111111111111111111111111112';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const LAZORKIT_V2_DEVNET_PROGRAM = new PublicKey('57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv');
 
 function fail(message) {
   process.stderr.write(message + '\n');
@@ -104,8 +106,11 @@ async function main() {
     if (taker !== configuredTaker) throw new Error('JUPITER_TAKER must use canonical base58 encoding');
     takerSource = 'JUPITER_TAKER public address';
   } else {
-    taker = Keypair.generate().publicKey.toBase58();
-    takerSource = 'generated unfunded public key';
+    const userSeed = crypto.createHash('sha256').update('QX AI Trader LazorKit V2 Devnet CPI capture fixture').digest();
+    const [walletPda] = PublicKey.findProgramAddressSync([Buffer.from('lk2:wallet'), userSeed], LAZORKIT_V2_DEVNET_PROGRAM);
+    const [vaultPda] = PublicKey.findProgramAddressSync([Buffer.from('lk2:vault'), walletPda.toBuffer()], LAZORKIT_V2_DEVNET_PROGRAM);
+    taker = vaultPda.toBase58();
+    takerSource = 'deterministic, uncreated LazorKit V2 Devnet vault PDA fixture';
   }
   const captures = [];
   captures.push(await capture({
@@ -129,7 +134,7 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   const outFile = path.join(outDir, 'jupiter-v2-build-capture-' + Date.now() + '.json');
   fs.writeFileSync(outFile, JSON.stringify({
-    purpose: 'Read-only Jupiter V2 /build instruction-schema capture; not a transaction or CPI safety proof.',
+    purpose: 'Read-only Jupiter V2 /build instruction-schema capture using a deterministic, uncreated LazorKit V2 Devnet vault PDA fixture; not a transaction or CPI safety proof.',
     network: 'Jupiter production API / Solana mainnet routing',
     routingRestriction: process.env.JUPITER_DEXES || 'Raydium',
     taker,
