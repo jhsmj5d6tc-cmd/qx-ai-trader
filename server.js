@@ -10,11 +10,12 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
-const { Connection, VersionedTransaction } = require('@solana/web3.js');
+const { Connection, SystemProgram, VersionedTransaction } = require('@solana/web3.js');
 const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
 const { feeMatchesBps } = require('./solana-fees');
+const { buildNativeSolFeeInstruction, calculateNativeSolFeeLamports, verifyNativeSolFeeSettlement } = require('./solana-native-fee');
 const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
 
@@ -689,48 +690,54 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
     return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
   }
   const { inputMint, outputMint } = req.body || {};
+  const solMint = 'So11111111111111111111111111111111111111112';
   if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) ||
-      inputMint === outputMint) {
-    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+      inputMint === outputMint || ![inputMint, outputMint].includes(solMint)) {
+    return res.status(400).json({ error: 'INVALID_NATIVE_SOL_SWAP_PAIR' });
   }
-
-  const inspect = async mint => {
-    if (!validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
-      return { configured: false, valid: false, reason: 'QX_FEE_WALLET_NOT_CONFIGURED' };
-    }
+  if (!validSolanaAddress(OWNER_FEE_WALLETS.solana) ||
+      OWNER_FEE_WALLETS.solana === req.walletSession.address) {
+    return res.json({
+      network: 'solana', feeType: 'native_sol', feeBps: PLATFORM_FEE_BPS,
+      ready: false, reason: 'QX_NATIVE_SOL_FEE_WALLET_NOT_CONFIGURED'
+    });
+  }
+  const isBuy = inputMint === solMint;
+  let userWsolAccount = null;
+  if (isBuy) {
     try {
-      await findSolanaFeeTokenAccount(mint);
-      return { configured: true, valid: true, reason: null };
+      const existing = await findExistingFeeTokenAccount({
+        rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
+        feeWallet: req.walletSession.address,
+        mint: solMint,
+        tokenPrograms: TOKEN_PROGRAMS
+      });
+      userWsolAccount = existing.account;
     } catch (error) {
-      const allowedReasons = new Set([
-        'FEE_TOKEN_ACCOUNT_NOT_FOUND',
-        'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
-        'FEE_TOKEN_ACCOUNT_DATA_INVALID',
-        'FEE_TOKEN_ACCOUNT_RESPONSE_INVALID',
-        'INVALID_SOLANA_ADDRESS_BYTES',
-        'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
-        'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH',
-        'FEE_TOKEN_ACCOUNT_FROZEN',
-        'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED'
-      ]);
-      return {
-        configured: true,
-        valid: false,
-        reason: allowedReasons.has(error.code || error.message)
-          ? (error.code || error.message) : 'FEE_ACCOUNT_RPC_UNAVAILABLE'
-      };
+      const reason = error.code || error.message || 'USER_WSOL_ACCOUNT_UNAVAILABLE';
+      return res.json({
+        network: 'solana', feeType: 'native_sol', feeBps: PLATFORM_FEE_BPS,
+        side: 'buy', ready: false, reason,
+        userWsolAccountRequired: true, userWsolAccountPresent: false,
+        accountCreation: 'disabled'
+      });
     }
-  };
-
-  const [input, output] = await Promise.all([inspect(inputMint), inspect(outputMint)]);
-  const selected = input.valid ? inputMint : null;
+  }
   return res.json({
     network: 'solana',
-    platformFeeBps: PLATFORM_FEE_BPS,
-    ready: Boolean(selected),
-    feeMint: selected,
-    input,
-    output
+    feeType: 'native_sol',
+    feeBps: PLATFORM_FEE_BPS,
+    feeWallet: OWNER_FEE_WALLETS.solana,
+    side: isBuy ? 'buy' : 'sell',
+    ready: true,
+    userWsolAccountRequired: isBuy,
+    userWsolAccountPresent: isBuy,
+    userWsolAccount: userWsolAccount || null,
+    sellFeeBasis: isBuy ? null : 'minimum_native_SOL_output',
+    accountCreation: 'disabled',
+    note: isBuy
+      ? '0.50% is transferred in native SOL in addition to the swap input. An existing user wSOL account is required; no account is created.'
+      : '0.50% is transferred in native SOL based on the quoted minimum SOL output, so the fee never exceeds 0.50% of actual SOL proceeds.'
   });
 });
 
@@ -2886,10 +2893,11 @@ app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
       typeof pending.originalTransaction !== 'string') {
     return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
   }
-  if (pending.feeBps !== 50 || !validSolanaAddress(pending.feeMint) ||
-      !validSolanaAddress(pending.feeAccount) ||
+  if (pending.feeBps !== 50 || pending.feeMint !== SystemProgram.programId.toBase58() ||
+      pending.feeAccount !== OWNER_FEE_WALLETS.solana ||
       !validUnsignedAmount(pending.feeBaseAmount) ||
-      !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+      !validSolanaAddress(OWNER_FEE_WALLETS.solana) ||
+      pending.wallet === pending.feeAccount) {
     return res.status(422).json({ error: 'SOLANA_ORDER_FEE_METADATA_INVALID' });
   }
 
@@ -2900,7 +2908,7 @@ app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
       Buffer.from(pending.originalTransaction, 'base64'),
       req.walletSession.address
     );
-    await verifySolanaFeeTokenAccount(pending.feeAccount, pending.feeMint, 'confirmed');
+    calculateNativeSolFeeLamports(pending.feeBaseAmount, pending.feeBps);
   } catch (error) {
     return res.status(422).json({
       error: error.code || error.message || 'SIGNED_TRANSACTION_VALIDATION_FAILED'
@@ -2970,16 +2978,15 @@ app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
         result = { ...result, transactionFinalized: true, reason: 'SOLANA_TRANSACTION_FAILED' };
       } else {
         try {
-          await verifySolanaFeeTokenAccount(pending.feeAccount, pending.feeMint, 'finalized');
-          const settlement = verifyQxFeeSettlement({
+          const feeAmountLamports = calculateNativeSolFeeLamports(pending.feeBaseAmount, pending.feeBps);
+          const settlement = verifyNativeSolFeeSettlement({
             transaction,
-            feeAccount: pending.feeAccount,
-            feeMint: pending.feeMint,
-            feeWallet: OWNER_FEE_WALLETS.solana,
-            baseAmount: pending.feeBaseAmount,
+            feeWallet: pending.feeAccount,
+            feePayer: pending.wallet,
+            baseAmountLamports: pending.feeBaseAmount,
+            feeAmountLamports,
             feeBps: pending.feeBps,
-            finalized: true,
-            feeAccountOwnerVerified: true
+            finalized: true
           });
           finalState = 'succeeded';
           httpStatus = 200;
@@ -3068,65 +3075,80 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
   if (!MANUAL_SOLANA_SWAP_ENABLED) {
     return res.status(503).json({
       error: 'LIVE_TRADING_NOT_ENABLED',
-      message: 'Solana execution remains locked until finalized QX fee settlement and wallet execution checks pass.'
+      message: 'Solana execution remains locked until finalized native SOL fee settlement and wallet execution checks pass.'
     });
   }
   const { inputMint, outputMint, amount, taker } = req.body || {};
   const slippageBps = req.body && req.body.slippageBps !== undefined
     ? Number(req.body.slippageBps) : 50;
+  const solMint = 'So11111111111111111111111111111111111111112';
   if (!sessionOwnsNetworkWallet(req, 'solana', taker)) {
     return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   }
   if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) ||
       inputMint === outputMint || !validUnsignedAmount(amount) ||
-      !Number.isInteger(slippageBps) || slippageBps < 1 || slippageBps > 500) {
-    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+      !Number.isInteger(slippageBps) || slippageBps < 1 || slippageBps > 500 ||
+      ![inputMint, outputMint].includes(solMint)) {
+    return res.status(400).json({ error: 'INVALID_NATIVE_SOL_SWAP_PARAMETERS' });
   }
-  if (!JUPITER_API_KEY) {
-    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING' });
+  if (!validSolanaAddress(OWNER_FEE_WALLETS.solana) ||
+      OWNER_FEE_WALLETS.solana === taker) {
+    return res.status(503).json({ error: 'QX_NATIVE_SOL_FEE_WALLET_NOT_CONFIGURED' });
   }
+  if (!JUPITER_API_KEY) return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING' });
 
-  // First implementation supports an input-mint fee account only. This makes
-  // the 50 bps base amount exact and avoids guessing an output amount.
-  const feeMint = inputMint;
-
+  const isBuy = inputMint === solMint;
   try {
-    const feeAccountInfo = await findSolanaFeeTokenAccount(feeMint);
-    const feeAccount = feeAccountInfo.account;
-    await verifySolanaFeeTokenAccount(feeAccount, feeMint);
+    // Do not create or wrap any token account. SOL-input buys are allowed only
+    // when the connected wallet already owns a valid wSOL token account.
+    if (isBuy) {
+      await findExistingFeeTokenAccount({
+        rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
+        feeWallet: taker,
+        mint: solMint,
+        tokenPrograms: TOKEN_PROGRAMS
+      });
+    }
+
     const params = new URLSearchParams({
       inputMint,
       outputMint,
       amount,
       taker,
       slippageBps: String(slippageBps),
-      platformFeeBps: String(PLATFORM_FEE_BPS),
-      feeAccount,
+      wrapAndUnwrapSol: 'false',
       transactionVersion: '0'
     });
+    if (!isBuy) params.set('nativeDestinationAccount', taker);
     const upstream = await fetch('https://api.jup.ag/swap/v2/build?' + params.toString(), {
       headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
       signal: AbortSignal.timeout(20_000)
     });
     const build = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status });
+    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status });
+    if (build.inputMint !== inputMint || build.outputMint !== outputMint ||
+        build.inAmount !== amount || !validUnsignedAmount(build.outAmount) ||
+        !validUnsignedAmount(build.otherAmountThreshold) ||
+        BigInt(build.otherAmountThreshold) > BigInt(build.outAmount)) {
+      return res.status(502).json({ error: 'JUPITER_QUOTE_RESPONSE_INVALID' });
     }
 
-    const feeAccountIncluded = Boolean(
-      build.swapInstruction &&
-      Array.isArray(build.swapInstruction.accounts) &&
-      build.swapInstruction.accounts.some(account => account && account.pubkey === feeAccount)
-    );
-    if (!feeAccountIncluded) {
-      return res.status(502).json({ error: 'JUPITER_FEE_ACCOUNT_NOT_IN_TRANSACTION' });
-    }
-
+    // Buy fee basis is exact SOL input. Sell fee basis is the guaranteed
+    // minimum native-SOL output after slippage, never the optimistic quote.
+    const feeBaseAmount = isBuy ? amount : build.otherAmountThreshold;
+    const nativeFee = buildNativeSolFeeInstruction({
+      taker,
+      feeWallet: OWNER_FEE_WALLETS.solana,
+      baseAmountLamports: feeBaseAmount,
+      feeBps: PLATFORM_FEE_BPS
+    });
     const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
     const assembled = await assembleAndSimulateJupiterBuild({
       build,
       taker,
       connection,
+      nativeFee,
+      feePlacement: isBuy ? 'before_swap' : 'after_swap',
       maxComputeUnitPriceMicroLamports: SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS
     });
     const requestId = crypto.randomUUID();
@@ -3136,16 +3158,20 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       p_wallet: taker,
       p_original_transaction: assembled.serializedTransaction,
       p_expires_at: expiresAt.toISOString(),
-      p_fee_account: feeAccount,
-      p_fee_mint: feeMint,
-      p_fee_base_amount: amount,
+      p_fee_account: OWNER_FEE_WALLETS.solana,
+      p_fee_mint: SystemProgram.programId.toBase58(),
+      p_fee_base_amount: feeBaseAmount,
       p_fee_bps: PLATFORM_FEE_BPS
     });
     return res.json({
       requestId,
       transaction: assembled.serializedTransaction,
+      feeType: 'native_sol',
       feeBps: PLATFORM_FEE_BPS,
-      feeMint,
+      feeAmountLamports: nativeFee.feeLamports,
+      feeBaseAmountLamports: feeBaseAmount,
+      feeBasis: isBuy ? 'exact_sol_input' : 'minimum_sol_output_after_slippage',
+      feeWallet: OWNER_FEE_WALLETS.solana,
       simulatedComputeUnits: assembled.simulatedComputeUnits,
       computeUnitLimit: assembled.computeUnitLimit,
       priorityFeeMicroLamports: assembled.priorityFeeMicroLamports,
@@ -3154,7 +3180,7 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       requiresWalletSignature: true
     });
   } catch (error) {
-    console.error('Solana Jupiter build failed:', error.code || error.message);
+    console.error('Solana native-fee build failed:', error.code || error.message);
     const code = error.code || error.message;
     const clientErrors = new Set([
       'FEE_TOKEN_ACCOUNT_NOT_FOUND',
@@ -3165,6 +3191,9 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH',
       'FEE_TOKEN_ACCOUNT_FROZEN',
       'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED',
+      'NATIVE_SOL_FEE_INPUT_INVALID',
+      'NATIVE_SOL_FEE_AMOUNT_INVALID',
+      'NATIVE_SOL_FEE_SELF_TRANSFER',
       'JUPITER_BUILD_SIMULATION_FAILED',
       'JUPITER_BUILD_SIMULATION_UNITS_INVALID',
       'JUPITER_BUILD_SIMULATION_UNAVAILABLE',
@@ -3172,10 +3201,15 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       'JUPITER_BUILD_INSTRUCTION_INVALID',
       'JUPITER_BUILD_COMPUTE_BUDGET_INVALID',
       'JUPITER_BUILD_BLOCKHASH_INVALID',
-      'JUPITER_BUILD_UNEXPECTED_SIGNERS'
+      'JUPITER_BUILD_UNEXPECTED_SIGNERS',
+      'JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED',
+      'JUPITER_BUILD_NATIVE_FEE_INVALID'
     ]);
     return res.status(503).json({
-      error: clientErrors.has(code) ? code : 'SOLANA_BUILD_UNAVAILABLE'
+      error: clientErrors.has(code) ? code : 'SOLANA_BUILD_UNAVAILABLE',
+      message: code === 'FEE_TOKEN_ACCOUNT_NOT_FOUND'
+        ? 'Your wallet has no existing wSOL account. No account was created; this SOL-input buy cannot proceed.'
+        : undefined
     });
   }
 });
