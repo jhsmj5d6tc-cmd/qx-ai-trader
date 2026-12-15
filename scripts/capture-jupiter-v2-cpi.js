@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+'use strict';
+
+// Read-only Jupiter V2 /build capture for CPI schema research.
+// Uses a fresh, unfunded taker keypair; the secret key is never written or logged.
+// This does NOT submit transactions or prove a route is executable by the QX router.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { Keypair } = require('@solana/web3.js');
+
+const API_BASE = 'https://api.jup.ag/swap/v2/build';
+const WSOL = 'So11111111111111111111111111111111111111112';
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+function fail(message) {
+  process.stderr.write(message + '\n');
+  process.exitCode = 1;
+}
+
+function assertInstruction(ix, label) {
+  if (!ix || typeof ix.programId !== 'string' || !Array.isArray(ix.accounts) ||
+      typeof ix.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(ix.data)) {
+    throw new Error(label + ' is missing or has an unexpected shape');
+  }
+  for (const [index, account] of ix.accounts.entries()) {
+    if (!account || typeof account.pubkey !== 'string' ||
+        typeof account.isSigner !== 'boolean' || typeof account.isWritable !== 'boolean') {
+      throw new Error(label + ' account[' + index + '] has an unexpected shape');
+    }
+  }
+}
+
+async function capture({ inputMint, outputMint, amount, taker, label }) {
+  const url = new URL(API_BASE);
+  for (const [key, value] of Object.entries({
+    inputMint, outputMint, amount, taker,
+    slippageBps: '50',
+    wrapAndUnwrapSol: 'true',
+    transactionVersion: '1',
+    maxAccounts: '30'
+  })) url.searchParams.set(key, value);
+
+  const headers = { accept: 'application/json' };
+  if (process.env.JUPITER_API_KEY) headers['x-api-key'] = process.env.JUPITER_API_KEY;
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  const raw = await response.text();
+  if (!response.ok) {
+    throw new Error(label + ' /build returned HTTP ' + response.status + ': ' + raw.slice(0, 1000));
+  }
+
+  let build;
+  try { build = JSON.parse(raw); }
+  catch (_) { throw new Error(label + ' /build returned invalid JSON'); }
+
+  assertInstruction(build.swapInstruction, label + '.swapInstruction');
+  const lists = ['computeBudgetInstructions', 'setupInstructions', 'otherInstructions'];
+  for (const field of lists) {
+    if (!Array.isArray(build[field])) throw new Error(label + '.' + field + ' is not an array');
+    build[field].forEach((ix, index) => assertInstruction(ix, label + '.' + field + '[' + index + ']'));
+  }
+  if (build.cleanupInstruction) assertInstruction(build.cleanupInstruction, label + '.cleanupInstruction');
+  if (build.tipInstruction) assertInstruction(build.tipInstruction, label + '.tipInstruction');
+
+  return {
+    label,
+    capturedAt: new Date().toISOString(),
+    endpoint: '/swap/v2/build',
+    request: { inputMint, outputMint, amount, taker, slippageBps: 50, transactionVersion: '1', maxAccounts: 30 },
+    response: {
+      router: build.router ?? null,
+      inputMint: build.inputMint ?? null,
+      outputMint: build.outputMint ?? null,
+      inAmount: build.inAmount ?? null,
+      outAmount: build.outAmount ?? null,
+      otherAmountThreshold: build.otherAmountThreshold ?? null,
+      swapMode: build.swapMode ?? null,
+      computeUnitPrice: build.computeUnitPrice ?? null,
+      computeBudgetInstructions: build.computeBudgetInstructions,
+      setupInstructions: build.setupInstructions,
+      swapInstruction: build.swapInstruction,
+      cleanupInstruction: build.cleanupInstruction ?? null,
+      otherInstructions: build.otherInstructions,
+      tipInstruction: build.tipInstruction ?? null,
+      addressesByLookupTableAddress: build.addressesByLookupTableAddress ?? {},
+      blockhashWithMetadata: build.blockhashWithMetadata ?? null
+    }
+  };
+}
+
+async function main() {
+  // The generated taker is deliberately unfunded. This is an API schema capture only.
+  const taker = Keypair.generate().publicKey.toBase58();
+  const captures = [];
+  captures.push(await capture({
+    label: 'sol-to-usdc',
+    inputMint: WSOL,
+    outputMint: USDC,
+    amount: '10000000', // 0.01 SOL
+    taker
+  }));
+  // Jupiter's public keyless tier is limited; pace the second request conservatively.
+  await new Promise(resolve => setTimeout(resolve, 2200));
+  captures.push(await capture({
+    label: 'usdc-to-sol',
+    inputMint: USDC,
+    outputMint: WSOL,
+    amount: '1000000', // 1 USDC
+    taker
+  }));
+
+  const outDir = path.join(process.cwd(), 'artifacts', 'jupiter-cpi-captures');
+  fs.mkdirSync(outDir, { recursive: true });
+  const outFile = path.join(outDir, 'jupiter-v2-build-capture-' + Date.now() + '.json');
+  fs.writeFileSync(outFile, JSON.stringify({
+    purpose: 'Read-only Jupiter V2 /build instruction-schema capture; not a transaction or CPI safety proof.',
+    network: 'Jupiter production API / Solana mainnet routing',
+    taker,
+    captures
+  }, null, 2) + '\n', { mode: 0o600 });
+  process.stdout.write('Saved instruction captures to ' + outFile + '\n');
+  process.stdout.write('No transaction was signed or submitted. Inspect discriminator, account order, flags, and setup/cleanup before any CPI implementation.\n');
+}
+
+main().catch(error => fail(error.message));
