@@ -2958,11 +2958,11 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
     });
     result = await upstream.json().catch(() => ({}));
     if (upstream.ok && result.status === 'Success' && Number(result.code) === 0 &&
-        typeof result.signature === 'string' && result.signature.length >= 80) {
+        typeof result.signature === 'string' && result.signature === txSignature) {
       finalState = 'succeeded';
       httpStatus = 200;
     } else if (upstream.ok && result.status === 'Failed' &&
-        typeof result.signature === 'string' && result.signature.length >= 80) {
+        typeof result.signature === 'string' && result.signature === txSignature) {
       finalState = 'failed';
       httpStatus = 422;
     } else {
