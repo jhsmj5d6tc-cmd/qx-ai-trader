@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/qx-fee-router"]
+members = ["programs/qx-fee-router", "programs/qx-vault"]
 resolver = "2"
 
 [workspace.package]
