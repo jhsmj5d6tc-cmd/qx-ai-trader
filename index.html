@@ -7,7 +7,7 @@
 <title>QX AI TRADER</title>
 <style>
 :root{color-scheme:dark;--bg:#080811;--panel:#11111f;--panel2:#19172b;--line:#29263d;--purple:#9b70ff;--muted:#a5a1b7;--green:#39d7a1;--white:#fff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#21163b 0,transparent 48%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{max-width:760px;margin:auto;padding:0 18px}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand{font-size:21px;font-weight:850;letter-spacing:1.3px}.brand span{color:var(--purple)}.pill{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:8px 11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}main{padding:30px 0 48px}.intro{text-align:center;margin:8px 0 25px}.intro h1{font-size:27px;margin:0 0 8px;letter-spacing:.3px}.intro p{margin:0;color:var(--muted);font-size:13px}.panel{background:linear-gradient(145deg,#151326,#10101a);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}.panel-title{font-size:13px;font-weight:750;margin-bottom:16px}.field{display:flex;flex-direction:column;gap:8px;margin:12px 0}.field label{font-size:10px;letter-spacing:.7px;color:var(--muted)}select,input{width:100%;background:#0b0b15;color:white;border:1px solid #343049;border-radius:10px;padding:14px 13px;min-width:0;outline:none}select:focus,input:focus{border-color:var(--purple)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btn{width:100%;border:0;border-radius:11px;padding:15px 16px;font-size:12px;font-weight:800;letter-spacing:.3px}.primary{background:linear-gradient(100deg,#8654ee,#a276ff);color:white}.muted-btn{background:#262338;color:#fff;border:1px solid #39344f}.btn:disabled{opacity:.45;cursor:not-allowed}.wallet-summary{border:1px solid var(--line);background:#0b0b14;border-radius:11px;padding:13px;margin-top:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:11px}.wallet-summary span:first-child{color:var(--muted)}.message{min-height:18px;color:#c9b8ff;font-size:11px;line-height:1.6;margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat{background:#0c0c16;border:1px solid var(--line);border-radius:13px;padding:15px}.stat-label{font-size:10px;color:var(--muted);margin-bottom:9px}.stat-value{font-size:22px;font-weight:800}.notice{font-size:11px;color:var(--muted);line-height:1.65;text-align:center;margin:18px 8px 0}footer{text-align:center;border-top:1px solid var(--line);padding:20px;color:#77738a;font-size:10px}.hidden{display:none!important}@media(max-width:480px){.app{padding:0 13px}header{height:66px}.brand{font-size:19px}.intro h1{font-size:24px}.panel{padding:16px}.stat-value{font-size:20px}}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#21163b 0,transparent 48%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{max-width:760px;margin:auto;padding:0 18px}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand{font-size:21px;font-weight:850;letter-spacing:1.3px}.brand span{color:var(--purple)}.pill{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:8px 11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}main{padding:30px 0 48px}.intro{text-align:center;margin:8px 0 25px}.intro h1{font-size:27px;margin:0 0 8px;letter-spacing:.3px}.intro p{margin:0;color:var(--muted);font-size:13px}.panel{background:linear-gradient(145deg,#151326,#10101a);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}.panel-title{font-size:13px;font-weight:750;margin-bottom:16px}.field{display:flex;flex-direction:column;gap:8px;margin:12px 0}.field label{font-size:10px;letter-spacing:.7px;color:var(--muted)}select,input{width:100%;background:#0b0b15;color:white;border:1px solid #343049;border-radius:10px;padding:14px 13px;min-width:0;outline:none}select:focus,input:focus{border-color:var(--purple)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btn{width:100%;border:0;border-radius:11px;padding:15px 16px;font-size:12px;font-weight:800;letter-spacing:.3px}.primary{background:linear-gradient(100deg,#8654ee,#a276ff);color:white}.muted-btn{background:#262338;color:#fff;border:1px solid #39344f}.btn:disabled{opacity:.45;cursor:not-allowed}.wallet-summary{border:1px solid var(--line);background:#0b0b14;border-radius:11px;padding:13px;margin-top:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:11px}.wallet-summary span:first-child{color:var(--muted)}.message{min-height:18px;color:#c9b8ff;font-size:11px;line-height:1.6;margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat{background:#0c0c16;border:1px solid var(--line);border-radius:13px;padding:15px}.stat-label{font-size:10px;color:var(--muted);margin-bottom:9px}.stat-value{font-size:22px;font-weight:800}.stat-value.positive{color:#39d7a1}.stat-value.negative{color:#ff5b68}.notice{font-size:11px;color:var(--muted);line-height:1.65;text-align:center;margin:18px 8px 0}footer{text-align:center;border-top:1px solid var(--line);padding:20px;color:#77738a;font-size:10px}.hidden{display:none!important}@media(max-width:480px){.app{padding:0 13px}header{height:66px}.brand{font-size:19px}.intro h1{font-size:24px}.panel{padding:16px}.stat-value{font-size:20px}}
 </style>
 
 </head>
@@ -237,7 +237,66 @@ function renderPaper(d){
  const count=Number(d&&d.totalTradeCount),equity=Number(d&&d.equityUsd),pnl=Number(d&&d.totalPnlUsd),cash=Number(d&&d.cashUsd);
  if(Number.isFinite(count))$('paperTradeCount').textContent=String(count);
  if(Number.isFinite(equity))$('paperEquity').textContent='$'+equity.toFixed(2);
- if(Number.isFinite(pnl))$('paperPnl').textContent=(pnl>=0?'+':'')+'$'+pnl.toFixed(2);
+ if(Number.isFinite(pnl)){const pnlNode=$('paperPnl');pnlNode.textContent=(pnl>0?'+':pnl<0?'-':'')+'
+ if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
+ $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
+ if(d&&d.engine)renderPaperEngine(d.engine);
+}
+function renderPaperHistory(orders){
+ const host=$('paperHistory');host.textContent='';
+ if(!Array.isArray(orders)||!orders.length){host.textContent='No paper orders yet.';return}
+ orders.forEach(o=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-bottom:1px solid var(--line)';row.textContent=(o.side||'').toUpperCase()+' '+String(o.asset||'').slice(0,8)+'… · $'+Number(o.notionalUsd||0).toFixed(2)+' · '+(o.status||'PAPER');host.appendChild(row)});
+}
+async function submitPaperOrder(){
+ const n=selectedNetwork(),asset=$('paperAsset').value.trim(),side=$('paperSide').value,notionalUsd=Number($('paperNotional').value);
+ if(!asset||!Number.isFinite(notionalUsd)||notionalUsd<=0){$('paperMessage').textContent='Enter a token address and valid USD order size.';return}
+ $('paperOrderBtn').disabled=true;$('paperMessage').textContent='Fetching verified market quote and simulating fill…';
+ try{
+  const r=await fetch(apiUrl('/api/paper/order'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({asset,side,notionalUsd,idempotencyKey:crypto.randomUUID()})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper order failed');
+  $('paperMessage').textContent='PAPER FILL ONLY · '+side.toUpperCase()+' · quote $'+Number(j.quote.priceUsd).toFixed(8)+' · no funds moved.';await refreshPaperAccount();
+ }catch(e){$('paperMessage').textContent=e.message||'Paper order failed'}finally{$('paperOrderBtn').disabled=!authTokens[n]}
+}
+async function paperControl(action){
+ const n=selectedNetwork();
+ try{
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  let r;
+  try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');
+  renderPaper(j);
+  $('paperMessage').textContent=j.message||('Paper trading '+action+' complete.');
+  return true;
+ }catch(e){
+  $('paperMessage').textContent=e.name==='AbortError'?'Stop request timed out. The engine was halted locally; check status after reconnecting.':(e.message||'Paper account update failed');
+  return false;
+ }
+}
+$('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);
+$('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
+$('paperToggleBtn').addEventListener('click',async()=>{
+ const toggle=$('paperToggleBtn'),action=toggle.dataset.action||'start';
+ toggle.disabled=true;
+ if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
+ else $('paperMessage').textContent='Starting paper engine…';
+ const ok=await paperControl(action);
+ if(ok)await refreshPaperAccount();
+ toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
+});
+async function checkBackend(){
+ const state=$('systemState');
+ try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
+ catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
+}
+checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
+$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshPaperAccount()});
+discover();
+})();
+</script>
+</body></html>+Math.abs(pnl).toFixed(2);pnlNode.classList.toggle('positive',pnl>0);pnlNode.classList.toggle('negative',pnl<0);}
  if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
  $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
  if(d&&d.engine)renderPaperEngine(d.engine);
