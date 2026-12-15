@@ -1,0 +1,23 @@
+[package]
+name = "qx-fee-router"
+version = "0.1.0"
+description = "QX Solana fee router (Devnet scaffold; execution intentionally disabled)"
+edition = "2021"
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "qx_fee_router"
+
+[features]
+default = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = "=1.2.1"
+
+[dev-dependencies]
