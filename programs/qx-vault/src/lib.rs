@@ -355,7 +355,6 @@ pub fn validate_session_spend(
     Ok(())
 }
 
-
 /// Validates and consumes one session authorization atomically. The eventual
 /// swap instruction must call this before invoking the approved swap CPI;
 /// keeping validation and state mutation together prevents nonce replay and
@@ -526,7 +525,6 @@ mod tests {
         assert!(validate_session_spend(&vault, vault.session_key, 500, 7, 501).is_err());
         assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
     }
-
 
     #[test]
     fn consuming_session_spend_advances_nonce_and_cumulative_budget() {
