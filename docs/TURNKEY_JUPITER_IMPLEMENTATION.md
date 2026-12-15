@@ -13,7 +13,19 @@ Turnkey's documented Jupiter integration describes the exact backend flow QX nee
 - Persist only: QX user ID, Turnkey organization/sub-organization and wallet/key references, public Solana address, provider, status, timestamps.
 - Never persist an exportable seed/private key. Never send private-key bytes to the QX API.
 - Use an idempotency key for wallet creation; after ambiguous provider failures, look up the wallet before retrying to avoid creating duplicates.
-- Do not display a deposit address until provider creation and database ownership binding are both confirmed.
+- Do not expose a copyable deposit address or QR code. The QX public key is an internal transaction destination only.
+
+## User funding from connected Phantom
+
+1. Connect Phantom and read its SOL balance using the selected Solana RPC. Display the balance on the dashboard.
+2. Let the user enter the exact SOL amount to allocate to QX. Compute the maximum transferable amount after reserving an explicit network-fee buffer; reject zero, negative, non-finite, or over-balance values.
+3. Resolve the authenticated user's active QX wallet address from the server-side ownership binding. Never accept an arbitrary destination supplied by the browser.
+4. Build a native SOL System Program transfer from the connected Phantom public key to that QX wallet address. Show the amount and destination identity in Phantom's signing prompt; require the user's explicit signature for every transfer.
+5. Submit and confirm the signed transfer. Verify the finalized transaction on-chain: expected sender, exact QX recipient, exact lamports, and successful status. Only then refresh/credit the QX trading balance.
+6. On rejection, timeout, or ambiguous confirmation, show a pending/failed state and reconcile by transaction signature; never optimistically credit funds or blindly submit a duplicate transfer.
+7. Return the user to the trading dashboard after confirmed funding. No manual address entry, QR scan, or copy/paste step.
+
+A Phantom connection is not blanket authorization: the user signs each funding transfer. QX never receives Phantom private-key material.
 
 ## Signing architecture
 
@@ -48,6 +60,7 @@ A simple program allowlist alone is not sufficient to prove buy/sell-only semant
 - STOP does not silently liquidate positions or move funds. Open assets remain in the QX trading wallet and can be withdrawn by the user.
 - Restarting a stopped bot requires a new explicit START.
 - A withdrawal is a separate explicit user action, with destination, amount, network fee and confirmation displayed before signing. The strategy worker has no withdrawal permission.
+- Funding is also a separate user action signed by Phantom. The trading worker cannot initiate or redirect funding transfers.
 
 ## Required secrets / configuration (server only)
 
@@ -77,3 +90,8 @@ Never expose provider credentials or service-role credentials to the browser. Do
 - Existing live Solana execution remains disabled.
 - No real QX trading wallets have been created.
 - No production service, database, or live wallet has been changed by this branch.
+
+
+## Funding UX constraint (2026-12-16)
+
+The user requires a direct in-site Phantom funding flow, not a visible deposit address. Show the connected Phantom SOL balance, allow the user to choose the transfer amount, request a Phantom signature for a transfer to the internally bound QX trading wallet, confirm it on-chain, refresh balances, and return to the dashboard. Do not add deposit-address, QR, or copy-address UI.
