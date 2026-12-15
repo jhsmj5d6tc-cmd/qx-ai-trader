@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { PublicKey, BPF_LOADER_UPGRADEABLE_PROGRAM_ID } = require('@solana/web3.js');
+const { PublicKey, BPF_LOADER_UPGRADEABLE_PROGRAM_ID, SystemProgram } = require('@solana/web3.js');
 const {
   parseUpgradeableProgramAccount,
   parseUpgradeableProgramData
@@ -53,7 +53,7 @@ test('parses Program -> ProgramData pointer', () => {
 test('rejects non-executable or wrong-owner program account', () => {
   const data = programAccount('11111111111111111111111111111111');
   assert.throws(() => parseUpgradeableProgramAccount(account(data, { executable: false })), /not executable/);
-  assert.throws(() => parseUpgradeableProgramAccount(account(data, { owner: new PublicKey('BPFLoader2111111111111111111111111111111111') })), /owner/);
+  assert.throws(() => parseUpgradeableProgramAccount(account(data, { owner: SystemProgram.programId })), /owner/);
 });
 
 test('rejects malformed Program state tag and truncated data', () => {
