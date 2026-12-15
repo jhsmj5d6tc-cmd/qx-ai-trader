@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   format:
@@ -19,6 +19,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Format Rust workspace
         run: cargo fmt --all
+      - name: Commit rustfmt output
+        run: |
+          if ! git diff --quiet -- programs/qx-fee-router/src/lib.rs; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add programs/qx-fee-router/src/lib.rs
+            git commit -m "style: format QX router source"
+            git push
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: formatted-qx-router-source
