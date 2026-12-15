@@ -13,10 +13,7 @@ pub mod qx_fee_router {
 
     /// Fail-closed placeholder. No CPI, token movement, ATA creation, or fee
     /// transfer is implemented in this scaffold.
-    pub fn execute_swap(
-        _ctx: Context<ExecuteSwap>,
-        _request: SwapRequest,
-    ) -> Result<()> {
+    pub fn execute_swap(_ctx: Context<ExecuteSwap>, _request: SwapRequest) -> Result<()> {
         err!(RouterError::ExecutionNotImplemented)
     }
 }
