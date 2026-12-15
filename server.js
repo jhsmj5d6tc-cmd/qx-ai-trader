@@ -665,6 +665,8 @@ app.get('/api/status', (_req, res) => {
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
     solanaSwapBuildReady: false, manualSolanaSwapEnabled: MANUAL_SOLANA_SWAP_ENABLED,
+    solanaQxFeeSettlementReady: SOLANA_QX_FEE_SETTLEMENT_READY,
+    solanaLiveExecutionBlockReason: SOLANA_QX_FEE_SETTLEMENT_READY ? null : 'QX_050_PERCENT_FEE_SETTLEMENT_NOT_VERIFIED',
     solanaDryRunIntentRecordingEnabled: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && OWNER_FEE_WALLETS.solana),
     bscSwapBuildReady: false, bscLiveTradingEnabled: false,
     notice: 'Internal market discovery and AI analysis only. Token details are hidden; live order execution is disabled on both networks.'
@@ -2960,6 +2962,8 @@ app.get('/api/config/public', (_req, res) => {
       bsc: { name: 'BNB Smart Chain', chainId: 56 }
     },
     manualSolanaSwapEnabled: MANUAL_SOLANA_SWAP_ENABLED,
+    solanaQxFeeSettlementReady: SOLANA_QX_FEE_SETTLEMENT_READY,
+    solanaLiveExecutionBlockReason: SOLANA_QX_FEE_SETTLEMENT_READY ? null : 'QX_050_PERCENT_FEE_SETTLEMENT_NOT_VERIFIED',
     serverSideSigningEnabled: false,
     bscLiveTradingEnabled: false,
     solanaBuildEndpoint: '/api/solana/build',
