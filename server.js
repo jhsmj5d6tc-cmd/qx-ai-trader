@@ -2248,13 +2248,9 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
     if (req.query.view === 'dashboard') {
       const loaded = await loadPaperAccount(req);
-      // A previous explicit START is persisted in the paper ledger. Rebuild its
-      // in-memory runner after a Render restart, but never start a fresh account
-      // merely because its wallet connected.
-      if (loaded.state.botEnabled === true && loaded.state.status === 'active') {
-        const currentEngine = paperAutoEngines.get(paperEngineKey(req.walletSession));
-        if (!currentEngine || !currentEngine.running) startPaperAutoEngine(req.walletSession);
-      }
+      // Connecting/authenticating a wallet and refreshing the dashboard must
+      // never start the paper engine. Only POST /api/paper/start (the user's
+      // explicit START BOT action) may launch a trading cycle.
       const account = paperTrading.snapshot(loaded.state);
       return res.json({
         ...account,
