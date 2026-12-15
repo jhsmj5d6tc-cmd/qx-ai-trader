@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check worker.js && node --check test-worker.js && node --check paper-trading.js && node --check test-paper-trading.js && node check-inline-html.js",
+    "check": "node --check server.js && node --check worker.js && node --check test-worker.js && node --check paper-trading.js && node --check test-paper-trading.js && node --check solana-fees.js && node --check test-solana-fees.js && node check-inline-html.js",
     "test": "node test-worker.js && node test-paper-trading.js && node test-solana-fees.js",
     "worker": "node worker.js"
   },
