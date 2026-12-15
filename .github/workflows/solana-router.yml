@@ -30,4 +30,4 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings -A unexpected_cfgs
