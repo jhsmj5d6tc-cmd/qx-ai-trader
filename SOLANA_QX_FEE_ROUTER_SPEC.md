@@ -92,3 +92,5 @@ The Rust program now contains a **Devnet-only prototype implementation**, not a 
 - Validates exact input debit, net minimum output, route expiry, route hash, fixed program IDs, token-account ownership/state, and delegate/close-authority absence.
 
 The current program ID is still the System Program placeholder and is explicitly **not deployable**. The program is pinned to the commercial LazorKit V2 Devnet ID and must be built/deployed under a new QX Devnet program keypair after CI passes. The router has not yet passed SBF build, Devnet CPI, Devnet fee settlement, or independent audit. The per-vault nonce and ATA rent also require explicit inclusion in the LazorKit session's bounded SOL policy. This prototype must not be used with real funds.
+
+The QX instruction does not serialize or expose LazorKit's `userSeed`. It accepts the LazorKit wallet account and verifies the derived vault PDA plus the forwarded vault signer; this avoids putting the wallet-derivation seed into the transaction instruction data.
