@@ -19,7 +19,7 @@ function parseUpgradeableProgramAccount(accountInfo, loaderId = BPF_LOADER_UPGRA
 function parseUpgradeableProgramData(accountInfo, loaderId = BPF_LOADER_UPGRADEABLE_PROGRAM_ID) {
   requireCondition(accountInfo, 'ProgramData account is missing.');
   requireCondition(accountInfo.owner.equals(loaderId), 'ProgramData account owner is not the upgradeable BPF loader.');
-  requireCondition(Buffer.isBuffer(accountInfo.data) && accountInfo.data.length > 13, 'ProgramData account is truncated.');
+  requireCondition(Buffer.isBuffer(accountInfo.data) && accountInfo.data.length >= 13, 'ProgramData account is truncated.');
   requireCondition(accountInfo.data.readUInt32LE(0) === 3, 'ProgramData account is not UpgradeableLoaderState::ProgramData (tag 3).');
 
   const deploymentSlot = Number(accountInfo.data.readBigUInt64LE(4));
