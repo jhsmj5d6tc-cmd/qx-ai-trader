@@ -48,3 +48,24 @@ The sample:
 - No Jupiter CPI, ATA creation, wSOL wrapping, unwrapping, or fee transfer is implemented in the QX program.
 - This review does not enable trading, deploy a program, create/fund a vault, or move funds.
 - Mainnet execution remains blocked pending verified Devnet integration, independent security review, LazorKit V2 Mainnet readiness, and owner-approved controlled validation.
+
+
+## Forward progress: reproducible read-only instruction capture
+
+Added `scripts/capture-jupiter-v2-cpi.js` on this branch. It:
+
+- Calls the current Swap API V2 `GET /swap/v2/build` Router endpoint for SOL→USDC and USDC→SOL.
+- Uses a newly generated, unfunded taker public key; its secret key is never written or printed.
+- Requests transaction version `1` and a constrained `maxAccounts=30` so the capture does not depend on address lookup tables.
+- Saves the exact returned swap instruction, setup/cleanup/other/tip instructions, compute-budget instructions, route amounts, and account signer/writable flags under `artifacts/jupiter-cpi-captures/`.
+- Never signs, submits, or broadcasts a transaction.
+
+Run with Node 18+:
+
+```bash
+node scripts/capture-jupiter-v2-cpi.js
+```
+
+A Jupiter API key may be supplied through `JUPITER_API_KEY`; the script also supports the documented keyless prototyping tier and deliberately spaces the two requests. The key is sent only as an HTTP header and is never written into the capture file.
+
+This utility advances evidence collection; it does not implement CPI or establish that the captured instructions are safe. The generated taker is unfunded and is not the LazorKit vault. Before router implementation, repeat the capture using a real derived Devnet vault address where the routing environment supports it, compare the actual instruction bytes/account metas, and validate the deployed Jupiter program ID and version. A production API capture is schema evidence only, not Devnet execution evidence.
