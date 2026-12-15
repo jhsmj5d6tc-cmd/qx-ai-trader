@@ -192,10 +192,24 @@ function placeOrder(account, input, now = new Date()) {
 
 function updateMarks(account, marks = {}, now = new Date()) {
   for (const [asset, rawPrice] of Object.entries(marks)) {
-    if (account.positions[asset]) {
-      account.positions[asset].markPriceUsd = money(rawPrice, 'markPriceUsd');
-      account.positions[asset].markedAt = new Date(now).toISOString();
+    const position = account.positions[asset];
+    if (!position) continue;
+    // Reject provider outliers that would turn a small paper position into an
+    // implausible portfolio valuation. A genuine large move is handled by the
+    // engine's exit rules; a quote more than 5x the entry is quarantined.
+    // Also repair an already-corrupted stored mark by returning to entry basis.
+    const entryPrice = Number(position.averageEntryPriceUsd);
+    const priorMark = Number(position.markPriceUsd);
+    const safeEntry = Number.isFinite(entryPrice) && entryPrice > 0;
+    const maxPlausibleMark = safeEntry ? entryPrice * 5 : 0;
+    if (safeEntry && Number.isFinite(priorMark) && priorMark > maxPlausibleMark) {
+      position.markPriceUsd = entryPrice;
     }
+    let nextPrice;
+    try { nextPrice = money(rawPrice, 'markPriceUsd'); } catch (_) { continue; }
+    if (safeEntry && nextPrice > maxPlausibleMark) continue;
+    position.markPriceUsd = nextPrice;
+    position.markedAt = new Date(now).toISOString();
   }
   const currentDay = new Date(now).toISOString().slice(0, 10);
   if (currentDay !== account.day) {
