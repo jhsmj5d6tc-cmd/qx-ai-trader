@@ -187,6 +187,10 @@ function renderPaperEngine(engine){
  const toggle=$('paperToggleBtn');
  if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
  $('paperStatus').textContent=running?'RUNNING · تجريبي':'READY · تجريبي';
+ if(!running){$('paperMessage').textContent='Virtual account ready. Press START BOT to begin automated paper trading.';return;}
+ const action=String(engine&&engine.lastAction||'STARTING');
+ const error=String(engine&&engine.lastError||'');
+ $('paperMessage').textContent=error?'ENGINE ISSUE · '+error:'ENGINE · '+action+' · Simulated orders only.';
 }
 async function pollPaperLive(){
  const n=selectedNetwork();
