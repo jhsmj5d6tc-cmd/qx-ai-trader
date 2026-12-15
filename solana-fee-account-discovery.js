@@ -24,6 +24,42 @@ function reject(code) {
   throw error;
 }
 
+function inspectExistingFeeTokenAccountInfo({
+  accountAddress,
+  accountInfo,
+  expectedMint,
+  feeWallet,
+  tokenPrograms
+}) {
+  if (typeof accountAddress !== 'string' ||
+      typeof expectedMint !== 'string' ||
+      typeof feeWallet !== 'string' ||
+      !(tokenPrograms instanceof Set) || tokenPrograms.size === 0 ||
+      !accountInfo || accountInfo.executable !== false ||
+      typeof accountInfo.owner !== 'string' ||
+      !Array.isArray(accountInfo.data) ||
+      typeof accountInfo.data[0] !== 'string' ||
+      accountInfo.data[1] !== 'base64' ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(accountInfo.data[0])) {
+    reject('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  }
+  let addressBytes;
+  try { addressBytes = decodeBase58(accountAddress); }
+  catch (_) { reject('FEE_TOKEN_ACCOUNT_DATA_INVALID'); }
+  if (addressBytes.length !== 32) reject('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  if (!tokenPrograms.has(accountInfo.owner)) reject('FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
+  const raw = Buffer.from(accountInfo.data[0], 'base64');
+  if (raw.toString('base64') !== accountInfo.data[0]) reject('FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  const inspection = inspectFeeTokenAccountData(raw, expectedMint, feeWallet);
+  if (!inspection.valid) reject(inspection.reason);
+  return Object.freeze({
+    account: accountAddress,
+    mint: expectedMint,
+    owner: feeWallet,
+    tokenProgram: accountInfo.owner
+  });
+}
+
 // Discover an already-existing QX-owned token account for this exact mint.
 // This function never creates an ATA or submits a transaction.
 async function findExistingFeeTokenAccount({
@@ -56,45 +92,20 @@ async function findExistingFeeTokenAccount({
   let lastReason = 'FEE_TOKEN_ACCOUNT_NOT_FOUND';
 
   for (const entry of accounts) {
-    const account = entry && entry.account;
-    if (!entry || typeof entry.pubkey !== 'string' ||
-        !account || typeof account.owner !== 'string' ||
-        !Array.isArray(account.data) || typeof account.data[0] !== 'string' ||
-        account.data[1] !== 'base64' || account.executable !== false) {
-      lastReason = 'FEE_TOKEN_ACCOUNT_DATA_INVALID';
-      continue;
-    }
     try {
-      if (decodeBase58(entry.pubkey).length !== 32) {
-        lastReason = 'FEE_TOKEN_ACCOUNT_DATA_INVALID';
-        continue;
-      }
-    } catch (_) {
-      lastReason = 'FEE_TOKEN_ACCOUNT_DATA_INVALID';
-      continue;
+      return inspectExistingFeeTokenAccountInfo({
+        accountAddress: entry && entry.pubkey,
+        accountInfo: entry && entry.account,
+        expectedMint: mint,
+        feeWallet,
+        tokenPrograms
+      });
+    } catch (error) {
+      lastReason = error.code || 'FEE_TOKEN_ACCOUNT_DATA_INVALID';
     }
-    if (!tokenPrograms.has(account.owner)) {
-      lastReason = 'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT';
-      continue;
-    }
-    const inspection = inspectFeeTokenAccountData(
-      Buffer.from(account.data[0], 'base64'),
-      mint,
-      feeWallet
-    );
-    if (!inspection.valid) {
-      lastReason = inspection.reason;
-      continue;
-    }
-    return Object.freeze({
-      account: entry.pubkey,
-      mint,
-      owner: feeWallet,
-      tokenProgram: account.owner
-    });
   }
 
   reject(lastReason);
 }
 
-module.exports = { findExistingFeeTokenAccount };
+module.exports = { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo };
