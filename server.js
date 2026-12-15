@@ -960,24 +960,35 @@ async function fetchJupiterTokenFeed() {
     .map(item => [item.id, item])).values()];
 }
 
+let dexBoostFeedCache = { at: 0, data: [] };
+let dexBoostFeedInFlight = null;
 async function fetchDexBoostFeeds() {
-  // Boost feeds add newly promoted and actively promoted token mints to
-  // discovery only; paid promotion is never treated as a safety/quality signal.
-  const endpoints = [
-    'https://api.dexscreener.com/token-boosts/latest/v1',
-    'https://api.dexscreener.com/token-boosts/top/v1'
-  ];
-  const results = await Promise.allSettled(endpoints.map(url => fetchDexJson(url)));
-  const tokens = results.flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value)
-    ? result.value : []);
-  if (!tokens.length && results.every(result => result.status === 'rejected')) {
-    throw new Error('DEXSCREENER_BOOST_FEEDS_UNAVAILABLE');
-  }
-  return [...new Map(tokens.filter(item => item && item.tokenAddress &&
-    ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()))
-    .map(item => [String(item.chainId).toLowerCase() + ':' + item.tokenAddress, {
-      chainId: String(item.chainId).toLowerCase(), tokenAddress: item.tokenAddress
-    }])).values()];
+  // Cache discovery feeds independently: the scanner refreshes every 30s,
+  // while public provider limits require avoiding duplicate calls per cycle.
+  if (Date.now() - dexBoostFeedCache.at < 65000) return dexBoostFeedCache.data;
+  if (dexBoostFeedInFlight) return dexBoostFeedInFlight;
+  dexBoostFeedInFlight = (async () => {
+    const endpoints = [
+      'https://api.dexscreener.com/token-boosts/latest/v1',
+      'https://api.dexscreener.com/token-boosts/top/v1'
+    ];
+    const results = await Promise.allSettled(endpoints.map(url => fetchDexJson(url)));
+    const tokens = results.flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value)
+      ? result.value : []);
+    if (!tokens.length && results.every(result => result.status === 'rejected')) {
+      if (dexBoostFeedCache.at) return dexBoostFeedCache.data;
+      throw new Error('DEXSCREENER_BOOST_FEEDS_UNAVAILABLE');
+    }
+    const data = [...new Map(tokens.filter(item => item && item.tokenAddress &&
+      ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()))
+      .map(item => [String(item.chainId).toLowerCase() + ':' + item.tokenAddress, {
+        chainId: String(item.chainId).toLowerCase(), tokenAddress: item.tokenAddress
+      }])).values()];
+    dexBoostFeedCache = { at: Date.now(), data };
+    return data;
+  })();
+  try { return await dexBoostFeedInFlight; }
+  finally { dexBoostFeedInFlight = null; }
 }
 
 // GeckoTerminal's public API is cached by the provider for about one minute
