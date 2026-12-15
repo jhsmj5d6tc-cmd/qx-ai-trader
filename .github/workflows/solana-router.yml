@@ -33,6 +33,7 @@ concurrency:
 jobs:
   rust-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -45,3 +46,15 @@ jobs:
         run: cargo test --workspace
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings -A unexpected_cfgs
+      - name: Install Solana SBF toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v3.0.4/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Build QX router SBF artifact (not deployable while ID is placeholder)
+        run: cargo build-sbf --manifest-path programs/qx-fee-router/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qx-fee-router-sbf-prototype
+          path: target/deploy/qx_fee_router.so
+          if-no-files-found: error
+          retention-days: 7
