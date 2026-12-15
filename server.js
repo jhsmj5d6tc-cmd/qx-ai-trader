@@ -3237,6 +3237,31 @@ const TELEGRAM_PAIRING_TTL_MS = 5 * 60 * 1000;
 function telegramConfigured() {
   return Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET);
 }
+async function configureTelegramWebhook() {
+  if (!telegramConfigured() || !TELEGRAM_BOT_USERNAME) return;
+  const webhookUrl = 'https://qx-ai-trader.onrender.com/api/telegram/webhook';
+  try {
+    const response = await fetch('https://api.telegram.org/bot' + TELEGRAM_BOT_TOKEN + '/setWebhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        url: webhookUrl,
+        secret_token: TELEGRAM_WEBHOOK_SECRET,
+        allowed_updates: ['message'],
+        drop_pending_updates: false
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.ok !== true) {
+      console.error('Telegram webhook registration failed:', 'TELEGRAM_SET_WEBHOOK_REJECTED');
+      return;
+    }
+    console.log('Telegram webhook registration confirmed.');
+  } catch (error) {
+    console.error('Telegram webhook registration failed:', error.message);
+  }
+}
 async function telegramSendMessage(chatId, message) {
   if (!telegramConfigured()) throw new Error('TELEGRAM_NOT_CONFIGURED');
   const response = await fetch('https://api.telegram.org/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
@@ -3405,6 +3430,7 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
+  configureTelegramWebhook();
   startLiveMarketFeed();
   startInternalEngine();
   // Restore only accounts whose owner previously pressed START BOT and whose
