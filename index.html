@@ -199,19 +199,26 @@ async function pollPaperLive(){
  paperLivePollBusy=true;
  try{
   const headers=authHeaders(n,{accept:'application/json'});
-  const response=await fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store'});
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6500);
+  let response;
+  try{response=await fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store',signal:controller.signal})}
+  finally{clearTimeout(timeout)}
   if(response.ok){
    const data=await response.json();
    renderPaper(data);
-   renderPaperEngine(data.engine);
   }
   if(Date.now()-paperLiveLastOrdersAt>=10000){
-   paperLiveLastOrdersAt=Date.now();
-   const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'});
-   if(historyResponse.ok){
-    const history=await historyResponse.json();
-    renderPaperHistory(history.orders||[]);
-   }
+   const historyController=new AbortController();
+   const historyTimeout=setTimeout(()=>historyController.abort(),5000);
+   try{
+    const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store',signal:historyController.signal});
+    if(historyResponse.ok){
+     const history=await historyResponse.json();
+     renderPaperHistory(history.orders||[]);
+     paperLiveLastOrdersAt=Date.now();
+    }
+   }finally{clearTimeout(historyTimeout)}
   }
  }catch(_){}
  finally{paperLivePollBusy=false;}
