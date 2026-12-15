@@ -170,7 +170,7 @@ function bytesToBase64(bytes){
 function updateManualSwapControls(){
  const n=selectedNetwork(),w=connected.solana,canSign=Boolean(w&&authTokens.solana&&typeof w.provider.signTransaction==='function');
  $('manualSwapBtn').disabled=!(manualSwapServerEnabled&&n==='solana'&&canSign);
- if(!manualSwapServerEnabled)$('manualSwapMessage').textContent='LIVE SWAPS DISABLED · The wallet-signing flow is staged but remains locked until server and end-to-end verification are complete.';
+ if(!manualSwapServerEnabled)$('manualSwapMessage').textContent='LIVE SWAPS DISABLED · The wallet-signing flow is staged but remains locked until QX fee settlement and end-to-end verification are complete.';
  else if(n!=='solana')$('manualSwapMessage').textContent='Select Solana to prepare a wallet-approved swap.';
  else if(!w||!authTokens.solana)$('manualSwapMessage').textContent='Connect and authenticate your Solana wallet. Every swap requires your transaction signature.';
  else if(!canSign)$('manualSwapMessage').textContent='This wallet does not expose transaction signing. Choose a compatible Solana wallet.';
