@@ -4,7 +4,7 @@
 
 QX uses the website as the only trading control panel. Telegram is not required for wallet creation, funding, starting, stopping, or status.
 
-Each user receives a dedicated Solana trading wallet generated for that user. The wallet is separate from the user's existing Phantom wallet. The user funds it with SOL and can withdraw assets back to an address they control.
+Each user receives a dedicated Solana trading wallet generated for that user. The wallet is separate from the user's existing Phantom wallet. The user connects Phantom, sees the live SOL balance, chooses how much SOL to allocate to QX, and approves a direct on-chain transfer in Phantom to the QX trading wallet. QX must not show a copyable deposit address, QR code, or manual-address funding workflow. The QX wallet address remains an internal transfer destination and is never hidden from the transaction being signed. The user can later withdraw assets to an address they control.
 
 ## Non-negotiable security boundary
 
@@ -19,20 +19,22 @@ Each user receives a dedicated Solana trading wallet generated for that user. Th
 
 ## User flow
 
-1. User connects Phantom once to authenticate the QX account. This proves account ownership only; it does not authorize QX to sign from Phantom.
-2. User selects **Create QX Trading Wallet**. The backend requests a new non-exportable Solana key from the approved signer provider and stores only the provider key reference, public address, user ID, and wallet status.
-3. Website displays the new public address and QR/copy controls for funding.
-4. User deposits SOL or supported tokens into this QX trading wallet.
-5. Website shows on-chain balances and a clear fee disclosure: QX fee is 0.50% per completed swap.
+1. User connects Phantom. The site reads and displays the connected wallet's current SOL balance; this connection does not authorize QX to sign from Phantom.
+2. Backend provisions the user's dedicated QX trading wallet through the managed signer and binds its public key to the authenticated QX user.
+3. Website shows the Phantom balance and a SOL amount field for **Transfer to QX Trading Wallet**. It does not show a deposit address, QR code, or copy-address control.
+4. When the user confirms, the browser builds a System Program SOL transfer from the connected Phantom wallet to the internally stored QX trading-wallet public key. Phantom displays the transaction and the user explicitly signs it. The site reserves enough SOL for the network fee and never requests the Phantom seed phrase or private key.
+5. Website waits for on-chain confirmation, refreshes both balances, and returns the user to the QX trading dashboard. Failed, rejected, or unconfirmed transfers must not increase the QX trading balance.
+6. Website shows QX trading-wallet balances and a clear fee disclosure: QX fee is 0.50% per completed swap.
 6. User configures strategy limits and presses **START**. The backend validates wallet ownership, available balance, signer policy, fee wallet, and execution readiness.
 7. **STOP** immediately disables new trade execution and invalidates the active bot session.
 8. User can withdraw to a verified destination address from the website. Withdrawal is a separate user-initiated flow and is never performed by the strategy engine.
 
 ## Website controls
 
-- QX trading wallet address and network
-- SOL and token balances
-- Deposit address / copy address / QR
+- Connected Phantom address and live SOL balance
+- QX trading-wallet SOL and token balances
+- User-entered SOL amount and **Transfer to QX** action (Phantom signature required)
+- No displayed deposit address, QR code, or copy-address funding flow
 - Create wallet (one per user initially)
 - Start / Stop / Status
 - Open positions, executed trades, realized P&L
@@ -76,7 +78,8 @@ Do not select a provider solely because it can generate a Solana key. Confirm su
 
 1. Select and configure the managed signer/KMS provider. No wallet generation before this.
 2. Add migrations and server-side wallet provisioning using provider key references.
-3. Add website wallet creation, funding, balance, and withdrawal views.
+3. Add Phantom balance display and an explicit, user-signed SOL transfer flow to the internally held QX trading-wallet address. Do not expose the destination address as a manual deposit instruction.
+4. Add QX wallet balances and withdrawal views.
 4. Integrate signer-backed Jupiter swaps and QX 0.50% fee settlement.
 5. Add website START/STOP and persistent worker/session lifecycle.
 6. Test on a safe environment; only then consider controlled production activation.
@@ -96,3 +99,8 @@ The existing execution worker is not yet compatible with this design: worker.js 
 The existing Solana Jupiter build module already assembles/simulates versioned transactions and supports adding a native SOL QX fee instruction. However, its current guard rejects account setup instructions and ATA creation. The first managed-wallet release must either use already-created token accounts and retain this restriction, or separately design and audit safe account setup; do not silently relax it.
 
 Turnkey's official Jupiter integration describes policy-checked signing of unsigned Jupiter transactions and transaction parsing, including program, token-mint, transfer-amount, and fee constraints. This validates the technical direction, but it does not mean QX's specific policies are already authored or tested.
+
+
+## Updated funding UX decision (2026-12-16)
+
+The user explicitly rejected a visible/manual deposit-address workflow. Funding is an in-app Phantom transfer: connect Phantom, fetch its SOL balance, let the user choose the SOL amount, construct a transfer to the user's internally bound QX trading-wallet public key, request the Phantom signature, confirm the transaction on Solana, refresh balances, then return to the dashboard. The destination public key is required on-chain but must not be presented as a copy/paste deposit address or QR. Validate the amount against confirmed balance minus a network-fee reserve; bind the transfer destination to the authenticated user's active QX wallet on the server; verify the finalized transaction's sender, recipient, and lamports before crediting the QX trading balance. A wallet connection alone is not transfer consent; each funding transfer requires an explicit Phantom signature.
