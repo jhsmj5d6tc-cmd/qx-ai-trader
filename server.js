@@ -2093,28 +2093,43 @@ async function runPaperAutoCycle(session, engine) {
     // Paper trading uses a deterministic market-data rule set so it keeps
     // working even when the optional OpenAI API has no credits. This never
     // signs, broadcasts, or moves real funds.
-    const candidates = (scan.results || [])
-      .filter(item => item.network === session.network &&
-        !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
-        Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
-        Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
-        Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
-        Number(item.liquidityUsd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
-        Number(item.volume24hUsd) >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-        Number.isFinite(item.change24h) && item.change24h >= -20 && item.change24h <= 100 &&
-        (!Number.isFinite(item.change1h) || (item.change1h >= -10 && item.change1h <= 40)) &&
-        (!Number.isFinite(item.change5m) || (item.change5m >= -8 && item.change5m <= 12)) &&
-        (Number(item.buys24h) + Number(item.sells24h)) >= MARKET_SCAN_CONFIG.minTransactions24h &&
-        Number(item.buys24h) >= Number(item.sells24h) * 0.55 &&
-        Number(item.volumeLiquidityRatio) >= 0.01 && Number(item.volumeLiquidityRatio) <= 12)
+    const unheld = (scan.results || []).filter(item =>
+      item.network === session.network &&
+      !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
+      Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
+      Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+      Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
+      (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
+      (Number(item.buys24h) + Number(item.sells24h)) >= MARKET_SCAN_CONFIG.minTransactions24h
+    );
+    const strictCandidates = unheld.filter(item =>
+      Number.isFinite(item.change24h) && item.change24h >= -20 && item.change24h <= 100 &&
+      (!Number.isFinite(item.change1h) || (item.change1h >= -10 && item.change1h <= 40)) &&
+      (!Number.isFinite(item.change5m) || (item.change5m >= -8 && item.change5m <= 12)) &&
+      Number(item.buys24h) >= Number(item.sells24h) * 0.55 &&
+      Number(item.volumeLiquidityRatio) >= 0.01 && Number(item.volumeLiquidityRatio) <= 12
+    );
+    // If the strict momentum screen is empty, use a conservative fallback:
+    // keep the same hard liquidity/volume floor, but tolerate balanced flow
+    // and wider short-term movement. No synthetic prices or forced fills.
+    const fallbackCandidates = strictCandidates.length ? [] : unheld.filter(item =>
+      Number.isFinite(item.change24h) && item.change24h >= -25 && item.change24h <= 120 &&
+      (!Number.isFinite(item.change1h) || (item.change1h >= -12 && item.change1h <= 45)) &&
+      (!Number.isFinite(item.change5m) || (item.change5m >= -10 && item.change5m <= 14)) &&
+      Number(item.buys24h) >= Number(item.sells24h) * 0.35 &&
+      Number(item.volumeLiquidityRatio) >= 0.005 && Number(item.volumeLiquidityRatio) <= 16
+    );
+    const candidates = (strictCandidates.length ? strictCandidates : fallbackCandidates)
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
     if (!candidates.length) {
-      engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET';
+      engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
+        ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
+        ',fallback=' + fallbackCandidates.length;
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
+    if (!strictCandidates.length) engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE';
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
