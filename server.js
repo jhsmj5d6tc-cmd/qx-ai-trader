@@ -2197,7 +2197,10 @@ async function runPaperAutoCycle(session, engine) {
         if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
         if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
         const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
-        if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
+        // PAPER mode supports cent-sized orders. Keep the 10% equity/cash
+        // ceiling intact, but do not block trading merely because the available
+        // 10% slice is below one dollar.
+        if (!(notionalUsd >= 0.01)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
         return paperTrading.placeOrder(state, {
           asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
           notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
