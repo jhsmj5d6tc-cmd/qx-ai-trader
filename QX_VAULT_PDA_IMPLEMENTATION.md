@@ -3,15 +3,17 @@
 Status: architecture approved by the product owner; implementation and deployment are NOT complete.
 Target branch: `feature/qx-vault-pda`.
 
-## Product flow
+## Product flow and single-page UX
 
 1. User connects Phantom and proves wallet ownership with a wallet signature.
-2. UI derives and displays the user's deterministic QX vault address and explains that assets deposited there are held by the QX on-chain program, not in the Phantom wallet's ordinary spendable balance.
-3. User explicitly signs a transaction to initialize the vault and deposit a user-selected amount. No deposit is triggered by connecting a wallet.
-4. User explicitly signs a separate session-authorization transaction. The session public key is generated for this user and its private key is held by a managed KMS/HSM signer; never request or store the Phantom seed phrase/private key.
-5. The worker can submit only bounded QX-router instructions. QX's program validates the session and signs for the vault authority PDA with `invoke_signed`.
-6. STOP first disables worker dispatch and revokes the on-chain session. Withdrawals go only to the recorded owner wallet. Any automatic liquidation on STOP must be a separately specified, bounded action; it must not be silently assumed.
-7. UI shows the on-chain vault SOL and supported token balances, session status, fee history, and withdrawal destination.
+2. On the same QX trading page, display the connected Phantom SOL balance and a SOL amount slider with a numeric amount field. Slider maximum is the currently spendable Phantom SOL minus a clearly displayed network-fee reserve; it must never permit spending the whole wallet balance.
+3. The user chooses the exact SOL deposit amount. Show a pre-confirmation summary: deposit amount, estimated network/rent costs, destination QX vault address, and that deposited funds are held in the QX program vault while trading (not in Phantom's ordinary spendable balance). Connecting alone never moves funds.
+4. User explicitly signs the vault initialization/deposit transaction in Phantom. After on-chain confirmation, remain on the same QX page and refresh both balances: Phantom available SOL and QX vault SOL. Show the transaction link/status.
+5. User explicitly signs a separate session-authorization transaction. The session public key is generated for this user and its private key is held by a managed KMS/HSM signer; never request or store the Phantom seed phrase/private key.
+6. The worker can submit only bounded QX-router instructions. QX's program validates the session and signs for the vault authority PDA with `invoke_signed`.
+7. On STOP/finish, halt worker dispatch and revoke the on-chain session first. Then perform the owner-authorized finish/withdraw flow; show progress on the same QX page. Refresh Phantom's SOL/token balances only after withdrawal transactions are confirmed. Never display a Phantom balance as updated before chain confirmation.
+8. UI stays on the same QX page throughout; Phantom may open its signing/approval sheet and return to QX after approval. Show separate live values for Phantom wallet balance and QX vault balance, plus session status, fee history, and withdrawal destination.
+9. If a transaction fails or its confirmation is ambiguous, show pending/failed state and reconcile its signature before retrying; never silently repeat a deposit or withdrawal.
 
 ## On-chain account model
 
