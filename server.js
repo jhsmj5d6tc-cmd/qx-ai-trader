@@ -647,6 +647,19 @@ async function findSolanaFeeTokenAccount(mint, commitment = 'confirmed') {
   });
 }
 
+// Read-only lookup for a connected wallet's already-existing token account.
+// This intentionally rejects new mints for which the wallet has no account;
+// the swap path must never create an ATA or wrap native SOL.
+async function findExistingUserTokenAccount(wallet, mint, commitment = 'confirmed') {
+  return findExistingFeeTokenAccount({
+    rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
+    feeWallet: wallet,
+    mint,
+    tokenPrograms: TOKEN_PROGRAMS,
+    commitment
+  });
+}
+
 async function verifySolanaFeeTokenAccount(accountAddress, expectedMint, commitment = 'confirmed') {
   if (!validSolanaAddress(accountAddress) || !validSolanaAddress(expectedMint) ||
       !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
@@ -704,24 +717,26 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
   }
   const isBuy = inputMint === solMint;
   let userWsolAccount = null;
-  if (isBuy) {
-    try {
-      const existing = await findExistingFeeTokenAccount({
-        rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
-        feeWallet: req.walletSession.address,
-        mint: solMint,
-        tokenPrograms: TOKEN_PROGRAMS
-      });
-      userWsolAccount = existing.account;
-    } catch (error) {
-      const reason = error.code || error.message || 'USER_WSOL_ACCOUNT_UNAVAILABLE';
-      return res.json({
-        network: 'solana', feeType: 'native_sol', feeBps: PLATFORM_FEE_BPS,
-        side: 'buy', ready: false, reason,
-        userWsolAccountRequired: true, userWsolAccountPresent: false,
-        accountCreation: 'disabled'
-      });
+  try {
+    // Every SPL-token side of the swap must already have a token account.
+    // For BUY, this means both the existing wSOL input and output-mint account.
+    // For SELL, it means the existing input-mint account. Never create an ATA.
+    if (isBuy) {
+      const existingWsol = await findExistingUserTokenAccount(req.walletSession.address, solMint);
+      userWsolAccount = existingWsol.account;
     }
+    await findExistingUserTokenAccount(req.walletSession.address, isBuy ? outputMint : inputMint);
+  } catch (error) {
+    const reason = error.code || error.message || 'USER_TOKEN_ACCOUNT_UNAVAILABLE';
+    return res.json({
+      network: 'solana', feeType: 'native_sol', feeBps: PLATFORM_FEE_BPS,
+      side: isBuy ? 'buy' : 'sell', ready: false, reason,
+      userWsolAccountRequired: isBuy,
+      userWsolAccountPresent: Boolean(userWsolAccount),
+      existingSwapTokenAccountRequired: true,
+      existingSwapTokenAccountPresent: false,
+      accountCreation: 'disabled'
+    });
   }
   return res.json({
     network: 'solana',
@@ -732,12 +747,13 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
     ready: true,
     userWsolAccountRequired: isBuy,
     userWsolAccountPresent: isBuy,
-    userWsolAccount: userWsolAccount || null,
+    existingSwapTokenAccountRequired: true,
+    existingSwapTokenAccountPresent: true,
     sellFeeBasis: isBuy ? null : 'minimum_native_SOL_output',
     accountCreation: 'disabled',
     note: isBuy
-      ? '0.50% is transferred in native SOL in addition to the swap input. An existing user wSOL account is required; no account is created.'
-      : '0.50% is transferred in native SOL based on the quoted minimum SOL output, so the fee never exceeds 0.50% of actual SOL proceeds.'
+      ? '0.50% is transferred in native SOL in addition to the swap input. Existing wSOL and output-token accounts are required; no account is created.'
+      : '0.50% is transferred in native SOL based on the quoted minimum SOL output. The input-token account must already exist; no account is created.'
   });
 });
 
@@ -3099,16 +3115,10 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
 
   const isBuy = inputMint === solMint;
   try {
-    // Do not create or wrap any token account. SOL-input buys are allowed only
-    // when the connected wallet already owns a valid wSOL token account.
-    if (isBuy) {
-      await findExistingFeeTokenAccount({
-        rpcRequest: (method, params) => rpcRequest(SOLANA_RPC_URL, method, params),
-        feeWallet: taker,
-        mint: solMint,
-        tokenPrograms: TOKEN_PROGRAMS
-      });
-    }
+    // No ATA creation or SOL wrapping: every SPL token account needed by
+    // the swap must already exist on the connected wallet before Jupiter is called.
+    if (isBuy) await findExistingUserTokenAccount(taker, solMint);
+    await findExistingUserTokenAccount(taker, isBuy ? outputMint : inputMint);
 
     const params = new URLSearchParams({
       inputMint,
