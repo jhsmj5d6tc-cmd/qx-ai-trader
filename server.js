@@ -1,9 +1,10 @@
 'use strict';
 
 // QX AI TRADER API
-// Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
-// This server NEVER stores wallet private keys, signs transactions, broadcasts
-// swaps, or transfers platform fees. The connected wallet must review and sign.
+// Wallet connection + balance reads + wallet-approved Solana swap pipeline.
+// The server never stores wallet private keys or signs transactions. The
+// connected wallet signs; a gated RPC submit path only broadcasts that exact
+// signed transaction after finalized QX fee verification. Live execution stays locked.
 
 const express = require('express');
 const path = require('path');
