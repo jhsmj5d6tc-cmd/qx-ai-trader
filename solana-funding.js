@@ -1,0 +1,67 @@
+'use strict';
+
+const LAMPORTS_PER_SOL = 1_000_000_000n;
+const MAX_U64 = 18_446_744_073_709_551_615n;
+
+function fail(code) {
+  const error = new Error(code);
+  error.code = code;
+  throw error;
+}
+
+// Parse decimal SOL text without floating-point arithmetic or silent rounding.
+function solToLamports(value) {
+  if (typeof value !== 'string' || value.length > 32 || !/^(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,9})?$/.test(value)) {
+    fail('FUNDING_AMOUNT_INVALID');
+  }
+  const [whole, fraction = ''] = value.split('.');
+  const lamports = BigInt(whole) * LAMPORTS_PER_SOL + BigInt((fraction + '000000000').slice(0, 9));
+  if (lamports <= 0n || lamports > MAX_U64) fail('FUNDING_AMOUNT_OUT_OF_RANGE');
+  return lamports;
+}
+
+function validateFundingAmount({ amountSol, confirmedBalanceLamports, feeReserveLamports }) {
+  if (typeof confirmedBalanceLamports !== 'string' || !/^(0|[1-9][0-9]*)$/.test(confirmedBalanceLamports) ||
+      typeof feeReserveLamports !== 'string' || !/^(0|[1-9][0-9]*)$/.test(feeReserveLamports)) {
+    fail('FUNDING_BALANCE_INVALID');
+  }
+  const balance = BigInt(confirmedBalanceLamports);
+  const reserve = BigInt(feeReserveLamports);
+  if (reserve >= balance) fail('FUNDING_INSUFFICIENT_NETWORK_FEE_RESERVE');
+  const amount = solToLamports(amountSol);
+  const maximum = balance - reserve;
+  if (amount > maximum) fail('FUNDING_AMOUNT_EXCEEDS_AVAILABLE_BALANCE');
+  return { lamports: amount.toString(), maximumLamports: maximum.toString() };
+}
+
+// Input must be the confirmed getTransaction response (jsonParsed encoding).
+// Requiring exactly one matching top-level System Program transfer avoids
+// crediting a different transfer or guessing from wallet balance deltas.
+function verifyFundingReceipt({ transaction, expectedSignature, expectedSender, expectedRecipient, expectedLamports }) {
+  if (!transaction || !transaction.meta || transaction.meta.err !== null ||
+      !transaction.transaction || !transaction.transaction.message ||
+      !Array.isArray(transaction.transaction.signatures) ||
+      !transaction.transaction.signatures.includes(expectedSignature)) {
+    fail('FUNDING_TRANSACTION_NOT_CONFIRMED');
+  }
+  if (!/^(0|[1-9][0-9]*)$/.test(String(expectedLamports))) fail('FUNDING_EXPECTED_AMOUNT_INVALID');
+  const instructions = transaction.transaction.message.instructions;
+  if (!Array.isArray(instructions)) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
+  const matches = instructions.filter(ix =>
+    ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer' &&
+    ix.parsed.info && ix.parsed.info.source === expectedSender &&
+    ix.parsed.info.destination === expectedRecipient &&
+    String(ix.parsed.info.lamports) === String(expectedLamports)
+  );
+  if (matches.length !== 1) fail('FUNDING_TRANSFER_NOT_EXACTLY_MATCHED');
+  return {
+    verified: true,
+    signature: expectedSignature,
+    sender: expectedSender,
+    recipient: expectedRecipient,
+    lamports: String(expectedLamports),
+    slot: transaction.slot
+  };
+}
+
+module.exports = { LAMPORTS_PER_SOL, solToLamports, validateFundingAmount, verifyFundingReceipt };
