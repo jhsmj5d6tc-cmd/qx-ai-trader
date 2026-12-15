@@ -67,4 +67,15 @@ test(() => assert.throws(() => verifyFundingReceipt({
 test(() => assert.throws(() => verifyFundingReceipt({ ...expected, signatureStatus: { confirmationStatus: 'finalized', err: null, slot: 124 } }), { code: 'FUNDING_FINALIZED_SLOT_MISMATCH' }));
 test(() => assert.throws(() => verifyFundingReceipt({ ...expected, signatureStatus: { confirmationStatus: 'finalized', err: { InstructionError: [0, 'Custom'] }, slot: 123 } }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }));
 
+test(() => assert.throws(() => verifyFundingReceipt({
+  ...expected,
+  transaction: { ...tx, transaction: { ...tx.transaction, message: { ...tx.transaction.message, instructions: [...tx.transaction.message.instructions, {
+    program: 'spl-token', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', amount: '1' } }
+  }] } } }
+}), { code: 'FUNDING_TRANSACTION_INSTRUCTIONS_INVALID' }));
+test(() => assert.throws(() => verifyFundingReceipt({
+  ...expected,
+  transaction: { ...tx, meta: { ...tx.meta, innerInstructions: [{ index: 0, instructions: [{ program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } } }] }] } }
+}), { code: 'FUNDING_TRANSACTION_INSTRUCTIONS_INVALID' }));
+
 console.log('solana-funding tests passed:', passed);
