@@ -3292,8 +3292,6 @@ app.post('/api/telegram/webhook', async (req, res) => {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
   const incoming = telegramCommandText(req.body);
   if (!incoming) return res.sendStatus(200);
-  // Acknowledge Telegram quickly; all state changes remain server-authorized.
-  res.sendStatus(200);
   const command = incoming.text.split(/\s+/, 2);
   const name = command[0].split('@')[0].toLowerCase();
   try {
@@ -3310,12 +3308,12 @@ app.post('/api/telegram/webhook', async (req, res) => {
       } else {
         await telegramSendMessage(incoming.chatId, 'تم ربط Telegram بمحفظتك في QX بنجاح. استخدم /status لمعرفة الحالة، /start بدون كود لمحاولة تشغيل التداول، أو /stop للإيقاف.');
       }
-      return;
+      return res.sendStatus(200);
     }
     const linked = await telegramLinkedWallet(incoming.userId);
     if (!linked || String(linked.chat_id) !== incoming.chatId) {
       await telegramSendMessage(incoming.chatId, 'اربط حسابك أولاً من موقع QX ثم افتح رابط الربط في Telegram.');
-      return;
+      return res.sendStatus(200);
     }
     if (name === '/status') {
       const auth = await supabaseRpc('qx_get_trading_authorization', {
@@ -3347,6 +3345,7 @@ app.post('/api/telegram/webhook', async (req, res) => {
   } catch (error) {
     console.error('Telegram command failed:', error.message);
     try { await telegramSendMessage(incoming.chatId, 'تعذر تنفيذ الأمر بأمان. حاول مرة أخرى أو استخدم موقع QX.'); } catch (_) {}
+    return res.sendStatus(200);
   }
 });
 
