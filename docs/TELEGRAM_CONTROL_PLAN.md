@@ -4,7 +4,7 @@
 
 1. The user connects and authenticates their existing wallet in the private QX website.
 2. The website creates a short-lived, single-use Telegram pairing code tied to that authenticated wallet.
-3. The user opens the official QX Telegram bot and sends `/link CODE`.
+3. The user opens the official QX Telegram bot using the generated deep link; Telegram delivers `/start CODE` to the webhook.
 4. The API validates Telegram's webhook secret and atomically consumes the pairing code, storing the Telegram user/chat ID against the wallet.
 5. Telegram offers `/status`, `/start`, and `/stop`. Commands are authorized against the linked Telegram user and wallet; chat IDs alone are not treated as wallet authorization.
 6. `/stop` must revoke the active trading authorization and stop queued/new jobs. `/start` may only activate an already valid, bounded trading session; it must never create wallet authority or bypass wallet authorization.
