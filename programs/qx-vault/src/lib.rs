@@ -422,27 +422,35 @@ mod tests {
     fn recovery_permission_is_sell_only_bounded_by_key_expiry_mint_and_slippage() {
         let vault = active_vault();
         let mint = Pubkey::new_unique();
-        let allowed = RecoveryMintAllowlist { owner: vault.owner, mint, bump: 1 };
+        let allowed = RecoveryMintAllowlist {
+            owner: vault.owner,
+            mint,
+            bump: 1,
+        };
         let wrong_mint = RecoveryMintAllowlist {
             owner: vault.owner,
             mint: Pubkey::new_unique(),
             bump: 1,
         };
-        assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 300, &allowed, 600
-        ).is_ok());
-        assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 301, &allowed, 600
-        ).is_err());
-        assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 100, &wrong_mint, 600
-        ).is_err());
-        assert!(validate_recovery_sell(
-            &vault, Pubkey::new_unique(), mint, 1, 100, &allowed, 600
-        ).is_err());
-        assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 100, &allowed, 601
-        ).is_err());
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 300, &allowed, 600).is_ok()
+        );
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 301, &allowed, 600)
+                .is_err()
+        );
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &wrong_mint, 600)
+                .is_err()
+        );
+        assert!(
+            validate_recovery_sell(&vault, Pubkey::new_unique(), mint, 1, 100, &allowed, 600)
+                .is_err()
+        );
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &allowed, 601)
+                .is_err()
+        );
     }
 
     #[test]
