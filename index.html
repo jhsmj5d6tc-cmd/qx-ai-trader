@@ -48,6 +48,19 @@
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
   <div class="message" id="authorizationMessage" aria-live="polite">Connect and authenticate a wallet to authorize bounded trading. This does not enable live execution yet.</div>
  </section>
+ <section class="panel" id="manualSwapPanel">
+  <div class="panel-title">SOLANA WALLET-APPROVED SWAP</div>
+  <div class="field"><label for="manualSwapMint">TOKEN MINT ADDRESS</label><input id="manualSwapMint" type="text" autocomplete="off" spellcheck="false" placeholder="Paste Solana token mint"></div>
+  <div class="grid">
+   <div class="field"><label for="manualSwapSide">ACTION</label><select id="manualSwapSide"><option value="buy">BUY WITH SOL</option><option value="sell">SELL FOR SOL</option></select></div>
+   <div class="field"><label for="manualSwapAmount">AMOUNT</label><input id="manualSwapAmount" type="text" inputmode="decimal" placeholder="SOL amount for buy"></div>
+  </div>
+  <button class="btn muted-btn" id="feeReadinessBtn" type="button">CHECK EXISTING QX FEE ACCOUNT</button>
+  <div class="message" id="feeReadinessMessage" aria-live="polite">Connect and authenticate your Solana wallet, enter a token mint, then run the read-only fee-account check.</div>
+  <button class="btn primary" id="manualSwapBtn" type="button" disabled style="margin-top:12px">PREPARE WALLET-APPROVED SWAP</button>
+  <div class="message" id="manualSwapMessage" aria-live="polite">LIVE SWAPS DISABLED · No transaction will be sent until the QX fee settlement gate is verified.</div>
+  <p class="notice">Fee-account check is read-only. It never creates an ATA, wraps SOL, or sends a transaction. Each real swap requires your wallet signature.</p>
+ </section>
  <section class="panel" id="paperPanel">
   <div class="panel-title">QX AI TRADER <span style="color:var(--green)">· PAPER</span></div>
   <div class="stats">
@@ -176,6 +189,34 @@ function updateManualSwapControls(){
  else if(!canSign)$('manualSwapMessage').textContent='This wallet does not expose transaction signing. Choose a compatible Solana wallet.';
  else $('manualSwapMessage').textContent='READY · Prepare a quote, review the route and fees, then approve the transaction in your wallet.';
 }
+async function checkSolanaFeeReadiness(){
+ const wallet=connected.solana;
+ const mint=$('manualSwapMint').value.trim();
+ const side=$('manualSwapSide').value;
+ const message=$('feeReadinessMessage');
+ const solMint='So11111111111111111111111111111111111111112';
+ if(!wallet||!authTokens.solana){message.textContent='Connect and authenticate the Solana wallet first.';return}
+ if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){message.textContent='Enter a valid Solana token mint address.';return}
+ const inputMint=side==='buy'?solMint:mint;
+ const outputMint=side==='buy'?mint:solMint;
+ const button=$('feeReadinessBtn');button.disabled=true;
+ message.textContent='Checking existing QX fee-token accounts on Solana. Read-only; no account will be created…';
+ try{
+  const response=await fetch(apiUrl('/api/solana/fee-readiness'),{
+   method:'POST',
+   headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({inputMint,outputMint}),
+   cache:'no-store'
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(result.message||result.error||'Fee-account readiness check failed');
+  const inputState=result.input?.valid?'EXISTING INPUT FEE ACCOUNT VERIFIED':'INPUT FEE ACCOUNT NOT READY ('+(result.input?.reason||'UNKNOWN')+')';
+  const outputState=result.output?.valid?'Output-mint account also exists':'Output-mint account unavailable ('+(result.output?.reason||'UNKNOWN')+')';
+  message.textContent=inputState+'. '+outputState+'. '+(result.ready?'Input fee account is available for this pair.':'This pair cannot be built with the current input-token fee policy.')+' This check does not prove a 0.50% on-chain settlement or unlock live trading.';
+ }catch(error){
+  message.textContent=error.message||'Fee-account readiness could not be checked.';
+ }finally{button.disabled=false}
+}
 async function manualWalletSwap(){
  const wallet=connected.solana;
  if(selectedNetwork()!=='solana'||!wallet||!authTokens.solana){$('manualSwapMessage').textContent='Connect and authenticate a Solana wallet first.';return}
@@ -238,6 +279,9 @@ async function manualWalletSwap(){
   $('manualSwapMessage').textContent=message;
  }finally{updateManualSwapControls()}
 }
+$('feeReadinessBtn').addEventListener('click',checkSolanaFeeReadiness);
+$('manualSwapMint').addEventListener('change',()=>{$('feeReadinessMessage').textContent='Token mint changed. Run the read-only fee-account check again.'});
+$('manualSwapSide').addEventListener('change',()=>{$('manualSwapAmount').placeholder=$('manualSwapSide').value==='buy'?'SOL amount for buy':'Token raw units for sell';$('feeReadinessMessage').textContent='Swap direction changed. Run the read-only fee-account check again.'});
 $('manualSwapBtn').addEventListener('click',manualWalletSwap);
 $('qxNetwork').addEventListener('change',updateManualSwapControls);
 
