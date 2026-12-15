@@ -37,7 +37,7 @@ const tx = {
   meta: { err: null }
 };
 const expected = {
-  transaction: tx, finalized: true, expectedSignature: 'sig-test',
+  transaction: tx, signatureStatus: { confirmationStatus: 'finalized', err: null, slot: 123 }, expectedSignature: 'sig-test',
   expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000'
 };
 
@@ -61,5 +61,10 @@ test(() => assert.throws(() => verifyFundingReceipt({
     program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } }
   }] } } }
 }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }));
+
+
+
+test(() => assert.throws(() => verifyFundingReceipt({ ...expected, signatureStatus: { confirmationStatus: 'finalized', err: null, slot: 124 } }), { code: 'FUNDING_FINALIZED_SLOT_MISMATCH' }));
+test(() => assert.throws(() => verifyFundingReceipt({ ...expected, signatureStatus: { confirmationStatus: 'finalized', err: { InstructionError: [0, 'Custom'] }, slot: 123 } }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }));
 
 console.log('solana-funding tests passed:', passed);
