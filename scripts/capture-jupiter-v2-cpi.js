@@ -7,7 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { Keypair } = require('@solana/web3.js');
+const { Keypair, PublicKey } = require('@solana/web3.js');
 
 const API_BASE = 'https://api.jup.ag/swap/v2/build';
 const WSOL = 'So11111111111111111111111111111111111111112';
@@ -89,8 +89,23 @@ async function capture({ inputMint, outputMint, amount, taker, label }) {
 }
 
 async function main() {
-  // The generated taker is deliberately unfunded. This is an API schema capture only.
-  const taker = Keypair.generate().publicKey.toBase58();
+  // A caller may provide a public PDA address only. No private key is accepted.
+  // Without it, use a fresh unfunded keypair for API schema capture only.
+  const configuredTaker = process.env.JUPITER_TAKER;
+  let taker;
+  let takerSource;
+  if (configuredTaker) {
+    try {
+      taker = new PublicKey(configuredTaker).toBase58();
+    } catch (_) {
+      throw new Error('JUPITER_TAKER must be a valid base58 Solana public key (public address only)');
+    }
+    if (taker !== configuredTaker) throw new Error('JUPITER_TAKER must use canonical base58 encoding');
+    takerSource = 'JUPITER_TAKER public address';
+  } else {
+    taker = Keypair.generate().publicKey.toBase58();
+    takerSource = 'generated unfunded public key';
+  }
   const captures = [];
   captures.push(await capture({
     label: 'sol-to-usdc',
@@ -116,6 +131,7 @@ async function main() {
     purpose: 'Read-only Jupiter V2 /build instruction-schema capture; not a transaction or CPI safety proof.',
     network: 'Jupiter production API / Solana mainnet routing',
     taker,
+    takerSource,
     captures
   }, null, 2) + '\n', { mode: 0o600 });
   process.stdout.write('Saved instruction captures to ' + outFile + '\n');
