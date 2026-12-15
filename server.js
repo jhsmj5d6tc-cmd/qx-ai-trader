@@ -2352,7 +2352,7 @@ async function runPaperAutoCycle(session, engine) {
         else if (Number.isFinite(change1h) && (change1h < -75 || change1h > 150)) counts.change1h++;
         else if (Number.isFinite(change5m) && (change5m < -50 || change5m > 50)) counts.change5m++;
         else if (!(buys >= Math.max(1, sells * 0.05))) counts.buyFlow++;
-        else if (!(Number.isFinite(ratio) && ratio >= 0.0005 && ratio <= 50)) counts.turnover++;
+        else if (!(Number.isFinite(ratio) && ratio >= 0.0005 && ratio <= 75)) counts.turnover++;
         else counts.other++;
         return counts;
       }, { change24h: 0, change1h: 0, change5m: 0, buyFlow: 0, turnover: 0, other: 0 });
