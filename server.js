@@ -2163,7 +2163,7 @@ async function runPaperAutoCycle(session, engine) {
         if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
         const score = Math.max(0, Math.min(100, Number(candidate.score) || 50));
         const allocationPct = 0.03 + (0.97 * score / 100);
-        const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd / 1.01, state.cashUsd * allocationPct, paperTrading.equity(state) * 0.10);
+        const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
         if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
         return paperTrading.placeOrder(state, {
           asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
