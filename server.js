@@ -9,7 +9,9 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
-const { VersionedTransaction } = require('@solana/web3.js');
+const { Connection, VersionedTransaction } = require('@solana/web3.js');
+const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
+const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
 const paperTrading = require('./paper-trading');
 
@@ -129,6 +131,11 @@ const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS = (() => {
+  const configured = Number(process.env.SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS);
+  return Number.isSafeInteger(configured) && configured >= 0 && configured <= 1000000
+    ? configured : DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS;
+})();
 // Keep wallet-approved live swaps hard-locked until QX's 0.50% fee is
 // included in the signed transaction and verified on-chain. The environment
 // flag alone must never bypass this release gate.
@@ -3060,15 +3067,128 @@ app.get('/api/solana/order/:requestId/status', requireWalletSession, async (req,
 });
 
 app.post('/api/solana/build', requireWalletSession, async (req, res) => {
-  if (!sessionOwnsNetworkWallet(req, 'solana', req.body && req.body.taker)) {
+  if (!MANUAL_SOLANA_SWAP_ENABLED) {
+    return res.status(503).json({
+      error: 'LIVE_TRADING_NOT_ENABLED',
+      message: 'Solana execution remains locked until finalized QX fee settlement and wallet execution checks pass.'
+    });
+  }
+  const { inputMint, outputMint, amount, taker } = req.body || {};
+  const slippageBps = req.body && req.body.slippageBps !== undefined
+    ? Number(req.body.slippageBps) : 50;
+  if (!sessionOwnsNetworkWallet(req, 'solana', taker)) {
     return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   }
-  // Fail closed until the complete build -> simulate -> wallet-sign -> broadcast
-  // -> finalized confirmation pipeline verifies QX's full 50 bps settlement.
-  return res.status(503).json({
-    error: 'LIVE_TRADING_NOT_ENABLED',
-    message: 'Solana execution is disabled until QX fee settlement and end-to-end transaction verification are complete.'
-  });
+  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) ||
+      inputMint === outputMint || !validUnsignedAmount(amount) ||
+      !Number.isInteger(slippageBps) || slippageBps < 1 || slippageBps > 500) {
+    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+  }
+  if (!JUPITER_API_KEY) {
+    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING' });
+  }
+
+  // First implementation supports an input-mint fee account only. This makes
+  // the 50 bps base amount exact and avoids guessing an output amount.
+  const feeMint = inputMint;
+  const feeAccount = feeAccountForMint(feeMint);
+  if (!feeAccount) {
+    return res.status(422).json({ error: 'QX_FEE_ACCOUNT_NOT_CONFIGURED_FOR_INPUT_MINT' });
+  }
+
+  try {
+    await verifySolanaFeeTokenAccount(feeAccount, feeMint);
+    const params = new URLSearchParams({
+      inputMint,
+      outputMint,
+      amount,
+      taker,
+      slippageBps: String(slippageBps),
+      platformFeeBps: String(PLATFORM_FEE_BPS),
+      feeAccount,
+      transactionVersion: '0'
+    });
+    const upstream = await fetch('https://api.jup.ag/swap/v2/build?' + params.toString(), {
+      headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const build = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status });
+    }
+
+    const allInstructions = [
+      ...(Array.isArray(build.setupInstructions) ? build.setupInstructions : []),
+      ...(build.swapInstruction ? [build.swapInstruction] : []),
+      ...(build.cleanupInstruction ? [build.cleanupInstruction] : []),
+      ...(Array.isArray(build.otherInstructions) ? build.otherInstructions : []),
+      ...(build.tipInstruction ? [build.tipInstruction] : [])
+    ];
+    const feeAccountIncluded = allInstructions.some(instruction =>
+      instruction && Array.isArray(instruction.accounts) &&
+      instruction.accounts.some(account => account && account.pubkey === feeAccount)
+    ) || Object.values(build.addressesByLookupTableAddress || {}).some(addresses =>
+      Array.isArray(addresses) && addresses.includes(feeAccount)
+    );
+    if (!feeAccountIncluded) {
+      return res.status(502).json({ error: 'JUPITER_FEE_ACCOUNT_NOT_IN_TRANSACTION' });
+    }
+
+    const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+    const assembled = await assembleAndSimulateJupiterBuild({
+      build,
+      taker,
+      connection,
+      maxComputeUnitPriceMicroLamports: SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS
+    });
+    const requestId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + SOLANA_ORDER_TTL_MS);
+    await supabaseRpc('qx_solana_wallet_order_create_fee', {
+      p_request_id: requestId,
+      p_wallet: taker,
+      p_original_transaction: assembled.serializedTransaction,
+      p_expires_at: expiresAt.toISOString(),
+      p_fee_account: feeAccount,
+      p_fee_mint: feeMint,
+      p_fee_base_amount: amount,
+      p_fee_bps: PLATFORM_FEE_BPS
+    });
+    return res.json({
+      requestId,
+      transaction: assembled.serializedTransaction,
+      feeBps: PLATFORM_FEE_BPS,
+      feeMint,
+      simulatedComputeUnits: assembled.simulatedComputeUnits,
+      computeUnitLimit: assembled.computeUnitLimit,
+      priorityFeeMicroLamports: assembled.priorityFeeMicroLamports,
+      lastValidBlockHeight: assembled.lastValidBlockHeight,
+      expiresAt: expiresAt.toISOString(),
+      requiresWalletSignature: true
+    });
+  } catch (error) {
+    console.error('Solana Jupiter build failed:', error.code || error.message);
+    const code = error.code || error.message;
+    const clientErrors = new Set([
+      'FEE_TOKEN_ACCOUNT_NOT_FOUND',
+      'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
+      'FEE_TOKEN_ACCOUNT_DATA_INVALID',
+      'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
+      'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH',
+      'FEE_TOKEN_ACCOUNT_FROZEN',
+      'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED',
+      'JUPITER_BUILD_SIMULATION_FAILED',
+      'JUPITER_BUILD_SIMULATION_UNITS_INVALID',
+      'JUPITER_BUILD_SIMULATION_UNAVAILABLE',
+      'JUPITER_BUILD_INSTRUCTIONS_MISSING',
+      'JUPITER_BUILD_INSTRUCTION_INVALID',
+      'JUPITER_BUILD_COMPUTE_BUDGET_INVALID',
+      'JUPITER_BUILD_BLOCKHASH_INVALID',
+      'JUPITER_BUILD_UNEXPECTED_SIGNERS'
+    ]);
+    return res.status(503).json({
+      error: clientErrors.has(code) ? code : 'SOLANA_BUILD_UNAVAILABLE'
+    });
+  }
 });
 
 app.get('/api/config/public', (_req, res) => {
