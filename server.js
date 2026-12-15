@@ -1005,11 +1005,24 @@ async function fetchGeckoTokenFeed() {
     // Broaden discovery beyond trending/high-volume pools by also scanning
     // newly created pools on each supported chain. Requests remain cached for
     // 65 seconds to stay within GeckoTerminal's public API rate budget.
-    const requests = networks.flatMap(network => [
-      { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/trending_pools?duration=5m&include=base_token` },
-      { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/new_pools?include=base_token` },
-      { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/pools?sort=h24_volume_usd_desc&include=base_token` }
-    ]);
+    const requests = networks.flatMap(network => {
+      const feeds = [
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/trending_pools?duration=5m&include=base_token` },
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/new_pools?include=base_token` },
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/pools?sort=h24_volume_usd_desc&include=base_token` }
+      ];
+      // Add a second page only for Solana. The three extra requests are cached
+      // with the base feeds for 65 seconds, keeping total Gecko usage below
+      // the public API's approximate 10-requests/minute budget.
+      if (network === 'solana') {
+        feeds.push(
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?page=2&duration=5m&include=base_token` },
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=2&include=base_token` },
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/pools?page=2&sort=h24_volume_usd_desc&include=base_token` }
+        );
+      }
+      return feeds;
+    });
     const results = await Promise.allSettled(requests.map(async request => {
       const response = await fetch(request.url, {
         headers: {
