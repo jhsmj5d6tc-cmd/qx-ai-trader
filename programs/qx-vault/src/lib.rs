@@ -296,13 +296,16 @@ pub fn validate_recovery_sell(
     mint: Pubkey,
     amount: u64,
     slippage_bps: u16,
-    mint_is_allowlisted: bool,
+    allowlist: &RecoveryMintAllowlist,
     current_slot: u64,
 ) -> Result<()> {
     require!(vault.recovery_active, VaultError::RecoveryRevoked);
     require_keys_eq!(signer, vault.recovery_key, VaultError::InvalidRecoverySigner);
     require!(current_slot <= vault.recovery_expiry_slot, VaultError::RecoveryExpired);
-    require!(mint_is_allowlisted, VaultError::RecoveryMintNotAllowed);
+    require!(
+        allowlist.owner == vault.owner && allowlist.mint == mint,
+        VaultError::RecoveryMintNotAllowed
+    );
     require!(amount > 0, VaultError::ZeroAmount);
     require!(
         slippage_bps > 0
@@ -419,20 +422,26 @@ mod tests {
     fn recovery_permission_is_sell_only_bounded_by_key_expiry_mint_and_slippage() {
         let vault = active_vault();
         let mint = Pubkey::new_unique();
+        let allowed = RecoveryMintAllowlist { owner: vault.owner, mint, bump: 1 };
+        let wrong_mint = RecoveryMintAllowlist {
+            owner: vault.owner,
+            mint: Pubkey::new_unique(),
+            bump: 1,
+        };
         assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 300, true, 600
+            &vault, vault.recovery_key, mint, 1, 300, &allowed, 600
         ).is_ok());
         assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 301, true, 600
+            &vault, vault.recovery_key, mint, 1, 301, &allowed, 600
         ).is_err());
         assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 100, false, 600
+            &vault, vault.recovery_key, mint, 1, 100, &wrong_mint, 600
         ).is_err());
         assert!(validate_recovery_sell(
-            &vault, Pubkey::new_unique(), mint, 1, 100, true, 600
+            &vault, Pubkey::new_unique(), mint, 1, 100, &allowed, 600
         ).is_err());
         assert!(validate_recovery_sell(
-            &vault, vault.recovery_key, mint, 1, 100, true, 601
+            &vault, vault.recovery_key, mint, 1, 100, &allowed, 601
         ).is_err());
     }
 
