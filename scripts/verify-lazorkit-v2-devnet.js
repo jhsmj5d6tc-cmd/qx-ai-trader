@@ -9,7 +9,7 @@ const { Connection, PublicKey } = require('@solana/web3.js');
 const { parseUpgradeableProgramAccount, parseUpgradeableProgramData } = require('../solana-lazorkit-verifier');
 
 const PROGRAM_ID = new PublicKey('57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv');
-const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const RPC_URL = process.env.SOLANA_DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const EXPECTED_SHA256 = (process.env.LAZORKIT_EXPECTED_PROGRAMDATA_SHA256 || '').toLowerCase();
 const INSPECT_ONLY = process.env.LAZORKIT_INSPECT_ONLY === 'true';
