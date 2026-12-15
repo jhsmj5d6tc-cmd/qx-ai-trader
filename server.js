@@ -762,9 +762,30 @@ let marketScanCache = { at: 0, data: null }; // Full candidate data stays server
 let marketScanInFlight = null;
 let liveMarketFeedTimer = null;
 const LIVE_MARKET_FEED_INTERVAL_MS = 30000;
+let marketScanFailureCount = 0;
+let marketScanRetryAt = 0;
+let marketScanLastFailure = null;
+async function performMarketScanWithBackoff() {
+  if (Date.now() < marketScanRetryAt) {
+    throw new Error(marketScanLastFailure || 'MARKET_DATA_BACKOFF');
+  }
+  try {
+    const result = await performMarketScan();
+    marketScanFailureCount = 0;
+    marketScanRetryAt = 0;
+    marketScanLastFailure = null;
+    return result;
+  } catch (error) {
+    marketScanFailureCount = Math.min(5, marketScanFailureCount + 1);
+    const delayMs = Math.min(120000, 15000 * (2 ** (marketScanFailureCount - 1)));
+    marketScanRetryAt = Date.now() + delayMs;
+    marketScanLastFailure = String(error && error.message || 'MARKET_SCAN_FAILED').slice(0, 120);
+    throw error;
+  }
+}
 async function runLiveMarketFeedCycle() {
   if (marketScanInFlight) return;
-  marketScanInFlight = performMarketScan();
+  marketScanInFlight = performMarketScanWithBackoff();
   try {
     const data = await marketScanInFlight;
     marketScanCache = { at: Date.now(), data };
@@ -884,13 +905,33 @@ function normalizeMarketPair(pair) {
   };
 }
 
+let dexScreenerBlockedUntil = 0;
+let dexScreenerRateLimitCount = 0;
+function markDexScreenerRateLimited(retryAfterHeader) {
+  dexScreenerRateLimitCount = Math.min(5, dexScreenerRateLimitCount + 1);
+  const headerSeconds = Number(retryAfterHeader);
+  const delayMs = Number.isFinite(headerSeconds) && headerSeconds > 0
+    ? Math.min(300000, Math.max(60000, headerSeconds * 1000))
+    : Math.min(300000, 60000 * (2 ** (dexScreenerRateLimitCount - 1)));
+  dexScreenerBlockedUntil = Math.max(dexScreenerBlockedUntil, Date.now() + delayMs);
+}
+function assertDexScreenerAvailable() {
+  if (Date.now() < dexScreenerBlockedUntil) {
+    throw new Error('DEXSCREENER_COOLDOWN');
+  }
+}
 async function fetchDexJson(url) {
+  assertDexScreenerAvailable();
   const response = await fetch(url, {
     headers: { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' },
     signal: AbortSignal.timeout(12000)
   });
-  if (response.status === 429) throw new Error('DEXSCREENER_RATE_LIMITED');
+  if (response.status === 429) {
+    markDexScreenerRateLimited(response.headers.get('retry-after'));
+    throw new Error('DEXSCREENER_RATE_LIMITED');
+  }
   if (!response.ok) throw new Error(`DEXSCREENER_HTTP_${response.status}`);
+  dexScreenerRateLimitCount = 0;
   return response.json();
 }
 
@@ -1215,7 +1256,7 @@ async function runInternalEngineCycle() {
     if (marketScanInFlight) {
       data = await marketScanInFlight;
     } else {
-      marketScanInFlight = performMarketScan();
+      marketScanInFlight = performMarketScanWithBackoff();
       try { data = await marketScanInFlight; }
       finally { marketScanInFlight = null; }
     }
@@ -1731,10 +1772,16 @@ async function fetchPaperQuoteUncached(network, asset) {
   if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
   let dexError = null;
   try {
+    assertDexScreenerAvailable();
     const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
       headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
     });
-    if (!response.ok) throw new Error(response.status === 429 ? 'DEXSCREENER_RATE_LIMITED' : 'PAPER_QUOTE_UNAVAILABLE');
+    if (response.status === 429) {
+      markDexScreenerRateLimited(response.headers.get('retry-after'));
+      throw new Error('DEXSCREENER_RATE_LIMITED');
+    }
+    if (!response.ok) throw new Error('PAPER_QUOTE_UNAVAILABLE');
+    dexScreenerRateLimitCount = 0;
     const payload = await response.json().catch(() => ({}));
     const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
     const candidates = pairs.filter(pair => {
