@@ -42,6 +42,12 @@ pub mod qx_vault {
 
     pub fn withdraw_sol(ctx: Context<OwnerVault>, lamports: u64) -> Result<()> {
         require!(lamports > 0, VaultError::ZeroAmount);
+        let rent_floor = Rent::get()?.minimum_balance(0);
+        let available = ctx.accounts.vault_authority.lamports()
+            .checked_sub(rent_floor)
+            .ok_or(VaultError::InsufficientAvailableBalance)?;
+        require!(lamports <= available, VaultError::InsufficientAvailableBalance);
+
         let bump = [ctx.accounts.vault.authority_bump];
         let owner_key = ctx.accounts.owner.key();
         let signer_seeds: &[&[u8]] = &[b"qx-vault-authority", owner_key.as_ref(), &bump];
@@ -111,9 +117,12 @@ pub struct InitializeVault<'info> {
         bump
     )]
     pub vault: Account<'info, VaultState>,
-    /// CHECK: Deterministic, zero-data System Program-owned SOL custody PDA.
+    /// CHECK: Created as a zero-data System Program-owned PDA; holds this owner's SOL.
     #[account(
-        mut,
+        init,
+        payer = owner,
+        space = 0,
+        owner = system_program::ID,
         seeds = [b"qx-vault-authority", owner.key().as_ref()],
         bump
     )]
