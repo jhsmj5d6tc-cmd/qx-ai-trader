@@ -1999,7 +1999,12 @@ function paperEngineKey(session) { return session.network + ':' + session.addres
 function paperEngineStatus(session) {
   const engine = paperAutoEngines.get(paperEngineKey(session));
   return { running: Boolean(engine && engine.running), intervalMs: PAPER_AUTO_INTERVAL_MS,
-    mode: 'PAPER', liveExecutionEnabled: false };
+    mode: 'PAPER', liveExecutionEnabled: false,
+    startedAt: engine && engine.startedAt || null,
+    lastAction: engine && engine.lastAction || null,
+    lastError: engine && engine.lastError || null,
+    lastDecisionAt: engine && engine.lastDecisionAt || null,
+    lastScanAt: engine && engine.lastScanAt || null };
 }
 async function runPaperAutoCycle(session, engine) {
   if (engine.stopped || session.expiresAt <= Date.now()) {
@@ -2011,6 +2016,7 @@ async function runPaperAutoCycle(session, engine) {
   }
   if (engine.inFlight) return;
   engine.inFlight = true;
+  engine.lastError = null;
   const req = { walletSession: session };
   try {
     // Refresh position marks every 10 seconds; the dashboard snapshot remains on a 1-second cadence.
@@ -2035,7 +2041,7 @@ async function runPaperAutoCycle(session, engine) {
     if (!scan || Date.now() - marketScanCache.at > 60000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
-        marketScanInFlight = performMarketScan();
+        marketScanInFlight = performMarketScanWithBackoff();
         try {
           scan = await marketScanInFlight;
           marketScanCache = { at: Date.now(), data: scan };
@@ -2043,6 +2049,7 @@ async function runPaperAutoCycle(session, engine) {
         } finally { marketScanInFlight = null; }
       }
     }
+    engine.lastScanAt = new Date().toISOString();
     // Rotate out on market momentum reversal; this is not a loss-based halt.
     for (const position of account.positions || []) {
       const market = (scan.results || []).find(item => item.network === session.network && item.tokenAddress === position.asset);
