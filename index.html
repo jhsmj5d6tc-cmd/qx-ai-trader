@@ -268,7 +268,7 @@ async function paperControl(action){
  const n=selectedNetwork();
  try{
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),15000);
+  const timeout=setTimeout(()=>controller.abort(),30000);
   let r;
   try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
   finally{clearTimeout(timeout)}
@@ -290,8 +290,10 @@ $('paperToggleBtn').addEventListener('click',async()=>{
  if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
  else $('paperMessage').textContent='Starting paper engine…';
  const ok=await paperControl(action);
- if(ok)await refreshPaperAccount();
+ // Release the main control as soon as the start/stop API confirms its action.
+ // Dashboard refresh is background work and must never keep START/STOP disabled.
  toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
+ if(ok)refreshPaperAccount().catch(()=>{});
 });
 async function checkBackend(){
  const state=$('systemState');
