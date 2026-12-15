@@ -106,3 +106,17 @@ The prototype now accepts **only** this observed single-hop `route_v2` / `Raydiu
 - No QX SBF deployment, LazorKit Execute → QX → Jupiter CPI, ATA rent, wSOL lifecycle, atomic fee receipt, session policy, or Devnet transaction has yet been proven. Do not enable the live gate.
 
 The latest capture request uses 9,950,000 lamports for the SOL→USDC Jupiter build, representing a 10,000,000-lamport gross budget after the 50-bps QX fee is deducted before wrapping. The captured route_v2 data encodes exactly 9,950,000 lamports as its input amount, matching the router's net-input accounting.
+
+## LazorKit binary and Mainnet verification results — 2026-12-16
+
+The commercial V2 source commit `78c85f397beaccdb0b2f0d3441972ca499b4722d` was built with the vendor-pinned release pipeline (Agave v4.2.2, cargo-build-sbf v4.1.0, platform-tools v1.53, SBPF v0, macOS arm64, release environment). The resulting ELF matches the vendor's published Devnet release hash: `d95e5c2b929168dc3165a83896d3097129092dc8aa68290c3ffc3afd4be9bfff`, 152,864 bytes.
+
+The deployed Devnet commercial V2 ProgramData does not match this release artifact:
+- ProgramData: `4h931GQuq1kPGrmQrYqgv2qidoUJDLKaCP5YzkEm1qwz`
+- Deployment slot: `510645372`
+- Upgrade authority: `hij78MKbJSSs15qvkHWTDCtnmba2c1W4r1V22g5sD8w`
+- Deployed executable: 160,560 bytes, SHA-256 `0c6a178c562c13ea884b06d539d058749f292886b27e12efa55c418764621d6d`
+
+This is a verified release-binary mismatch, not a successful source identity check. The vendor must provide the exact source/build provenance for the deployed binary or upgrade Devnet to the published release before QX integration can trust it.
+
+A read-only Mainnet RPC check found no deployed account for commercial V2 program ID `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8`. Mainnet deployment is controlled by LazorKit and remains an external prerequisite.
