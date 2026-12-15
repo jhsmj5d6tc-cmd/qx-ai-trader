@@ -54,6 +54,13 @@ pub mod qx_fee_router {
         );
 
         let fee_wallet_before = ctx.accounts.fee_wallet.lamports();
+        let state = &mut ctx.accounts.vault_state;
+        if state.vault == Pubkey::default() {
+            state.vault = ctx.accounts.vault.key();
+            state.next_nonce = 0;
+        }
+        require_keys_eq!(state.vault, ctx.accounts.vault.key(), RouterError::WrongVault);
+        require!(request.nonce == state.next_nonce, RouterError::NonceMismatch);
         let input_ata_before_create = ctx.accounts.input_token_account.to_account_info();
         let output_ata_before_create = ctx.accounts.output_token_account.to_account_info();
 
@@ -202,12 +209,11 @@ pub mod qx_fee_router {
         };
         require!(fee_paid == expected_fee, RouterError::FeeSettlementMismatch);
 
-        // A nonzero prior output balance is preserved; the output delta alone
-        // is tested above. input_before is read to ensure the source ATA is valid.
-        require!(
-            input_before <= input_after_setup || sol_is_input,
-            RouterError::InvalidBalanceDelta
-        );
+        // A nonzero prior output balance is preserved; only the output delta is charged.
+        if !sol_is_input {
+            require!(input_before >= swap_input, RouterError::UnexpectedInputDebit);
+        }
+        state.next_nonce = state.next_nonce.checked_add(1).ok_or(RouterError::ArithmeticOverflow)?;
         Ok(())
     }
 }
@@ -237,16 +243,32 @@ pub struct ExecuteSwap<'info> {
     /// CHECK: Must be the canonical Associated Token program.
     pub associated_token_program: UncheckedAccount<'info>,
     /// CHECK: Must be the System Program.
-    pub system_program: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
     /// CHECK: Must be the pinned Jupiter V6 program.
     pub jupiter_program: UncheckedAccount<'info>,
     /// CHECK: Must be Jupiter's fixed event-authority PDA.
     pub event_authority: UncheckedAccount<'info>,
+    /// One replay counter per LazorKit vault. The vault funds this one-time rent.
+    #[account(
+        init_if_needed,
+        payer = vault,
+        space = 8 + 32 + 8,
+        seeds = [b"qx-vault-state", vault.key().as_ref()],
+        bump
+    )]
+    pub vault_state: Account<'info, VaultState>,
+}
+
+#[account]
+pub struct VaultState {
+    pub vault: Pubkey,
+    pub next_nonce: u64,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SwapRequest {
     pub wallet_seed: [u8; 32],
+    pub nonce: u64,
     pub input_mint: Pubkey,
     pub output_mint: Pubkey,
     /// Exact gross input. For SOL input this includes the QX fee.
@@ -899,6 +921,8 @@ pub enum RouterError {
     RouteHashMismatch,
     #[msg("The fee recipient did not receive the exact QX fee.")]
     FeeSettlementMismatch,
+    #[msg("The swap nonce is stale or has already been used.")]
+    NonceMismatch,
 }
 
 #[cfg(test)]
@@ -908,6 +932,7 @@ mod tests {
     fn request() -> SwapRequest {
         SwapRequest {
             wallet_seed: [9u8; 32],
+            nonce: 0,
             input_mint: Pubkey::new_unique(),
             output_mint: Pubkey::new_unique(),
             max_input: 1_000,
