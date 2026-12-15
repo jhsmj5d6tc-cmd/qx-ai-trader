@@ -2092,10 +2092,15 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(market.change5m) && Number.isFinite(market.change1h) &&
         market.change5m <= -2.5 && market.change1h <= -5 &&
         Number(market.sells24h) > Number(market.buys24h) * 1.5;
-      // Do not churn positions on tiny random moves or an arbitrary 45-second timer.
-      // Normal exits wait for the configured profit target; defensive exits require
-      // several independent signs of a sustained momentum reversal.
-      if (position.exitSignal !== 'TAKE_PROFIT' && !momentumExit) continue;
+      // Evaluate the configured take-profit target from real marked prices.
+      // Previously this branch waited for position.exitSignal, but no code ever
+      // assigned that flag, so profitable positions could remain open forever.
+      const entryPrice = Number(position.averageEntryPriceUsd);
+      const markedPrice = Number(position.markPriceUsd);
+      const takeProfitPct = Math.max(0.5, Number(account.takeProfitPct) || 3.5);
+      const takeProfit = Number.isFinite(entryPrice) && entryPrice > 0 &&
+        Number.isFinite(markedPrice) && markedPrice >= entryPrice * (1 + takeProfitPct / 100);
+      if (!takeProfit && !momentumExit) continue;
       let quote;
       try {
         quote = await fetchPaperQuote(session.network, position.asset);
@@ -2103,6 +2108,11 @@ async function runPaperAutoCycle(session, engine) {
         // A stale/illiquid holding must never block entries in other valid markets.
         engine.lastAction = 'SKIP_EXIT_NO_QUOTE:' + position.asset.slice(0, 8);
         engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+        continue;
+      }
+      const confirmedTakeProfit = takeProfit && quote.priceUsd >= entryPrice * (1 + takeProfitPct / 100);
+      if (!confirmedTakeProfit && !momentumExit) {
+        engine.lastAction = 'HOLD_TAKE_PROFIT_NOT_CONFIRMED:' + position.asset.slice(0, 8);
         continue;
       }
       const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
@@ -2121,7 +2131,7 @@ async function runPaperAutoCycle(session, engine) {
         }
         throw sellError;
       }
-      engine.lastAction = (position.exitSignal === 'TAKE_PROFIT' ? 'TAKE_PROFIT:' : momentumExit ? 'MOMENTUM_EXIT:' : 'MOMENTUM_REVERSAL_EXIT:') + position.asset.slice(0, 8);
+      engine.lastAction = (confirmedTakeProfit ? 'TAKE_PROFIT:' : 'MOMENTUM_EXIT:') + position.asset.slice(0, 8);
       engine.lastDecisionAt = new Date().toISOString();
       // Continue managing remaining positions and scan for entries in this cycle.
     }
