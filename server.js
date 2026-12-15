@@ -2325,10 +2325,22 @@ async function runPaperAutoCycle(session, engine) {
       Number(item.buys24h) >= Number(item.sells24h) * 0.15 &&
       Number(item.volumeLiquidityRatio) >= 0.001 && Number(item.volumeLiquidityRatio) <= 30
     );
+    // Final activity tier for PAPER only: tolerate neutral/volatile momentum,
+    // but still require verified fresh prices, the unchanged hard liquidity and
+    // volume floors, at least one real buy, and a bounded turnover ratio.
+    const activityCandidates = strictCandidates.length || fallbackCandidates.length || wideCandidates.length
+      ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h >= -60 && item.change24h <= 250 &&
+        (!Number.isFinite(item.change1h) || (item.change1h >= -40 && item.change1h <= 100)) &&
+        (!Number.isFinite(item.change5m) || (item.change5m >= -35 && item.change5m <= 35)) &&
+        Number(item.buys24h) >= Math.max(1, Number(item.sells24h) * 0.05) &&
+        Number(item.volumeLiquidityRatio) >= 0.0005 && Number(item.volumeLiquidityRatio) <= 50
+      );
     const selectedTier = strictCandidates.length ? 'STRICT' :
-      fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' : 'NONE';
+      fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' :
+      activityCandidates.length ? 'ACTIVITY' : 'NONE';
     const candidates = (strictCandidates.length ? strictCandidates :
-      fallbackCandidates.length ? fallbackCandidates : wideCandidates)
+      fallbackCandidates.length ? fallbackCandidates : wideCandidates.length ? wideCandidates : activityCandidates)
       .sort((a, b) => b.score - a.score)
       .slice(0, 20);
     if (!candidates.length) {
