@@ -38,11 +38,20 @@ pub struct SwapRequest {
 /// Validates signed swap bounds before a future CPI implementation.
 /// The current entrypoint remains disabled; execution must stay fail-closed.
 pub fn validate_swap_request(request: &SwapRequest, current_slot: u64) -> Result<()> {
-    require!(request.input_mint != request.output_mint, RouterError::IdenticalMints);
+    require!(
+        request.input_mint != request.output_mint,
+        RouterError::IdenticalMints
+    );
     require!(request.max_input > 0, RouterError::ZeroInputAmount);
     require!(request.min_output > 0, RouterError::ZeroMinimumOutput);
-    require!(request.valid_until_slot >= current_slot, RouterError::ExpiredRequest);
-    require!(request.route_hash != [0u8; 32], RouterError::MissingRouteHash);
+    require!(
+        request.valid_until_slot >= current_slot,
+        RouterError::ExpiredRequest
+    );
+    require!(
+        request.route_hash != [0u8; 32],
+        RouterError::MissingRouteHash
+    );
     Ok(())
 }
 
