@@ -934,29 +934,48 @@ async function fetchDexJson(url) {
   return response.json();
 }
 
+let jupiterTokenFeedCache = { at: 0, data: [] };
+let jupiterTokenFeedInFlight = null;
 async function fetchJupiterTokenFeed() {
-  const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
-  if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
-  // Discover recent launches as well as tokens with current trading activity.
-  // Each endpoint is isolated so one provider error does not discard the others.
-  const endpoints = [
-    'https://api.jup.ag/tokens/v2/toptrending/1h',
-    'https://api.jup.ag/tokens/v2/toptraded/1h',
-    'https://api.jup.ag/tokens/v2/recent'
-  ];
-  const results = await Promise.allSettled(endpoints.map(async url => {
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
-    if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
-    if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
-    const payload = await response.json();
-    return Array.isArray(payload) ? payload : [];
-  }));
-  const tokens = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-  if (!tokens.length && results.every(result => result.status === 'rejected')) {
-    throw new Error('JUPITER_ALL_TOKEN_FEEDS_UNAVAILABLE');
-  }
-  return [...new Map(tokens.filter(item => item && typeof item.id === 'string')
-    .map(item => [item.id, item])).values()];
+  if (Date.now() - jupiterTokenFeedCache.at < 65000) return jupiterTokenFeedCache.data;
+  if (jupiterTokenFeedInFlight) return jupiterTokenFeedInFlight;
+  jupiterTokenFeedInFlight = (async () => {
+    const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
+    if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
+    // Broaden Solana discovery with organic-score and 24h traded lists.
+    // Run keyless requests sequentially to respect Jupiter's documented 0.5 RPS limit.
+    const endpoints = [
+      'https://api.jup.ag/tokens/v2/toptrending/1h',
+      'https://api.jup.ag/tokens/v2/toptraded/1h',
+      'https://api.jup.ag/tokens/v2/toporganicscore/24h',
+      'https://api.jup.ag/tokens/v2/toptraded/24h',
+      'https://api.jup.ag/tokens/v2/recent'
+    ];
+    const tokens = [];
+    const errors = [];
+    for (let i = 0; i < endpoints.length; i++) {
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, JUPITER_API_KEY ? 350 : 2100));
+      try {
+        const response = await fetch(endpoints[i], { headers, signal: AbortSignal.timeout(12000) });
+        if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
+        if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
+        const payload = await response.json();
+        if (Array.isArray(payload)) tokens.push(...payload);
+      } catch (error) {
+        errors.push(String(error && error.message || 'JUPITER_FEED_FAILED').slice(0, 80));
+      }
+    }
+    const data = [...new Map(tokens.filter(item => item && typeof item.id === 'string')
+      .map(item => [item.id, item])).values()];
+    if (!data.length && errors.length === endpoints.length) {
+      if (jupiterTokenFeedCache.at) return jupiterTokenFeedCache.data;
+      throw new Error('JUPITER_ALL_TOKEN_FEEDS_UNAVAILABLE');
+    }
+    jupiterTokenFeedCache = { at: Date.now(), data };
+    return data;
+  })();
+  try { return await jupiterTokenFeedInFlight; }
+  finally { jupiterTokenFeedInFlight = null; }
 }
 
 let dexBoostFeedCache = { at: 0, data: [] };
