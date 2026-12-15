@@ -9,6 +9,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
+const { VersionedTransaction } = require('@solana/web3.js');
 const paperTrading = require('./paper-trading');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
@@ -2737,6 +2738,156 @@ app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
 
 // Returns an unsigned Jupiter Swap V2 build. The fee token account is checked
 // on-chain for mint + owner + initialization before requesting the build.
+
+// Wallet-approved Jupiter Meta-Aggregator flow. The server only creates an
+// unsigned order and forwards a wallet-signed, message-identical transaction.
+// Private keys never leave the wallet; each execution requires an explicit
+// wallet transaction-signing prompt.
+const pendingSolanaOrders = new Map();
+const SOLANA_ORDER_TTL_MS = 90_000;
+function prunePendingSolanaOrders() {
+  const now = Date.now();
+  for (const [id, order] of pendingSolanaOrders) {
+    if (order.expiresAt <= now) pendingSolanaOrders.delete(id);
+  }
+  while (pendingSolanaOrders.size > 500) pendingSolanaOrders.delete(pendingSolanaOrders.keys().next().value);
+}
+function verifySolanaOrderSignature(signedBytes, originalBytes, walletAddress) {
+  const signed = VersionedTransaction.deserialize(signedBytes);
+  const original = VersionedTransaction.deserialize(originalBytes);
+  const signedMessage = Buffer.from(signed.message.serialize());
+  const originalMessage = Buffer.from(original.message.serialize());
+  if (!signedMessage.equals(originalMessage)) throw new Error('SIGNED_TRANSACTION_MESSAGE_MISMATCH');
+  const required = signed.message.header.numRequiredSignatures;
+  const signerKeys = signed.message.staticAccountKeys.slice(0, required);
+  const signerIndex = signerKeys.findIndex(key => key.toBase58() === walletAddress);
+  if (signerIndex < 0) throw new Error('CONNECTED_WALLET_NOT_A_REQUIRED_SIGNER');
+  const signature = signed.signatures[signerIndex];
+  if (!signature || signature.length !== 64 || signature.every(byte => byte === 0)) {
+    throw new Error('WALLET_TRANSACTION_SIGNATURE_MISSING');
+  }
+  const publicKeyBytes = decodeBase58(walletAddress);
+  if (publicKeyBytes.length !== 32) throw new Error('INVALID_SOLANA_ADDRESS_BYTES');
+  const derPrefix = Buffer.from('302a300506032b6570032100', 'hex');
+  const publicKey = crypto.createPublicKey({
+    key: Buffer.concat([derPrefix, publicKeyBytes]), format: 'der', type: 'spki'
+  });
+  if (!crypto.verify(null, signedMessage, publicKey, Buffer.from(signature))) {
+    throw new Error('WALLET_TRANSACTION_SIGNATURE_INVALID');
+  }
+  return signed;
+}
+app.post('/api/solana/order', requireWalletSession, async (req, res) => {
+  const { inputMint, outputMint, amount, taker } = req.body || {};
+  if (!sessionOwnsNetworkWallet(req, 'solana', taker)) {
+    return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
+  }
+  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) ||
+      inputMint === outputMint || !validUnsignedAmount(amount)) {
+    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+  }
+  if (!JUPITER_API_KEY) {
+    return res.status(503).json({ error: 'JUPITER_API_KEY_MISSING', message: 'Configure JUPITER_API_KEY on the API service.' });
+  }
+  try {
+    const params = new URLSearchParams({ inputMint, outputMint, amount, taker });
+    const upstream = await fetch('https://api.jup.ag/swap/v2/order?' + params.toString(), {
+      headers: { 'x-api-key': JUPITER_API_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000)
+    });
+    const order = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_ORDER_FAILED', upstreamStatus: upstream.status });
+    if (typeof order.requestId !== 'string' || !order.requestId ||
+        typeof order.transaction !== 'string' || !order.transaction) {
+      return res.status(422).json({
+        error: 'JUPITER_ORDER_NOT_EXECUTABLE',
+        router: order.router || null,
+        errorCode: order.errorCode ?? null,
+        message: order.errorMessage || 'Jupiter returned a quote without a signable transaction.'
+      });
+    }
+    const originalBytes = Buffer.from(order.transaction, 'base64');
+    if (!originalBytes.length || originalBytes.length > 150_000) {
+      return res.status(502).json({ error: 'JUPITER_ORDER_TRANSACTION_INVALID' });
+    }
+    // Decode before presenting the transaction to the wallet.
+    const decoded = VersionedTransaction.deserialize(originalBytes);
+    const requiredSigners = decoded.message.staticAccountKeys
+      .slice(0, decoded.message.header.numRequiredSignatures).map(key => key.toBase58());
+    if (!requiredSigners.includes(taker)) {
+      return res.status(502).json({ error: 'JUPITER_ORDER_WALLET_MISMATCH' });
+    }
+    prunePendingSolanaOrders();
+    pendingSolanaOrders.set(order.requestId, {
+      wallet: taker, originalBytes, expiresAt: Date.now() + SOLANA_ORDER_TTL_MS
+    });
+    return res.json({
+      requestId: order.requestId,
+      transaction: order.transaction,
+      router: order.router || null,
+      mode: order.mode || null,
+      inAmount: order.inAmount || amount,
+      outAmount: order.outAmount || order.outAmountResult || null,
+      feeBps: Number.isFinite(Number(order.feeBps)) ? Number(order.feeBps) : null,
+      feeMint: order.feeMint || null,
+      platformFee: order.platformFee || null,
+      expiresAt: new Date(Date.now() + SOLANA_ORDER_TTL_MS).toISOString(),
+      requiresWalletSignature: true,
+      realTradingEnabled: false
+    });
+  } catch (error) {
+    return res.status(502).json({ error: 'SOLANA_ORDER_UNAVAILABLE', message: error.message });
+  }
+});
+app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
+  const { requestId, signedTransaction } = req.body || {};
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  prunePendingSolanaOrders();
+  const pending = typeof requestId === 'string' ? pendingSolanaOrders.get(requestId) : null;
+  if (!pending || pending.expiresAt <= Date.now()) {
+    return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
+  }
+  if (pending.wallet !== req.walletSession.address) {
+    return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
+  }
+  if (typeof signedTransaction !== 'string' || signedTransaction.length > 250_000 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(signedTransaction)) {
+    return res.status(400).json({ error: 'INVALID_SIGNED_TRANSACTION' });
+  }
+  const signedBytes = Buffer.from(signedTransaction, 'base64');
+  if (!signedBytes.length || signedBytes.toString('base64').replace(/=+$/, '') !== signedTransaction.replace(/=+$/, '')) {
+    return res.status(400).json({ error: 'INVALID_SIGNED_TRANSACTION' });
+  }
+  try {
+    verifySolanaOrderSignature(signedBytes, pending.originalBytes, pending.wallet);
+  } catch (error) {
+    return res.status(422).json({ error: error.message || 'SIGNED_TRANSACTION_VALIDATION_FAILED' });
+  }
+  // Consume before the network call to prevent duplicate execution attempts.
+  pendingSolanaOrders.delete(requestId);
+  try {
+    const upstream = await fetch('https://api.jup.ag/swap/v2/execute', {
+      method: 'POST',
+      headers: { 'x-api-key': JUPITER_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ signedTransaction, requestId }),
+      signal: AbortSignal.timeout(30_000)
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_EXECUTE_FAILED', upstreamStatus: upstream.status, result });
+    return res.status(result.status === 'Success' && Number(result.code) === 0 ? 200 : 422).json({
+      ...result,
+      realTradingEnabled: false,
+      message: result.status === 'Success' && Number(result.code) === 0
+        ? 'Jupiter reports the wallet-signed swap was confirmed.'
+        : 'Jupiter did not confirm a successful swap.'
+    });
+  } catch (error) {
+    return res.status(502).json({ error: 'SOLANA_EXECUTION_STATUS_UNKNOWN', message: 'Execution response was not received. Check the transaction on-chain before attempting another swap.' });
+  }
+});
+
 app.post('/api/solana/build', requireWalletSession, async (req, res) => {
   if (!sessionOwnsNetworkWallet(req, 'solana', req.body && req.body.taker)) return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
   return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Solana live trading is disabled until SOL-native fee settlement and transaction verification are implemented.' });
