@@ -2127,10 +2127,10 @@ async function runPaperAutoCycle(session, engine) {
     }
     engine.leaseHeld = true;
     engine.running = true;
-    // Refresh position marks every 10 seconds; the dashboard snapshot remains on a 1-second cadence.
+    // Refresh position marks every 5 seconds so displayed unrealized P/L follows verified market quotes more closely.
     // This avoids a Supabase write on every engine tick while keeping the dashboard live.
     let account;
-    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 10000) {
+    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 5000) {
       account = await refreshPaperAccountMarks(req);
       engine.lastMarksAt = Date.now();
     } else {
