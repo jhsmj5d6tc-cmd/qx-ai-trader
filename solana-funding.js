@@ -37,15 +37,24 @@ function validateFundingAmount({ amountSol, confirmedBalanceLamports, feeReserve
 // Input must be the confirmed getTransaction response (jsonParsed encoding).
 // Requiring exactly one matching top-level System Program transfer avoids
 // crediting a different transfer or guessing from wallet balance deltas.
-function verifyFundingReceipt({ transaction, expectedSignature, expectedSender, expectedRecipient, expectedLamports }) {
-  if (!transaction || !transaction.meta || transaction.meta.err !== null ||
+function verifyFundingReceipt({ transaction, finalized, expectedSignature, expectedSender, expectedRecipient, expectedLamports }) {
+  if (finalized !== true || !transaction || !transaction.meta || transaction.meta.err !== null ||
       !transaction.transaction || !transaction.transaction.message ||
       !Array.isArray(transaction.transaction.signatures) ||
       !transaction.transaction.signatures.includes(expectedSignature)) {
     fail('FUNDING_TRANSACTION_NOT_CONFIRMED');
   }
   if (!/^(0|[1-9][0-9]*)$/.test(String(expectedLamports))) fail('FUNDING_EXPECTED_AMOUNT_INVALID');
-  const instructions = transaction.transaction.message.instructions;
+  const message = transaction.transaction.message;
+  const accountKeys = message.accountKeys;
+  if (!Array.isArray(accountKeys) || !accountKeys.length) fail('FUNDING_TRANSACTION_ACCOUNT_KEYS_INVALID');
+  const feePayer = accountKeys[0];
+  const feePayerAddress = typeof feePayer === 'string' ? feePayer : feePayer && feePayer.pubkey;
+  const senderAccount = accountKeys.find(key => (typeof key === 'string' ? key : key && key.pubkey) === expectedSender);
+  if (feePayerAddress !== expectedSender || !senderAccount || typeof senderAccount === 'string' || senderAccount.signer !== true) {
+    fail('FUNDING_SENDER_NOT_FEE_PAYER_SIGNER');
+  }
+  const instructions = message.instructions;
   if (!Array.isArray(instructions)) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
   const systemTransfers = instructions.filter(ix => ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer');
   const inner = Array.isArray(transaction.meta.innerInstructions) ? transaction.meta.innerInstructions : [];
