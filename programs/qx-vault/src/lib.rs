@@ -29,7 +29,7 @@ pub mod qx_vault {
         require!(lamports > 0, VaultError::ZeroAmount);
         system_program::transfer(
             CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.system_program.key(),
                 Transfer {
                     from: ctx.accounts.owner.to_account_info(),
                     to: ctx.accounts.vault_authority.to_account_info(),
@@ -59,7 +59,7 @@ pub mod qx_vault {
         let signer_seeds: &[&[u8]] = &[b"qx-vault-authority", owner_key.as_ref(), &bump];
         system_program::transfer(
             CpiContext::new_with_signer(
-                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.system_program.key(),
                 Transfer {
                     from: ctx.accounts.vault_authority.to_account_info(),
                     to: ctx.accounts.owner.to_account_info(),
