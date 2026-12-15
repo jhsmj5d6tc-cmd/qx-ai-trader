@@ -41,10 +41,7 @@ pub mod qx_fee_router {
         let clock = Clock::get()?;
         validate_swap_request(&request, clock.slot)?;
 
-        validate_lazorkit_vault(
-            &ctx.accounts.wallet_pda,
-            &ctx.accounts.vault,
-        )?;
+        validate_lazorkit_vault(&ctx.accounts.wallet_pda, &ctx.accounts.vault)?;
         validate_program_accounts(&ctx.accounts)?;
         validate_mints_and_atas(&ctx.accounts, &request)?;
 
