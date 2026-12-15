@@ -3036,7 +3036,7 @@ app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
     message: finalState === 'succeeded'
       ? 'The swap finalized and QX received the verified 0.50% fee.'
       : finalState === 'failed'
-        ? 'The transaction finalized but failed execution or QX fee verification. Do not retry automatically.'
+        ? 'The transaction finalized, but the swap failed or QX fee settlement did not verify. Check its signature; do not retry automatically.'
         : 'Execution status is unknown. Reconcile the saved signature on-chain; do not retry.'
   });
 });
