@@ -1770,6 +1770,37 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
 async function fetchPaperQuoteUncached(network, asset) {
   const validAsset = network === 'solana' ? validSolanaAddress(asset) : network === 'bsc' ? validEvmAddress(asset) : false;
   if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
+
+  // Prefer a fresh, batched Jupiter quote for Solana. The auto engine evaluates
+  // several candidates at once; individual DexScreener calls for each candidate
+  // were causing provider 429s and starving otherwise healthy paper cycles.
+  if (network === 'solana') {
+    const jupiter = jupiterPaperPriceCache.get(asset);
+    if (jupiter && Date.now() - jupiter.at <= 15000 &&
+        Number.isFinite(jupiter.priceUsd) && jupiter.priceUsd > 0 &&
+        Number(jupiter.liquidityUsd) >= MARKET_SCAN_CONFIG.minLiquidityUsd) {
+      return {
+        asset, network, priceUsd: jupiter.priceUsd, liquidityUsd: jupiter.liquidityUsd,
+        pairAddress: null, dexId: null, source: jupiter.source,
+        blockId: jupiter.blockId, fetchedAt: new Date(jupiter.at).toISOString()
+      };
+    }
+  }
+
+  // Reuse the latest GeckoTerminal pool snapshot before making another request.
+  const cachedGecko = geckoPoolFeedCache.pools
+    .filter(entry => entry.network === network &&
+      String(entry.pool?.relationships?.base_token?.data?.id || '').toLowerCase() ===
+        (network + '_' + asset).toLowerCase())
+    .map(normalizeGeckoPool).filter(item =>
+      item && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
+    .sort((a, b) => b.liquidityUsd - a.liquidityUsd)[0];
+  if (cachedGecko) return {
+    asset, network, priceUsd: cachedGecko.priceUsd, liquidityUsd: cachedGecko.liquidityUsd,
+    pairAddress: cachedGecko.pairAddress, dexId: 'GeckoTerminal',
+    source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
+  };
+
   let dexError = null;
   try {
     assertDexScreenerAvailable();
@@ -1799,29 +1830,20 @@ async function fetchPaperQuoteUncached(network, asset) {
     dexError = new Error('NO_LIQUID_MARKET');
   } catch (error) { dexError = error; }
 
-  // Reuse the one-minute GeckoTerminal trending-pool snapshot; do not issue
-  // one public API request per held position or every engine tick.
+  // One cached GeckoTerminal refresh is shared by all concurrent callers.
   try { await fetchGeckoTokenFeed(); } catch (_) {}
   const fallback = geckoPoolFeedCache.pools
     .filter(entry => entry.network === network &&
       String(entry.pool?.relationships?.base_token?.data?.id || '').toLowerCase() ===
         (network + '_' + asset).toLowerCase())
-    .map(normalizeGeckoPool).filter(item => item &&
-      item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
+    .map(normalizeGeckoPool).filter(item =>
+      item && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
     .sort((a,b) => b.liquidityUsd - a.liquidityUsd)[0];
   if (fallback) return {
     asset, network, priceUsd: fallback.priceUsd, liquidityUsd: fallback.liquidityUsd,
     pairAddress: fallback.pairAddress, dexId: 'GeckoTerminal',
     source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
   };
-  if (network === 'solana') {
-    const jupiter = jupiterPaperPriceCache.get(asset);
-    if (jupiter && Date.now() - jupiter.at <= 15000) return {
-      asset, network, priceUsd: jupiter.priceUsd, liquidityUsd: jupiter.liquidityUsd,
-      pairAddress: null, dexId: null, source: jupiter.source,
-      blockId: jupiter.blockId, fetchedAt: new Date(jupiter.at).toISOString()
-    };
-  }
   throw Object.assign(new Error(dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'), {
     code: dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'
   });
@@ -1887,9 +1909,9 @@ async function fetchPaperQuote(network, asset) {
   const key = network + ':' + asset.toLowerCase();
   const now = Date.now();
   const cached = paperQuoteCache.get(key);
-  if (cached && now - cached.at < 5000) return cached.quote;
+  if (cached && now - cached.at < 15000) return cached.quote;
   const failed = paperQuoteFailureCache.get(key);
-  if (failed && now - failed.at < 10000) {
+  if (failed && now - failed.at < 30000) {
     throw Object.assign(new Error(failed.code), { code: failed.code });
   }
   if (paperQuoteInFlight.has(key)) return paperQuoteInFlight.get(key);
