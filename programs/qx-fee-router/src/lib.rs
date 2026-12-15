@@ -721,12 +721,14 @@ fn build_and_validate_jupiter_instruction<'info>(
         RouterError::WrongRaydiumProgram
     );
     require!(remaining[0].executable, RouterError::ProgramNotExecutable);
+    require!(!remaining[0].is_writable, RouterError::UnexpectedAccountPrivileges);
     require_keys_eq!(
         *remaining[1].key,
         SPL_TOKEN_PROGRAM_ID,
         RouterError::WrongTokenProgram
     );
     require!(remaining[1].executable, RouterError::ProgramNotExecutable);
+    require!(!remaining[1].is_writable, RouterError::UnexpectedAccountPrivileges);
     require_keys_eq!(
         *remaining[8].key,
         accounts.vault.key(),
@@ -1051,6 +1053,23 @@ mod tests {
         let data = raydium_v2_data(1_000, 1_000_000, 50);
         assert!(validate_jupiter_route_v2(&data, 1_000, 990_000, true).is_ok());
         assert!(validate_jupiter_route_v2(&data, 1_000, 990_100, true).is_err());
+    }
+
+    #[test]
+    fn route_hash_binds_data_and_account_privileges() {
+        let key = Pubkey::new_unique();
+        let mut ix = Instruction {
+            program_id: JUPITER_PROGRAM_ID,
+            accounts: vec![AccountMeta::new_readonly(key, false)],
+            data: vec![1, 2, 3],
+        };
+        let original = calculate_route_hash(&ix);
+        assert_ne!(original, [0u8; 32]);
+        ix.accounts[0].is_writable = true;
+        assert_ne!(calculate_route_hash(&ix), original);
+        ix.accounts[0].is_writable = false;
+        ix.data.push(4);
+        assert_ne!(calculate_route_hash(&ix), original);
     }
 
     #[test]
