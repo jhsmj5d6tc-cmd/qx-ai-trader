@@ -2922,13 +2922,6 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       return res.status(502).json({ error: 'JUPITER_BUILD_FAILED', upstreamStatus: upstream.status });
     }
 
-    const allInstructions = [
-      ...(Array.isArray(build.setupInstructions) ? build.setupInstructions : []),
-      ...(build.swapInstruction ? [build.swapInstruction] : []),
-      ...(build.cleanupInstruction ? [build.cleanupInstruction] : []),
-      ...(Array.isArray(build.otherInstructions) ? build.otherInstructions : []),
-      ...(build.tipInstruction ? [build.tipInstruction] : [])
-    ];
     const feeAccountIncluded = Boolean(
       build.swapInstruction &&
       Array.isArray(build.swapInstruction.accounts) &&
