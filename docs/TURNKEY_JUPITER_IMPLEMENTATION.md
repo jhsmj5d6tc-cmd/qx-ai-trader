@@ -93,7 +93,7 @@ Never expose provider credentials or service-role credentials to the browser. Do
 
 ## Funding receipt validation code
 
-The branch includes `solana-funding.js` with exact decimal-SOL-to-lamports conversion, amount validation after a fee reserve, and a receipt verifier. The verifier requires the caller to have independently established finalized commitment, checks the expected transaction signature, requires the Phantom sender to be the fee-payer signer, and accepts exactly one matching top-level System Program transfer with no inner System Program transfers. The focused tests are in `test-solana-funding.js`. This helper is not yet wired to an API endpoint or website action; it is a tested building block, not a live funding implementation.
+The branch includes `solana-funding.js` with exact decimal-SOL-to-lamports conversion, amount validation after a fee reserve, and a receipt verifier. The verifier consumes a `getSignatureStatuses` result and requires `confirmationStatus === 'finalized'`, `err === null`, and a matching slot from `getTransaction`; it checks the expected transaction signature, requires the Phantom sender to be the fee-payer signer, and accepts exactly one matching top-level System Program transfer with no inner System Program transfers. The focused tests are in `test-solana-funding.js`. This helper is not yet wired to an API endpoint or website action; it is a tested building block, not a live funding implementation.
 
 ## Current status
 
