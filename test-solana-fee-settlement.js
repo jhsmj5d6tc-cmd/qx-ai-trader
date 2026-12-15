@@ -57,7 +57,7 @@ test(() => {
 
 test(() => {
   assert.throws(() => verify({
-    transaction: tx({ post: '149' }), feeAccount, feeMint, feeWallet, baseAmount: '10000'
+    transaction: tx({ post: '148' }), feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_AMOUNT_MISMATCH');
 }, 'underpaid platform fee is rejected');
 
