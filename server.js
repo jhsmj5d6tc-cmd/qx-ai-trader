@@ -2064,7 +2064,7 @@ async function getPaperDashboardSnapshot(req) {
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
 // it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
 const paperAutoEngines = new Map();
-const PAPER_AUTO_INTERVAL_MS = Math.max(500, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 750));
+const PAPER_AUTO_INTERVAL_MS = Math.max(1000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 1500));
 
 function paperEngineKey(session) { return session.network + ':' + session.address; }
 function paperEngineStatus(session) {
@@ -2075,7 +2075,8 @@ function paperEngineStatus(session) {
     lastAction: engine && engine.lastAction || null,
     lastError: engine && engine.lastError || null,
     lastDecisionAt: engine && engine.lastDecisionAt || null,
-    lastScanAt: engine && engine.lastScanAt || null };
+    lastScanAt: engine && engine.lastScanAt || null,
+    cycleCount: Number(engine && engine.cycleCount || 0), lastCycleAt: engine && engine.lastCycleAt || null };
 }
 async function runPaperAutoCycle(session, engine) {
   if (engine.stopped || session.expiresAt <= Date.now()) {
@@ -2088,6 +2089,8 @@ async function runPaperAutoCycle(session, engine) {
   if (engine.inFlight) return;
   engine.inFlight = true;
   engine.lastError = null;
+  engine.lastCycleAt = new Date().toISOString();
+  engine.cycleCount = Number(engine.cycleCount || 0) + 1;
   const req = { walletSession: session };
   try {
     // Refresh position marks every 10 seconds; the dashboard snapshot remains on a 1-second cadence.
@@ -2109,7 +2112,7 @@ async function runPaperAutoCycle(session, engine) {
       return;
     }
     let scan = marketScanCache.data;
-    if (!scan || Date.now() - marketScanCache.at > 60000) {
+    if (!scan || Date.now() - marketScanCache.at > 45000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
         marketScanInFlight = performMarketScanWithBackoff();
@@ -2207,7 +2210,7 @@ async function runPaperAutoCycle(session, engine) {
     );
     const candidates = (strictCandidates.length ? strictCandidates : fallbackCandidates)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 12);
+      .slice(0, 20);
     if (!candidates.length) {
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
         ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
