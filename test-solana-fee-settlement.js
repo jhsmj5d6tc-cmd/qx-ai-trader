@@ -44,7 +44,7 @@ function tx({ pre = '100', post = '150', owner = feeWallet, mint = feeMint, err 
 }
 
 test(() => {
-  const result = verifyQxFeeSettlement({
+  const result = verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000', finalized: true, feeAccountOwnerVerified: true, feeBps: 50, finalized: true, feeAccountOwnerVerified: true
   });
   assert.deepEqual(result, {
@@ -53,30 +53,30 @@ test(() => {
 }, '50 bps transfer to QX fee account is confirmed from token balance deltas');
 
 test(() => {
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx({ post: '149' }), feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_AMOUNT_MISMATCH');
 }, 'underpaid platform fee is rejected');
 
 test(() => {
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx({ owner: '11111111111111111111111111111112' }),
     feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_FEE_OWNER_MISMATCH');
 }, 'fee balance not owned by QX is rejected');
 
 test(() => {
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx({ mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }),
     feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_NO_POSITIVE_FEE_TRANSFER');
 }, 'fee credited in a different mint is rejected');
 
 test(() => {
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx({ post: '99' }), feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_NO_POSITIVE_FEE_TRANSFER');
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx({ err: { InstructionError: [1, 'Custom'] } }),
     feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_TRANSACTION_FAILED');
@@ -94,7 +94,7 @@ test(() => {
   ];
   transaction.meta.preTokenBalances[0].accountIndex = 2;
   transaction.meta.postTokenBalances[0].accountIndex = 2;
-  const result = verifyQxFeeSettlement({
+  const result = verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction, feeAccount, feeMint, feeWallet, baseAmount: '10000'
   });
   assert.equal(result.settled, true);
@@ -103,17 +103,17 @@ test(() => {
 test(() => {
   const transaction = tx();
   transaction.meta.postTokenBalances.push({ ...transaction.meta.postTokenBalances[0] });
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction, feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_TOKEN_BALANCE_AMBIGUOUS');
 }, 'ambiguous duplicate fee balance records are rejected');
 
 test(() => {
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000',
     feeAccountOwnerVerified: true
   }), error => error.code === 'FEE_SETTLEMENT_NOT_FINALIZED');
-  assert.throws(() => verifyQxFeeSettlement({
+  assert.throws(() => verifyQxFeeSettlement({ finalized: true, feeAccountOwnerVerified: true,
     transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000',
     finalized: true
   }), error => error.code === 'FEE_SETTLEMENT_FEE_ACCOUNT_OWNER_UNVERIFIED');
