@@ -77,3 +77,18 @@ The user's Owner-authorized LazorKit Session calls only the QX router program th
 - No generic unrestricted session.
 - No daily-loss limit.
 - No user fund movement or production deployment during this design phase.
+
+## Implementation progress — 2026-12-16
+
+The Rust program now contains a **Devnet-only prototype implementation**, not a release-ready router:
+
+- Accepts only Jupiter V2 `route_v2` with one `RaydiumV2` leg (enum variant 105), 10,000 bps, classic SPL Token, and SOL↔one SPL token.
+- Rejects split/multi-hop routes, unsupported swap enum values, shared-account routes, Token-2022, token↔token, nonzero Jupiter platform/positive-slippage fees, extra signers, and unexpected account privileges.
+- Derives the LazorKit V2 wallet/vault PDAs from the pinned Devnet program ID and owner seed; requires the vault signer to be forwarded by LazorKit Execute.
+- Creates only canonical vault ATAs with idempotent ATA instructions, wraps SOL with System transfer + SyncNative, and closes the temporary wSOL ATA to unwrap.
+- Charges SOL-input fee from gross input before wrapping (net amount is swapped); for SOL-output routes, measures wSOL output delta, unwraps, then charges 50 bps of the measured output.
+- Sends fees only to the compiled-in QX fee wallet and verifies exact recipient lamport delta.
+- Adds a per-vault nonce PDA to reject reused/stale swap requests; the vault pays one-time state rent.
+- Validates exact input debit, net minimum output, route expiry, route hash, fixed program IDs, token-account ownership/state, and delegate/close-authority absence.
+
+The current program ID is still the System Program placeholder and is explicitly **not deployable**. The program is pinned to the commercial LazorKit V2 Devnet ID and must be built/deployed under a new QX Devnet program keypair after CI passes. The router has not yet passed SBF build, Devnet CPI, Devnet fee settlement, or independent audit. The per-vault nonce and ATA rent also require explicit inclusion in the LazorKit session's bounded SOL policy. This prototype must not be used with real funds.
