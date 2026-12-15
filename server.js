@@ -2215,7 +2215,11 @@ async function runPaperAutoCycle(session, engine) {
       return;
     }
     let scan = marketScanCache.data;
-    if (!scan || Date.now() - marketScanCache.at > 45000) {
+    // When no token qualifies, refresh discovery more frequently so the engine
+    // does not appear idle behind a long-lived empty-market snapshot. Keep a
+    // short shared cache (12s) during HOLD; normal active scans retain 45s.
+    const marketCacheTtlMs = String(engine.lastAction || '').startsWith('HOLD_NO_QUALIFIED_MARKET') ? 12000 : 45000;
+    if (!scan || Date.now() - marketScanCache.at > marketCacheTtlMs) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
         marketScanInFlight = performMarketScanWithBackoff();
