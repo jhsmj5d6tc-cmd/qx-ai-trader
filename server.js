@@ -987,7 +987,7 @@ function normalizeGeckoPool(entry) {
   const txns = attrs.transactions?.h24 || {};
   const buys24h = finiteNumber(txns.buys);
   const sells24h = finiteNumber(txns.sells);
-  if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !pool.address) return null;
+  if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !attrs.address) return null;
   if (liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
       volume24hUsd < MARKET_SCAN_CONFIG.minVolume24hUsd ||
       buys24h + sells24h < MARKET_SCAN_CONFIG.minTransactions24h) return null;
@@ -1011,7 +1011,7 @@ function normalizeGeckoPool(entry) {
     (turnover >= 0.15 && turnover <= 5 ? 4 : 0)
   )));
   return {
-    network, dex: 'GeckoTerminal', pairAddress: pool.address, tokenAddress,
+    network, dex: 'GeckoTerminal', pairAddress: attrs.address, tokenAddress,
     name: String(baseToken.name || attrs.name || '').slice(0, 80),
     symbol: String(baseToken.symbol || '').slice(0, 24),
     quoteSymbol: String(quoteToken.symbol || '').slice(0, 16),
@@ -1020,7 +1020,7 @@ function normalizeGeckoPool(entry) {
     buys24h, sells24h, transactions24h: activity,
     ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
     volumeLiquidityRatio: Number((liquidityUsd > 0 ? volume24hUsd / liquidityUsd : 0).toFixed(3)),
-    score, pairUrl: 'https://www.geckoterminal.com/' + network + '/pools/' + encodeURIComponent(pool.address),
+    score, pairUrl: 'https://www.geckoterminal.com/' + network + '/pools/' + encodeURIComponent(attrs.address),
     imageUrl: null, observedAt: new Date().toISOString()
   };
 }
