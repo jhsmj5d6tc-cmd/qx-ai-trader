@@ -19,7 +19,7 @@ create table if not exists private.qx_solana_wallet_orders (
 );
 alter table private.qx_solana_wallet_orders enable row level security;
 revoke all on table private.qx_solana_wallet_orders from public, anon, authenticated;
-grant select, insert, update on table private.qx_solana_wallet_orders to service_role;
+grant select, insert, update, delete on table private.qx_solana_wallet_orders to service_role;
 create index if not exists qx_solana_wallet_orders_expiry_idx
   on private.qx_solana_wallet_orders(expires_at) where consumed_at is null;
 
