@@ -2554,7 +2554,7 @@ function startPaperAutoEngine(session) {
   // terminate an already-started background simulation. Explicit STOP flips botEnabled.
   const engineSession = { ...session, expiresAt: Number.MAX_SAFE_INTEGER };
   const engine = { session: engineSession, ownerId: crypto.randomUUID(),
-    leaseHeld: false, running: false, stopped: false, inFlight: false, timer: null,
+    leaseHeld: false, running: true, stopped: false, inFlight: false, timer: null,
     startedAt: new Date().toISOString(), lastAction: 'ACQUIRING_ENGINE_LEASE', lastError: null,
     consecutiveFailures: 0, nextRetryAt: 0, lastSuccessAt: null };
   paperAutoEngines.set(key, engine);
