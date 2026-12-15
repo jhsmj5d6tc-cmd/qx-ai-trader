@@ -118,6 +118,32 @@ async function main() {
 
   await test(async () => {
     const build = makeBuild();
+    build.otherInstructions = [{
+      programId: Keypair.generate().publicKey.toBase58(),
+      accounts: [],
+      data: ''
+    }];
+    await assert.rejects(
+      assembleAndSimulateJupiterBuild({ build, taker: payer, connection }),
+      error => error.code === 'JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED'
+    );
+  }, 'Jupiter auxiliary instructions are rejected before simulation');
+
+  await test(async () => {
+    const build = makeBuild();
+    build.tipInstruction = {
+      programId: Keypair.generate().publicKey.toBase58(),
+      accounts: [],
+      data: ''
+    };
+    await assert.rejects(
+      assembleAndSimulateJupiterBuild({ build, taker: payer, connection }),
+      error => error.code === 'JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED'
+    );
+  }, 'Jupiter tip instructions are rejected before simulation');
+
+  await test(async () => {
+    const build = makeBuild();
     build.computeBudgetInstructions = [{
       programId: Keypair.generate().publicKey.toBase58(),
       accounts: [],
