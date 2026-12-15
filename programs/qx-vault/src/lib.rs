@@ -486,7 +486,8 @@ mod tests {
         // Owner revocation or expiry independently disables recovery.
         vault.recovery_active = false;
         assert!(
-            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &allowed, 500).is_err()
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &allowed, 500)
+                .is_err()
         );
     }
 
