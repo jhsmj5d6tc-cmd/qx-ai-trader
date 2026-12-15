@@ -2,11 +2,12 @@ name: QX Solana router scaffold
 
 on:
   pull_request:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", "feature/**", "security/**"]
     paths:
       - "programs/qx-fee-router/**"
       - "Anchor.toml"
       - "Cargo.toml"
+      - "SOLANA_*.md"
       - ".github/workflows/solana-router.yml"
   push:
     branches: ["feature/**", "security/**"]
@@ -14,7 +15,16 @@ on:
       - "programs/qx-fee-router/**"
       - "Anchor.toml"
       - "Cargo.toml"
+      - "SOLANA_*.md"
       - ".github/workflows/solana-router.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solana-router-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust-checks:
