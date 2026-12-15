@@ -27,6 +27,14 @@ Turnkey's documented Jupiter integration describes the exact backend flow QX nee
 
 A Phantom connection is not blanket authorization: the user signs each funding transfer. QX never receives Phantom private-key material.
 
+## Credential separation and agent scope
+
+QX runs an autonomous trading worker, so the worker must never use Turnkey root credentials. Turnkey's provisioning guidance requires a dedicated non-root agent identity with default-deny permissions and a signing ALLOW policy scoped to the exact QX wallet (wallet ID or wallet account address). Root credentials are for a separate administrative provisioning process only; they must not be placed in the worker environment or used for autonomous signing.
+
+Before creating any signing policy, present its exact `effect`, `consensus`, and `condition` for human review and obtain explicit approval. The policy must be narrow enough for the actual Jupiter route instructions, must exclude raw-payload signing unless separately justified, and must deny arbitrary transfers, unknown programs, authority changes, token approvals, closes, delegates, and withdrawals. A simple broad Jupiter-program allowlist is not sufficient. After policy creation, list the full active policy set and review the combined effect. Do not create a policy or Turnkey wallet from this repository until the QX Turnkey organization, scoped credentials, wallet model, and exact policy have been approved.
+
+Suggested architecture: an isolated provisioning/admin process uses admin credentials to create or bind the user's wallet and a non-root signer identity; the worker receives only the scoped non-root credential and a wallet reference. The worker must not receive root API keys or any exportable wallet secret.
+
 ## Signing architecture
 
 1. Backend obtains Jupiter Swap API v2 order/build transaction for the QX trading wallet.
@@ -82,6 +90,10 @@ Never expose provider credentials or service-role credentials to the browser. Do
 5. Verify Jupiter transaction signing against a supported environment. Do not assume Jupiter's public Swap API routes to Devnet; if it does not, use a controlled mainnet low-value test only after all policy tests and explicit approval.
 6. Verify buy, sell, 0.50% fee settlement, transaction finality, duplicate-request protection, STOP race behavior, and withdrawal.
 7. Only after all gates pass may QX expose live START.
+
+## Funding receipt validation code
+
+The branch includes `solana-funding.js` with exact decimal-SOL-to-lamports conversion, amount validation after a fee reserve, and a receipt verifier. The verifier requires the caller to have independently established finalized commitment, checks the expected transaction signature, requires the Phantom sender to be the fee-payer signer, and accepts exactly one matching top-level System Program transfer with no inner System Program transfers. The focused tests are in `test-solana-funding.js`. This helper is not yet wired to an API endpoint or website action; it is a tested building block, not a live funding implementation.
 
 ## Current status
 
