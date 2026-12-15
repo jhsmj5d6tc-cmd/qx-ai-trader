@@ -956,7 +956,7 @@ async function fetchJupiterTokenFeed() {
     for (let i = 0; i < endpoints.length; i++) {
       if (i > 0) await new Promise(resolve => setTimeout(resolve, JUPITER_API_KEY ? 350 : 2100));
       try {
-        const response = await fetch(endpoints[i], { headers, signal: AbortSignal.timeout(12000) });
+        const response = await fetch(endpoints[i], { headers, signal: AbortSignal.timeout(8000) });
         if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
         if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
         const payload = await response.json();
@@ -964,6 +964,11 @@ async function fetchJupiterTokenFeed() {
       } catch (error) {
         errors.push(String(error && error.message || 'JUPITER_FEED_FAILED').slice(0, 80));
       }
+      // The first two ranked feeds usually provide enough distinct candidates.
+      // Skip slower supplemental feeds when coverage is already adequate; keep
+      // them as fallback discovery when the primary feeds return sparse data.
+      if (i >= 1 && new Set(tokens.filter(item => item && typeof item.id === 'string')
+        .map(item => item.id)).size >= 80) break;
     }
     const data = [...new Map(tokens.filter(item => item && typeof item.id === 'string')
       .map(item => [item.id, item])).values()];
