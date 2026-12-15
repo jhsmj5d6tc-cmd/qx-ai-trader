@@ -464,6 +464,45 @@ mod tests {
     }
 
     #[test]
+    fn stopping_trading_does_not_revoke_independent_recovery_permission() {
+        let mut vault = active_vault();
+        let mint = Pubkey::new_unique();
+        let allowed = RecoveryMintAllowlist {
+            owner: vault.owner,
+            mint,
+            bump: 1,
+        };
+
+        // STOP revokes the normal trading session only.
+        vault.session_active = false;
+        vault.session_key = Pubkey::default();
+        assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
+
+        // The separately approved sell-only recovery permission remains usable.
+        assert!(validate_recovery_sell(
+            &vault,
+            vault.recovery_key,
+            mint,
+            1,
+            100,
+            &allowed,
+            500
+        ).is_ok());
+
+        // Owner revocation or expiry independently disables recovery.
+        vault.recovery_active = false;
+        assert!(validate_recovery_sell(
+            &vault,
+            vault.recovery_key,
+            mint,
+            1,
+            100,
+            &allowed,
+            500
+        ).is_err());
+    }
+
+    #[test]
     fn session_accepts_only_bounded_valid_spend() {
         let vault = active_vault();
         assert!(validate_session_spend(&vault, vault.session_key, 500, 7, 500).is_ok());
