@@ -3224,6 +3224,129 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
   }
 });
 
+
+// Telegram control plane. Telegram is a command/notification channel only;
+// it never holds wallet signing material and cannot grant trading authority.
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+const TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || '').replace(/^@/, '');
+const TELEGRAM_PAIRING_TTL_MS = 5 * 60 * 1000;
+function telegramConfigured() {
+  return Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET);
+}
+async function telegramSendMessage(chatId, message) {
+  if (!telegramConfigured()) throw new Error('TELEGRAM_NOT_CONFIGURED');
+  const response = await fetch('https://api.telegram.org/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: String(chatId), text: String(message).slice(0, 3500), disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(8000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.ok !== true) throw new Error('TELEGRAM_DELIVERY_FAILED');
+  return true;
+}
+function telegramCommandText(update) {
+  const message = update && update.message;
+  if (!message || !message.chat || message.chat.type !== 'private' ||
+      !message.from || !Number.isSafeInteger(message.from.id) ||
+      !Number.isSafeInteger(message.chat.id) || typeof message.text !== 'string') return null;
+  return { text: message.text.trim(), userId: String(message.from.id), chatId: String(message.chat.id) };
+}
+async function telegramLinkedWallet(telegramUserId) {
+  const linked = await supabaseRpc('qx_telegram_get_link', { p_telegram_user_id: telegramUserId });
+  const row = Array.isArray(linked) ? linked[0] : linked;
+  return row && row.wallet && row.network ? row : null;
+}
+app.post('/api/telegram/pairing', requireWalletSession, async (req, res) => {
+  if (!telegramConfigured() || !TELEGRAM_BOT_USERNAME) {
+    return res.status(503).json({ error: 'TELEGRAM_NOT_CONFIGURED', message: 'Telegram bot configuration is incomplete.' });
+  }
+  const code = crypto.randomBytes(24).toString('base64url');
+  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+  try {
+    await supabaseRpc('qx_telegram_create_pairing', {
+      p_network: req.walletSession.network,
+      p_wallet: req.walletSession.address,
+      p_code_hash: codeHash,
+      p_expires_at: new Date(Date.now() + TELEGRAM_PAIRING_TTL_MS).toISOString()
+    });
+    return res.status(201).json({
+      ok: true, code, expiresInSeconds: TELEGRAM_PAIRING_TTL_MS / 1000,
+      botUsername: TELEGRAM_BOT_USERNAME,
+      deepLink: 'https://t.me/' + TELEGRAM_BOT_USERNAME + '?start=' + encodeURIComponent(code)
+    });
+  } catch (error) {
+    console.error('Telegram pairing creation failed:', error.message);
+    return res.status(503).json({ error: 'TELEGRAM_PAIRING_UNAVAILABLE' });
+  }
+});
+app.post('/api/telegram/webhook', async (req, res) => {
+  if (!telegramConfigured()) return res.sendStatus(503);
+  const suppliedSecret = req.get('X-Telegram-Bot-Api-Secret-Token') || '';
+  const a = Buffer.from(suppliedSecret);
+  const b = Buffer.from(TELEGRAM_WEBHOOK_SECRET);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
+  const incoming = telegramCommandText(req.body);
+  if (!incoming) return res.sendStatus(200);
+  // Acknowledge Telegram quickly; all state changes remain server-authorized.
+  res.sendStatus(200);
+  const command = incoming.text.split(/\s+/, 2);
+  const name = command[0].split('@')[0].toLowerCase();
+  try {
+    if (name === '/start' && command[1]) {
+      const codeHash = crypto.createHash('sha256').update(command[1]).digest('hex');
+      const paired = await supabaseRpc('qx_telegram_consume_pairing', {
+        p_code_hash: codeHash,
+        p_telegram_user_id: incoming.userId,
+        p_chat_id: incoming.chatId
+      });
+      const row = Array.isArray(paired) ? paired[0] : paired;
+      if (!row || row.linked !== true) {
+        await telegramSendMessage(incoming.chatId, 'تعذر الربط: الكود غير صالح أو منتهي. أنشئ كوداً جديداً من موقع QX.');
+      } else {
+        await telegramSendMessage(incoming.chatId, 'تم ربط Telegram بمحفظتك في QX بنجاح. استخدم /status لمعرفة الحالة، /start بدون كود لمحاولة تشغيل التداول، أو /stop للإيقاف.');
+      }
+      return;
+    }
+    const linked = await telegramLinkedWallet(incoming.userId);
+    if (!linked || String(linked.chat_id) !== incoming.chatId) {
+      await telegramSendMessage(incoming.chatId, 'اربط حسابك أولاً من موقع QX ثم افتح رابط الربط في Telegram.');
+      return;
+    }
+    if (name === '/status') {
+      const auth = await supabaseRpc('qx_get_trading_authorization', {
+        p_network: linked.network, p_wallet: linked.wallet
+      });
+      await telegramSendMessage(incoming.chatId,
+        'QX STATUS\nWallet: ' + linked.wallet + '\nNetwork: ' + linked.network +
+        '\nTrading execution: DISABLED\nWallet authorization is recorded separately; automatic signing/execution is not yet enabled.');
+      return;
+    }
+    if (name === '/start') {
+      await telegramSendMessage(incoming.chatId,
+        'التداول الحقيقي غير متاح حالياً: محرك التوقيع والتنفيذ والتحقق من العمولة لم يجتز اختبارات الجاهزية. لم يتم تشغيل أي صفقة أو تحريك أموال.');
+      return;
+    }
+    if (name === '/stop') {
+      await supabaseRpc('qx_revoke_trading_authorization', {
+        p_network: linked.network, p_wallet: linked.wallet
+      });
+      if (linked.network === 'bsc') {
+        await supabaseRpc('qx_stop_bnb_bot_session', { p_wallet: linked.wallet });
+      } else {
+        await supabaseRpc('qx_stop_bot_session', { p_network: linked.network, p_wallet: linked.wallet });
+      }
+      await telegramSendMessage(incoming.chatId, 'تم طلب إلغاء تفويض التداول وإيقاف الجلسة. لم يتم تحويل أي أصول إلى QX.');
+      return;
+    }
+    await telegramSendMessage(incoming.chatId, 'الأوامر المتاحة:\n/status — الحالة\n/start — تشغيل (يتطلب جاهزية التنفيذ)\n/stop — إيقاف وإلغاء التفويض');
+  } catch (error) {
+    console.error('Telegram command failed:', error.message);
+    try { await telegramSendMessage(incoming.chatId, 'تعذر تنفيذ الأمر بأمان. حاول مرة أخرى أو استخدم موقع QX.'); } catch (_) {}
+  }
+});
+
 app.get('/api/config/public', (_req, res) => {
   res.json({
     networks: {
