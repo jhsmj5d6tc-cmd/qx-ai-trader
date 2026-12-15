@@ -2752,15 +2752,7 @@ app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
 // unsigned order and forwards a wallet-signed, message-identical transaction.
 // Private keys never leave the wallet; each execution requires an explicit
 // wallet transaction-signing prompt.
-const pendingSolanaOrders = new Map();
 const SOLANA_ORDER_TTL_MS = 90_000;
-function prunePendingSolanaOrders() {
-  const now = Date.now();
-  for (const [id, order] of pendingSolanaOrders) {
-    if (order.expiresAt <= now) pendingSolanaOrders.delete(id);
-  }
-  while (pendingSolanaOrders.size > 500) pendingSolanaOrders.delete(pendingSolanaOrders.keys().next().value);
-}
 function verifySolanaOrderSignature(signedBytes, originalBytes, walletAddress) {
   const signed = VersionedTransaction.deserialize(signedBytes);
   const original = VersionedTransaction.deserialize(originalBytes);
@@ -2820,16 +2812,20 @@ app.post('/api/solana/order', requireWalletSession, async (req, res) => {
     if (!originalBytes.length || originalBytes.length > 150_000) {
       return res.status(502).json({ error: 'JUPITER_ORDER_TRANSACTION_INVALID' });
     }
-    // Decode before presenting the transaction to the wallet.
     const decoded = VersionedTransaction.deserialize(originalBytes);
     const requiredSigners = decoded.message.staticAccountKeys
       .slice(0, decoded.message.header.numRequiredSignatures).map(key => key.toBase58());
     if (!requiredSigners.includes(taker)) {
       return res.status(502).json({ error: 'JUPITER_ORDER_WALLET_MISMATCH' });
     }
-    prunePendingSolanaOrders();
-    pendingSolanaOrders.set(order.requestId, {
-      wallet: taker, originalBytes, expiresAt: Date.now() + SOLANA_ORDER_TTL_MS
+    const expiresAt = new Date(Date.now() + SOLANA_ORDER_TTL_MS);
+    // Durable persistence is mandatory: fail closed if the database migration
+    // is absent or unavailable. Never fall back to per-process memory.
+    await supabaseRpc('qx_solana_wallet_order_create', {
+      p_request_id: order.requestId,
+      p_wallet: taker,
+      p_original_transaction: order.transaction,
+      p_expires_at: expiresAt.toISOString()
     });
     return res.json({
       requestId: order.requestId,
@@ -2841,11 +2837,17 @@ app.post('/api/solana/order', requireWalletSession, async (req, res) => {
       feeBps: Number.isFinite(Number(order.feeBps)) ? Number(order.feeBps) : null,
       feeMint: order.feeMint || null,
       platformFee: order.platformFee || null,
-      expiresAt: new Date(Date.now() + SOLANA_ORDER_TTL_MS).toISOString(),
+      expiresAt: expiresAt.toISOString(),
       requiresWalletSignature: true
     });
   } catch (error) {
-    return res.status(502).json({ error: 'SOLANA_ORDER_UNAVAILABLE', message: error.message });
+    console.error('Solana wallet order persistence/provider failed:', error.message);
+    return res.status(503).json({
+      error: 'SOLANA_ORDER_UNAVAILABLE',
+      message: error.message === 'DRY_RUN_DATABASE_UNAVAILABLE'
+        ? 'Durable order storage is unavailable. Apply the wallet-order migration before enabling this flow.'
+        : 'A secure wallet-approved order could not be created.'
+    });
   }
 });
 app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
@@ -2854,13 +2856,8 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
   if (req.walletSession.network !== 'solana') {
     return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
   }
-  prunePendingSolanaOrders();
-  const pending = typeof requestId === 'string' ? pendingSolanaOrders.get(requestId) : null;
-  if (!pending || pending.expiresAt <= Date.now()) {
-    return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
-  }
-  if (pending.wallet !== req.walletSession.address) {
-    return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
+  if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length > 200) {
+    return res.status(400).json({ error: 'INVALID_ORDER_ID' });
   }
   if (typeof signedTransaction !== 'string' || signedTransaction.length > 250_000 ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(signedTransaction)) {
@@ -2870,13 +2867,42 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
   if (!signedBytes.length || signedBytes.toString('base64').replace(/=+$/, '') !== signedTransaction.replace(/=+$/, '')) {
     return res.status(400).json({ error: 'INVALID_SIGNED_TRANSACTION' });
   }
+  let pending;
   try {
-    verifySolanaOrderSignature(signedBytes, pending.originalBytes, pending.wallet);
+    const stored = await supabaseRpc('qx_solana_wallet_order_get', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address
+    });
+    pending = Array.isArray(stored) ? stored[0] : stored;
+  } catch (error) {
+    console.error('Solana wallet order lookup failed:', error.message);
+    return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
+  }
+  if (!pending || pending.wallet !== req.walletSession.address ||
+      typeof pending.originalTransaction !== 'string') {
+    return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
+  }
+  const originalBytes = Buffer.from(pending.originalTransaction, 'base64');
+  try {
+    verifySolanaOrderSignature(signedBytes, originalBytes, req.walletSession.address);
   } catch (error) {
     return res.status(422).json({ error: error.message || 'SIGNED_TRANSACTION_VALIDATION_FAILED' });
   }
-  // Consume before the network call to prevent duplicate execution attempts.
-  pendingSolanaOrders.delete(requestId);
+  // Atomic database consume prevents parallel requests, process restarts and
+  // multiple API instances from executing the same wallet order twice.
+  try {
+    const consumedResult = await supabaseRpc('qx_solana_wallet_order_consume', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address
+    });
+    const consumed = Array.isArray(consumedResult) ? consumedResult[0] : consumedResult;
+    if (!consumed || consumed.consumed !== true) {
+      return res.status(409).json({ error: 'SOLANA_ORDER_ALREADY_CONSUMED_OR_EXPIRED' });
+    }
+  } catch (error) {
+    console.error('Solana wallet order consume failed:', error.message);
+    return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
+  }
   try {
     const upstream = await fetch('https://api.jup.ag/swap/v2/execute', {
       method: 'POST',
