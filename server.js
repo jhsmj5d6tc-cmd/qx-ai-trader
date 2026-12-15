@@ -497,8 +497,7 @@ function verifyWalletMessage(network, address, message, signature) {
 }
 function pruneTradingAuthorizationChallenges() {
   const now = Date.now();
-  for (const [id, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(id);
-  while (tradingAuthorizationChallenges.size > 2000) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
+  for (const [id, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(id);  while (tradingAuthorizationChallenges.size > 2000) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
 }
 app.post('/api/trading-authorization/challenge', requireWalletSession, (req, res) => {
   try {
@@ -997,8 +996,7 @@ async function fetchDexBoostFeeds() {
 let geckoTokenFeedCache = { at: 0, data: [] };
 let geckoPoolFeedCache = { at: 0, pools: [] };
 let geckoTokenFeedInFlight = null;
-async function fetchGeckoTokenFeed() {
-  if (Date.now() - geckoTokenFeedCache.at < 65000) return geckoTokenFeedCache.data;
+async function fetchGeckoTokenFeed() {  if (Date.now() - geckoTokenFeedCache.at < 65000) return geckoTokenFeedCache.data;
   if (geckoTokenFeedInFlight) return geckoTokenFeedInFlight;
   geckoTokenFeedInFlight = (async () => {
     const networks = ['solana', 'bsc'];
@@ -1497,8 +1495,7 @@ async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) 
           confidence: { type: 'integer', minimum: 0, maximum: 100 },
           riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
           reason: { type: 'string' }
-        },
-        required: ['decision', 'confidence', 'riskLevel', 'reason']
+        },        required: ['decision', 'confidence', 'riskLevel', 'reason']
       } } }
     });
     if (!upstream.ok) throw new Error(`AI_PROVIDER_HTTP_${upstream.status}`);
@@ -1997,8 +1994,7 @@ async function fetchPaperQuote(network, asset) {
       for (const [cacheKey, entry] of paperQuoteCache) {
         if (Date.now() - entry.at > 30000) paperQuoteCache.delete(cacheKey);
       }
-    }
-    return quote;
+    }    return quote;
   }).catch(error => {
     // Cache failed quotes briefly too; otherwise every 750ms engine tick
     // hammers DexScreener with the same token that has no usable pool.
@@ -2344,10 +2340,28 @@ async function runPaperAutoCycle(session, engine) {
       .sort((a, b) => b.score - a.score)
       .slice(0, 20);
     if (!candidates.length) {
+      const activityRejects = unheld.reduce((counts, item) => {
+        const change24h = Number(item.change24h);
+        const change1h = Number(item.change1h);
+        const change5m = Number(item.change5m);
+        const buys = Number(item.buys24h);
+        const sells = Number(item.sells24h);
+        const ratio = Number(item.volumeLiquidityRatio);
+        if (!Number.isFinite(change24h) || change24h < -60 || change24h > 250) counts.change24h++;
+        else if (Number.isFinite(change1h) && (change1h < -40 || change1h > 100)) counts.change1h++;
+        else if (Number.isFinite(change5m) && (change5m < -35 || change5m > 35)) counts.change5m++;
+        else if (!(buys >= Math.max(1, sells * 0.05))) counts.buyFlow++;
+        else if (!(Number.isFinite(ratio) && ratio >= 0.0005 && ratio <= 50)) counts.turnover++;
+        else counts.other++;
+        return counts;
+      }, { change24h: 0, change1h: 0, change5m: 0, buyFlow: 0, turnover: 0, other: 0 });
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
         ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
         ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length +
-        ',activity=' + activityCandidates.length + ',tier=' + selectedTier;
+        ',activity=' + activityCandidates.length + ',tier=' + selectedTier +
+        ',reject24h=' + activityRejects.change24h + ',reject1h=' + activityRejects.change1h +
+        ',reject5m=' + activityRejects.change5m + ',rejectBuy=' + activityRejects.buyFlow +
+        ',rejectTurnover=' + activityRejects.turnover + ',other=' + activityRejects.other;
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
@@ -2497,8 +2511,7 @@ async function restorePaperAutoEngines() {
   } catch (error) {
     console.error('QX paper engine recovery failed; retrying in 15 seconds:', error.message);
     // A temporary database/network outage during startup must not permanently
-    // lose a previously enabled paper run. Retry recovery until storage returns.
-    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
+    // lose a previously enabled paper run. Retry recovery until storage returns.    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
     if (retry.unref) retry.unref();
   }
 }
