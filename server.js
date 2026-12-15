@@ -2321,16 +2321,17 @@ async function runPaperAutoCycle(session, engine) {
       Number(item.buys24h) >= Number(item.sells24h) * 0.15 &&
       Number(item.volumeLiquidityRatio) >= 0.001 && Number(item.volumeLiquidityRatio) <= 30
     );
-    // Final activity tier for PAPER only: tolerate neutral/volatile momentum,
-    // but still require verified fresh prices, the unchanged hard liquidity and
-    // volume floors, at least one real buy, and a bounded turnover ratio.
+    // Broad PAPER activity tier: tolerate stronger market swings so the
+    // simulator can keep evaluating genuinely liquid assets during quiet or
+    // volatile sessions. Verified prices, base liquidity/volume floors, and
+    // minimum real buy flow remain mandatory; this does not create fake fills.
     const activityCandidates = strictCandidates.length || fallbackCandidates.length || wideCandidates.length
       ? [] : unheld.filter(item =>
-        Number.isFinite(item.change24h) && item.change24h >= -60 && item.change24h <= 250 &&
-        (!Number.isFinite(item.change1h) || (item.change1h >= -40 && item.change1h <= 100)) &&
-        (!Number.isFinite(item.change5m) || (item.change5m >= -35 && item.change5m <= 35)) &&
+        Number.isFinite(item.change24h) && item.change24h >= -80 && item.change24h <= 300 &&
+        (!Number.isFinite(item.change1h) || (item.change1h >= -75 && item.change1h <= 150)) &&
+        (!Number.isFinite(item.change5m) || (item.change5m >= -50 && item.change5m <= 50)) &&
         Number(item.buys24h) >= Math.max(1, Number(item.sells24h) * 0.05) &&
-        Number(item.volumeLiquidityRatio) >= 0.0005 && Number(item.volumeLiquidityRatio) <= 50
+        Number(item.volumeLiquidityRatio) >= 0.0005 && Number(item.volumeLiquidityRatio) <= 75
       );
     const selectedTier = strictCandidates.length ? 'STRICT' :
       fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' :
@@ -2347,9 +2348,9 @@ async function runPaperAutoCycle(session, engine) {
         const buys = Number(item.buys24h);
         const sells = Number(item.sells24h);
         const ratio = Number(item.volumeLiquidityRatio);
-        if (!Number.isFinite(change24h) || change24h < -60 || change24h > 250) counts.change24h++;
-        else if (Number.isFinite(change1h) && (change1h < -40 || change1h > 100)) counts.change1h++;
-        else if (Number.isFinite(change5m) && (change5m < -35 || change5m > 35)) counts.change5m++;
+        if (!Number.isFinite(change24h) || change24h < -80 || change24h > 300) counts.change24h++;
+        else if (Number.isFinite(change1h) && (change1h < -75 || change1h > 150)) counts.change1h++;
+        else if (Number.isFinite(change5m) && (change5m < -50 || change5m > 50)) counts.change5m++;
         else if (!(buys >= Math.max(1, sells * 0.05))) counts.buyFlow++;
         else if (!(Number.isFinite(ratio) && ratio >= 0.0005 && ratio <= 50)) counts.turnover++;
         else counts.other++;
