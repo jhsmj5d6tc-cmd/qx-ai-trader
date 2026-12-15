@@ -721,7 +721,7 @@ app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => 
   };
 
   const [input, output] = await Promise.all([inspect(inputMint), inspect(outputMint)]);
-  const selected = input.valid ? inputMint : output.valid ? outputMint : null;
+  const selected = input.valid ? inputMint : null;
   return res.json({
     network: 'solana',
     platformFeeBps: PLATFORM_FEE_BPS,
