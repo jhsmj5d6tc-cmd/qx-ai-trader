@@ -26,8 +26,8 @@ jobs:
           toolchain: "1.89.0"
           components: rustfmt, clippy
       - name: Check formatting
-        run: cargo fmt --manifest-path programs/qx-fee-router/Cargo.toml -- --check
-      - name: Run Rust unit tests
-        run: cargo test --manifest-path programs/qx-fee-router/Cargo.toml
+        run: cargo fmt --all -- --check
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
       - name: Run Clippy
-        run: cargo clippy --manifest-path programs/qx-fee-router/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
