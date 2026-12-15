@@ -7,6 +7,7 @@ const {
 const MAX_COMPUTE_UNITS = 1_400_000;
 const DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS = 100_000;
 const COMPUTE_BUDGET_PROGRAM = ComputeBudgetProgram.programId.toBase58();
+const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 const U64_MAX = 18446744073709551615n;
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 function toInstruction(value) {
@@ -72,6 +73,12 @@ function makeInstructions(build, taker, nativeFee, feePlacement) {
     fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
   }
   const swap = toInstruction(build.swapInstruction);
+  // These programs must never appear as top-level Jupiter swap instructions:
+  // they can create accounts, violating the explicit no-ATA/no-wSOL policy.
+  const swapProgram = swap.programId.toBase58();
+  if (swapProgram === SystemProgram.programId.toBase58() || swapProgram === ASSOCIATED_TOKEN_PROGRAM) {
+    fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
+  }
   const fee = validateNativeFee(nativeFee, taker, feePlacement);
   return fee ? (feePlacement === 'before_swap' ? [fee, swap] : [swap, fee]) : [swap];
 }
