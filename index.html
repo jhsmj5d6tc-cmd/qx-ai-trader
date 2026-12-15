@@ -55,11 +55,11 @@
    <div class="field"><label for="manualSwapSide">ACTION</label><select id="manualSwapSide"><option value="buy">BUY WITH SOL</option><option value="sell">SELL FOR SOL</option></select></div>
    <div class="field"><label for="manualSwapAmount">AMOUNT</label><input id="manualSwapAmount" type="text" inputmode="decimal" placeholder="SOL amount for buy"></div>
   </div>
-  <button class="btn muted-btn" id="feeReadinessBtn" type="button">CHECK EXISTING QX FEE ACCOUNT</button>
-  <div class="message" id="feeReadinessMessage" aria-live="polite">Connect and authenticate your Solana wallet, enter a token mint, then run the read-only fee-account check.</div>
+  <button class="btn muted-btn" id="feeReadinessBtn" type="button">CHECK NATIVE SOL FEE READINESS</button>
+  <div class="message" id="feeReadinessMessage" aria-live="polite">Connect and authenticate your Solana wallet, enter a token mint, then check native SOL fee readiness. No QX token account or ATA is needed.</div>
   <button class="btn primary" id="manualSwapBtn" type="button" disabled style="margin-top:12px">PREPARE WALLET-APPROVED SWAP</button>
   <div class="message" id="manualSwapMessage" aria-live="polite">LIVE SWAPS DISABLED · No transaction will be sent until the QX fee settlement gate is verified.</div>
-  <p class="notice">Fee-account check is read-only. It never creates an ATA, wraps SOL, or sends a transaction. Each real swap requires your wallet signature.</p>
+  <p class="notice">Fee readiness is read-only. QX fees are sent as native SOL to the existing QX wallet; no QX ATA, wrapped SOL account, or fee setup transaction is created. Each swap requires your wallet signature.</p>
  </section>
  <section class="panel" id="paperPanel">
   <div class="panel-title">QX AI TRADER <span style="color:var(--green)">· PAPER</span></div>
@@ -190,32 +190,31 @@ function updateManualSwapControls(){
  else $('manualSwapMessage').textContent='READY · Prepare a quote, review the route and fees, then approve the transaction in your wallet.';
 }
 async function checkSolanaFeeReadiness(){
- const wallet=connected.solana;
- const mint=$('manualSwapMint').value.trim();
- const side=$('manualSwapSide').value;
- const message=$('feeReadinessMessage');
+ const wallet=connected.solana,mint=$('manualSwapMint').value.trim(),side=$('manualSwapSide').value,message=$('feeReadinessMessage');
  const solMint='So11111111111111111111111111111111111111112';
  if(!wallet||!authTokens.solana){message.textContent='Connect and authenticate the Solana wallet first.';return}
  if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){message.textContent='Enter a valid Solana token mint address.';return}
- const inputMint=side==='buy'?solMint:mint;
- const outputMint=side==='buy'?mint:solMint;
- const button=$('feeReadinessBtn');button.disabled=true;
- message.textContent='Checking existing QX fee-token accounts on Solana. Read-only; no account will be created…';
+ const inputMint=side==='buy'?solMint:mint,outputMint=side==='buy'?mint:solMint,button=$('feeReadinessBtn');
+ button.disabled=true;message.textContent='Checking native SOL fee readiness. Read-only; no account will be created…';
  try{
   const response=await fetch(apiUrl('/api/solana/fee-readiness'),{
-   method:'POST',
-   headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
-   body:JSON.stringify({inputMint,outputMint}),
-   cache:'no-store'
+   method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({inputMint,outputMint}),cache:'no-store'
   });
   const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(result.message||result.error||'Fee-account readiness check failed');
-  const inputState=result.input?.valid?'EXISTING INPUT FEE ACCOUNT VERIFIED':'INPUT FEE ACCOUNT NOT READY ('+(result.input?.reason||'UNKNOWN')+')';
-  const outputState=result.output?.valid?'Output-mint account also exists':'Output-mint account unavailable ('+(result.output?.reason||'UNKNOWN')+')';
-  message.textContent=inputState+'. '+outputState+'. '+(result.ready?'Input fee account is available for this pair.':'This pair cannot be built with the current input-token fee policy.')+' This check does not prove a 0.50% on-chain settlement or unlock live trading.';
- }catch(error){
-  message.textContent=error.message||'Fee-account readiness could not be checked.';
- }finally{button.disabled=false}
+  if(!response.ok)throw Error(result.message||result.error||'Native SOL fee readiness check failed');
+  if(result.ready){
+   message.textContent='READY · QX native SOL wallet verified · Fee 0.50% · '+(side==='buy'
+    ?'An existing wSOL account in your wallet will be used; the 0.50% SOL fee is additional to the buy amount.'
+    :'Fee is based on minimum SOL proceeds after slippage, so it cannot exceed 0.50% of actual SOL received.')
+    +' No QX ATA or account creation.';
+  }else{
+   message.textContent='NOT READY · '+(result.reason||'Native SOL fee path unavailable')+
+    (result.userWsolAccountRequired?'. Your wallet has no existing wSOL account; no account was created.':'')+
+    ' No transaction was prepared.';
+  }
+ }catch(error){message.textContent=error.message||'Native SOL fee readiness could not be checked.'}
+ finally{button.disabled=false}
 }
 async function manualWalletSwap(){
  const wallet=connected.solana;
@@ -237,11 +236,11 @@ async function manualWalletSwap(){
  const button=$('manualSwapBtn');button.disabled=true;
  let pendingRequestId=null,submitAttempted=false;
  try{
-  $('manualSwapMessage').textContent='Preparing a Jupiter V2 transaction with QX 0.50% input-token fee…';
+  $('manualSwapMessage').textContent='Preparing a Jupiter V2 swap with a native SOL QX fee of 0.50%…';
   const buildResponse=await fetch(apiUrl('/api/solana/build'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({inputMint,outputMint,amount,taker:wallet.address,slippageBps:50})});
   const order=await buildResponse.json().catch(()=>({}));if(!buildResponse.ok)throw Error(order.message||order.error||'Could not prepare a fee-verified swap');
   pendingRequestId=order.requestId;
-  const summary='Review the exact transaction in your wallet before signing.\\nAction: '+side.toUpperCase()+'\\nToken mint: '+mint+'\\nInput amount (raw units): '+amount+'\\nQX platform fee: 50 bps (0.50%) in the input token.\\nSimulated compute units: '+(order.simulatedComputeUnits||'—')+'\\nPriority fee cap: '+(order.priorityFeeMicroLamports||'—')+' micro-lamports/CU.\\n\\nContinue to wallet signature?';
+  const feeSol=(Number(order.feeAmountLamports||0)/1e9).toFixed(9).replace(/0+$/,'').replace(/\\.$/,'');\n  const feeBasis=side==='buy'?'0.50% of the SOL input (charged in addition to swap input)':'0.50% of minimum SOL output after slippage (never above 0.50% of actual SOL proceeds)';\n  const summary='Review the exact transaction in your wallet before signing.\\nAction: '+side.toUpperCase()+'\\nToken mint: '+mint+'\\nInput amount (raw units): '+amount+'\\nQX fee: '+(feeSol||'0')+' SOL · 0.50% · '+feeBasis+'\\nQX recipient: '+(order.feeWallet||'QX wallet')+'\\nSimulated compute units: '+(order.simulatedComputeUnits||'—')+'\\nPriority fee cap: '+(order.priorityFeeMicroLamports||'—')+' micro-lamports/CU.\\n\\nContinue to wallet signature?';
   if(!window.confirm(summary))throw Error('Swap cancelled before wallet signature.');
   $('manualSwapMessage').textContent='Waiting for your wallet to review and sign this exact transaction…';
   const bytes=Uint8Array.from(atob(order.transaction),c=>c.charCodeAt(0));
@@ -257,7 +256,7 @@ async function manualWalletSwap(){
    if(result.state==='unknown'||result.transactionFinalized)throw Error(result.message||'Transaction status requires reconciliation. Do not retry.');
    throw Error(result.message||result.error||'Swap was not confirmed');
   }
-  $('manualSwapMessage').textContent='SWAP FINALIZED · '+(result.signature||'Transaction confirmed')+' · QX fee received: '+(result.feeSettlement?.feeAmount||'verified')+' raw units.';
+  $('manualSwapMessage').textContent='SWAP FINALIZED · '+(result.signature||'Transaction confirmed')+' · QX fee received: '+(Number(result.feeSettlement?.feeAmountLamports||0)/1e9).toFixed(9)+' SOL.';
  }catch(error){
   let message=error.code===4001?'Wallet signing was rejected.':(error.message||'Swap failed. Check the wallet and transaction status before retrying.');
   if(submitAttempted&&pendingRequestId){
@@ -267,7 +266,7 @@ async function manualWalletSwap(){
     if(statusResponse.ok){
      const signature=saved.signature||saved.result?.signature||'';
      if(saved.state==='succeeded'){
-      message='SWAP FINALIZED · '+(signature||'Confirmed')+' · QX fee verified: '+(saved.result?.feeSettlement?.feeAmount||'received')+' raw units.';
+      message='SWAP FINALIZED · '+(signature||'Confirmed')+' · QX fee verified: '+(Number(saved.result?.feeSettlement?.feeAmountLamports||0)/1e9).toFixed(9)+' SOL.';
      }else if(saved.state==='failed'){
       message='Saved state: FAILED · '+(signature||'Signature recorded')+'. Check the transaction on-chain before taking any further action.';
      }else{
