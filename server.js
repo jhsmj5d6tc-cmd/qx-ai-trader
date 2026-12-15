@@ -2257,6 +2257,7 @@ async function runPaperAutoCycle(session, engine) {
     let skipped = 0;
     let lastEntryError = null;
     const batchResult = await updatePaperAccount(req, state => {
+      opened = 0; skipped = 0; lastEntryError = null;
       for (const item of quotedCandidates) {
         const candidate = item.candidate;
         const quote = item.quote;
@@ -2283,7 +2284,7 @@ async function runPaperAutoCycle(session, engine) {
       return { value: { opened, skipped, lastEntryError } };
     });
     opened = Number(batchResult && batchResult.opened || opened);
-    if (batchResult && batchResult.lastEntryError) engine.lastError = batchResult.lastEntryError;
+    if (lastEntryError) engine.lastError = lastEntryError;
     engine.lastAction = opened ? 'MULTI_BUY_FILLED_PAPER:' + opened :
       (skipped ? 'CANDIDATES_SKIPPED:' + skipped : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET'));
     engine.lastDecisionAt = new Date().toISOString();
