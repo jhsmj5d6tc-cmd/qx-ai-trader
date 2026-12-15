@@ -6,7 +6,7 @@ const { solToLamports, validateFundingAmount, verifyFundingReceipt } = require('
 let passed = 0;
 function test(fn, label) { fn(); passed++; }
 
-test(() => assert.equal(solToLamports('1'), '1000000000'.replace(/^/, '') && 1000000000n), 'whole SOL conversion');
+test(() => assert.equal(solToLamports('1'), 1000000000n), 'whole SOL conversion');
 test(() => assert.equal(solToLamports('0.000000001'), 1n), 'one lamport conversion');
 test(() => assert.equal(solToLamports('2.125'), 2125000000n), 'fractional SOL conversion');
 test(() => assert.throws(() => solToLamports('0.0000000001'), { code: 'FUNDING_AMOUNT_INVALID' }), 'reject precision beyond lamports');
@@ -38,3 +38,5 @@ test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedS
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000001' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject amount mismatch');
 
 console.log('solana-funding tests passed:', passed);
+
+test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, transaction: { ...tx.transaction, message: { instructions: [...tx.transaction.message.instructions, { program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } } }] } } }, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject additional System Program transfer');
