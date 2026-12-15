@@ -752,9 +752,9 @@ app.post('/api/ai/analyze', requireWalletSession, async (req, res) => {
 // resolves their actual DEX pairs and ranks only pairs with usable market data.
 // This is discovery/advisory data only; it never creates or executes orders.
 const MARKET_SCAN_CONFIG = Object.freeze({
-  minLiquidityUsd: Math.max(2000, Number(process.env.QX_MIN_LIQUIDITY_USD || 2500)),
-  minVolume24hUsd: Math.max(5000, Number(process.env.QX_MIN_VOLUME24H_USD || 5000)),
-  minTransactions24h: Math.max(2, Number(process.env.QX_MIN_TXNS24H || 3)),
+  minLiquidityUsd: Math.max(500, Number(process.env.QX_MIN_LIQUIDITY_USD || 1000)),
+  minVolume24hUsd: Math.max(500, Number(process.env.QX_MIN_VOLUME24H_USD || 1000)),
+  minTransactions24h: Math.max(1, Number(process.env.QX_MIN_TXNS24H || 1)),
   maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 50))),
   batchSize: 30
 });
@@ -917,20 +917,24 @@ async function fetchGeckoTokenFeed() {
   if (geckoTokenFeedInFlight) return geckoTokenFeedInFlight;
   geckoTokenFeedInFlight = (async () => {
     const networks = ['solana', 'bsc'];
-    const results = await Promise.allSettled(networks.map(async network => {
-      const response = await fetch(
-        `https://api.geckoterminal.com/api/v2/networks/${network}/trending_pools?duration=5m&include=base_token`,
-        {
-          headers: {
-            accept: 'application/json;version=20230203',
-            'user-agent': 'QX-AI-TRADER/1.0'
-          },
-          signal: AbortSignal.timeout(9000)
-        }
-      );
+    // Combine trending pools with high-volume pools on each supported chain.
+    // Four cached requests per minute broaden discovery while staying below
+    // GeckoTerminal's public API request budget.
+    const requests = networks.flatMap(network => [
+      { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/trending_pools?duration=5m&include=base_token` },
+      { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/pools?sort=h24_volume_usd_desc&include=base_token` }
+    ]);
+    const results = await Promise.allSettled(requests.map(async request => {
+      const response = await fetch(request.url, {
+        headers: {
+          accept: 'application/json;version=20230203',
+          'user-agent': 'QX-AI-TRADER/1.0'
+        },
+        signal: AbortSignal.timeout(9000)
+      });
       if (response.status === 429) throw new Error('GECKOTERMINAL_RATE_LIMITED');
       if (!response.ok) throw new Error(`GECKOTERMINAL_HTTP_${response.status}`);
-      return { network, payload: await response.json() };
+      return { network: request.network, payload: await response.json() };
     }));
     const tokens = [];
     const allPools = [];
@@ -951,7 +955,11 @@ async function fetchGeckoTokenFeed() {
       }
     }
     if (successfulNetworks > 0) {
-      geckoPoolFeedCache = { at: Date.now(), pools: allPools };
+      const uniquePools = [...new Map(allPools.map(item => [
+        item.network + ':' + String(item.pool?.attributes?.address || ''),
+        item
+      ])).values()];
+      geckoPoolFeedCache = { at: Date.now(), pools: uniquePools };
       geckoTokenFeedCache = {
         at: Date.now(),
         data: [...new Map(tokens.map(item => [item.chainId + ':' + item.tokenAddress, item])).values()]
@@ -1976,14 +1984,14 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
         Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
         (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
-        Number(item.liquidityUsd) >= 5000 &&
-        Number(item.volume24hUsd) >= 5000 &&
-        Number.isFinite(item.change24h) && item.change24h >= -10 && item.change24h <= 50 &&
-        (!Number.isFinite(item.change1h) || (item.change1h >= -3 && item.change1h <= 25)) &&
-        (!Number.isFinite(item.change5m) || (item.change5m >= -2 && item.change5m <= 6)) &&
-        (Number(item.buys24h) + Number(item.sells24h)) >= 8 &&
-        Number(item.buys24h) >= Number(item.sells24h) * 0.85 &&
-        Number(item.volumeLiquidityRatio) >= 0.05 && Number(item.volumeLiquidityRatio) <= 8)
+        Number(item.liquidityUsd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+        Number(item.volume24hUsd) >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
+        Number.isFinite(item.change24h) && item.change24h >= -20 && item.change24h <= 100 &&
+        (!Number.isFinite(item.change1h) || (item.change1h >= -10 && item.change1h <= 40)) &&
+        (!Number.isFinite(item.change5m) || (item.change5m >= -8 && item.change5m <= 12)) &&
+        (Number(item.buys24h) + Number(item.sells24h)) >= MARKET_SCAN_CONFIG.minTransactions24h &&
+        Number(item.buys24h) >= Number(item.sells24h) * 0.55 &&
+        Number(item.volumeLiquidityRatio) >= 0.01 && Number(item.volumeLiquidityRatio) <= 12)
       .sort((a, b) => b.score - a.score)
       .slice(0, 12);
     if (!candidates.length) {
