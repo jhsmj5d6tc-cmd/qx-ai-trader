@@ -37,13 +37,15 @@ function validateFundingAmount({ amountSol, confirmedBalanceLamports, feeReserve
 // Input must be the confirmed getTransaction response (jsonParsed encoding).
 // Requiring exactly one matching top-level System Program transfer avoids
 // crediting a different transfer or guessing from wallet balance deltas.
-function verifyFundingReceipt({ transaction, finalized, expectedSignature, expectedSender, expectedRecipient, expectedLamports }) {
-  if (finalized !== true || !transaction || !transaction.meta || transaction.meta.err !== null ||
+function verifyFundingReceipt({ transaction, signatureStatus, expectedSignature, expectedSender, expectedRecipient, expectedLamports }) {
+  if (!signatureStatus || signatureStatus.confirmationStatus !== 'finalized' || signatureStatus.err !== null ||
+      !transaction || !transaction.meta || transaction.meta.err !== null ||
       !transaction.transaction || !transaction.transaction.message ||
       !Array.isArray(transaction.transaction.signatures) ||
       !transaction.transaction.signatures.includes(expectedSignature)) {
     fail('FUNDING_TRANSACTION_NOT_CONFIRMED');
   }
+  if (!Number.isSafeInteger(signatureStatus.slot) || signatureStatus.slot !== transaction.slot) fail('FUNDING_FINALIZED_SLOT_MISMATCH');
   if (!/^(0|[1-9][0-9]*)$/.test(String(expectedLamports))) fail('FUNDING_EXPECTED_AMOUNT_INVALID');
   const message = transaction.transaction.message;
   const accountKeys = message.accountKeys;
