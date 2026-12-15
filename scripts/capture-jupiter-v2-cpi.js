@@ -38,7 +38,8 @@ async function capture({ inputMint, outputMint, amount, taker, label }) {
     slippageBps: '50',
     wrapAndUnwrapSol: 'true',
     transactionVersion: '1',
-    maxAccounts: '30'
+    maxAccounts: '30',
+    ...(process.env.JUPITER_DEXES ? { dexes: process.env.JUPITER_DEXES } : { dexes: 'Raydium' })
   })) url.searchParams.set(key, value);
 
   const headers = { accept: 'application/json' };
@@ -66,7 +67,7 @@ async function capture({ inputMint, outputMint, amount, taker, label }) {
     label,
     capturedAt: new Date().toISOString(),
     endpoint: '/swap/v2/build',
-    request: { inputMint, outputMint, amount, taker, slippageBps: 50, transactionVersion: '1', maxAccounts: 30 },
+    request: { inputMint, outputMint, amount, taker, slippageBps: 50, transactionVersion: '1', maxAccounts: 30, dexes: process.env.JUPITER_DEXES || 'Raydium' },
     response: {
       router: build.router ?? null,
       inputMint: build.inputMint ?? null,
@@ -130,6 +131,7 @@ async function main() {
   fs.writeFileSync(outFile, JSON.stringify({
     purpose: 'Read-only Jupiter V2 /build instruction-schema capture; not a transaction or CPI safety proof.',
     network: 'Jupiter production API / Solana mainnet routing',
+    routingRestriction: process.env.JUPITER_DEXES || 'Raydium',
     taker,
     takerSource,
     captures
