@@ -721,14 +721,20 @@ fn build_and_validate_jupiter_instruction<'info>(
         RouterError::WrongRaydiumProgram
     );
     require!(remaining[0].executable, RouterError::ProgramNotExecutable);
-    require!(!remaining[0].is_writable, RouterError::UnexpectedAccountPrivileges);
+    require!(
+        !remaining[0].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
     require_keys_eq!(
         *remaining[1].key,
         SPL_TOKEN_PROGRAM_ID,
         RouterError::WrongTokenProgram
     );
     require!(remaining[1].executable, RouterError::ProgramNotExecutable);
-    require!(!remaining[1].is_writable, RouterError::UnexpectedAccountPrivileges);
+    require!(
+        !remaining[1].is_writable,
+        RouterError::UnexpectedAccountPrivileges
+    );
     require_keys_eq!(
         *remaining[8].key,
         accounts.vault.key(),
