@@ -117,7 +117,7 @@ async function main() {
     label: 'sol-to-usdc',
     inputMint: WSOL,
     outputMint: USDC,
-    amount: '10000000', // 0.01 SOL
+    amount: '9950000', // 0.00995 SOL after 50 bps fee from a 0.01 SOL gross budget
     taker
   }));
   // Jupiter's public keyless tier is limited; pace the second request conservatively.
