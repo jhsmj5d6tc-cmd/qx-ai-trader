@@ -57,11 +57,12 @@ function verifyFundingReceipt({ transaction, signatureStatus, expectedSignature,
     fail('FUNDING_SENDER_NOT_FEE_PAYER_SIGNER');
   }
   const instructions = message.instructions;
-  if (!Array.isArray(instructions)) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
+  if (!Array.isArray(instructions) || instructions.length !== 1) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
   const systemTransfers = instructions.filter(ix => ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer');
   const inner = Array.isArray(transaction.meta.innerInstructions) ? transaction.meta.innerInstructions : [];
-  const innerSystemTransfers = inner.flatMap(group => Array.isArray(group.instructions) ? group.instructions : [])
-    .filter(ix => ix && ix.program === 'system' && ix.parsed && ix.parsed.type === 'transfer');
+  // Funding must be a single-purpose transaction: no CPI/inner instructions.
+  if (inner.length !== 0) fail('FUNDING_TRANSACTION_INSTRUCTIONS_INVALID');
+  const innerSystemTransfers = [];
   const matches = systemTransfers.filter(ix =>
     ix.parsed.info && ix.parsed.info.source === expectedSender &&
     ix.parsed.info.destination === expectedRecipient &&
