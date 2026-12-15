@@ -36,6 +36,9 @@ begin
      or p_expires_at > pg_catalog.now() + interval '2 minutes' then
     raise exception 'INVALID_SOLANA_WALLET_ORDER';
   end if;
+  -- Keep a short audit window without allowing the pending-order table to grow forever.
+  delete from private.qx_solana_wallet_orders
+   where expires_at < pg_catalog.now() - interval '1 day';
   insert into private.qx_solana_wallet_orders(request_id,wallet,original_transaction,expires_at)
   values(pg_catalog.btrim(p_request_id),p_wallet,p_original_transaction,p_expires_at);
   return true;
