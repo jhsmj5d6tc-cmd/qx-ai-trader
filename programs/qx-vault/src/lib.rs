@@ -130,7 +130,10 @@ pub mod qx_vault {
         max_slippage_bps: u16,
     ) -> Result<()> {
         let now = Clock::get()?.slot;
-        require!(recovery_key != Pubkey::default(), VaultError::InvalidRecoveryKey);
+        require!(
+            recovery_key != Pubkey::default(),
+            VaultError::InvalidRecoveryKey
+        );
         require!(expiry_slot > now, VaultError::InvalidRecoveryExpiry);
         require!(
             expiry_slot <= now.saturating_add(MAX_SESSION_LIFETIME_SLOTS),
