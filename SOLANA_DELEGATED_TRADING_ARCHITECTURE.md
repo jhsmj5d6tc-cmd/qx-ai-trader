@@ -39,9 +39,9 @@ The current SDK README explicitly identifies:
 - V2 Mainnet program ID: `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8` — **not yet deployed**.
 - V2 Devnet program ID: `57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv` — deployed for staging.
 - V1 Mainnet program ID: `LazorjRFNavitUaBu5m3WaNPjU1maipvSW2rZfAFAKi` — the live, retiring deployment.
-- The current SDK README says SDK 0.3.x targets V1 Mainnet today, while SDK 1.x (`next`) targets V2 Devnet staging. These are not wire-compatible; V2 namespaces PDA seeds, so a V1 wallet address is not the V2 wallet address.
+- The current SDK package source is `@lazorkit/sdk-legacy` 1.4.0; its README says SDK 0.3.x targets V1 Mainnet today, while SDK 1.x (`next`) targets V2 Devnet staging. These are not wire-compatible; V2 namespaces PDA seeds, so a V1 wallet address is not the V2 wallet address.
 
-The current V2 deployment checklist still has the external audit of the V2 delta and Phase A Mainnet deployment unchecked. The audit brief describes the external audit as a deployment gate. The SECURITY page's summary that prior findings were resolved does not override those explicit open deployment/audit checklist items. Therefore, **V2 is Devnet-only for QX integration at this time**. Do not use the V1 Mainnet program for automated trading, and do not mistake the older foundation repository's shared V1 program ID for the current V2 Mainnet ID.
+The current V2 deployment checklist still has the external audit of the V2 delta and Phase A Mainnet deployment unchecked. The audit brief describes the external audit as a deployment gate and says the fee layer has never been audited. The internal review records one HIGH and two MEDIUM findings in MigrateWallet and says they were fixed with regression tests; that is not the same as external audit sign-off. The SECURITY page's summary that findings were resolved does not override the explicit open deployment/audit checklist items. Therefore, **V2 is Devnet-only for QX integration at this time**. Do not use the V1 Mainnet program for automated trading, and do not mistake the older foundation repository's shared V1 program ID for the current V2 Mainnet ID.
 
 Official source references:
 - https://github.com/lazor-kit/lazorkit-protocol
@@ -58,7 +58,7 @@ The current SDK documentation says a swap output ATA can be created as a transac
 
 This documented output-ATA path does **not** by itself prove the complete SOL-to-token input path, wSOL creation/sync/cleanup, Jupiter setup/cleanup CPI compatibility, or a safe no-manual-account-setup flow. Those must be implemented and tested on Devnet. Do not relax the existing manual-swap fail-closed account-creation guards to make the POC pass.
 
-A program allowlist restricts program IDs; it does not by itself restrict every instruction discriminator or destination. The session policy and QX integration must therefore be tested against arbitrary System transfers, Token authority changes, token delegates, close authorities, malicious CPI routes, and any route that could spend vault SOL outside the intended swap. A lifetime SOL cap alone is not sufficient evidence of a safe swap-only policy.
+A program allowlist restricts program IDs; it does not by itself restrict every instruction discriminator or destination. The SDK requires explicit `Sol*` actions for SOL outflow and a `Token*` action for each mint that may leave the vault; a session with no actions is unrestricted and the SDK requires an explicit opt-in for that. The session policy and QX integration must still be tested against arbitrary System transfers, Token authority changes, token delegates, close authorities, malicious CPI routes, and any route that could spend vault SOL outside the intended swap. In particular, do not whitelist direct System Program instructions merely to collect the QX SOL fee unless the destination is independently constrained on-chain; a program-ID allowlist alone does not bind the recipient. A lifetime SOL cap alone is not sufficient evidence of a safe swap-only policy.
 
 ## Implementation sequence
 
