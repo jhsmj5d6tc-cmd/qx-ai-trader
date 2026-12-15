@@ -50,7 +50,7 @@ test(() => assert.throws(() => verifyFundingReceipt({ ...expected, expectedSigna
 test(() => assert.throws(() => verifyFundingReceipt({ ...expected, expectedSender: 'attacker' }), { code: 'FUNDING_SENDER_NOT_FEE_PAYER_SIGNER' }));
 test(() => assert.throws(() => verifyFundingReceipt({ ...expected, expectedRecipient: 'wrong-wallet' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }));
 test(() => assert.throws(() => verifyFundingReceipt({ ...expected, expectedLamports: '500000001' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }));
-test(() => assert.throws(() => verifyFundingReceipt({ ...expected, finalized: false }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }));
+test(() => assert.throws(() => verifyFundingReceipt({ ...expected, signatureStatus: { confirmationStatus: 'confirmed', err: null, slot: 123 } }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }));
 test(() => assert.throws(() => verifyFundingReceipt({
   ...expected,
   transaction: { ...tx, transaction: { ...tx.transaction, message: { ...tx.transaction.message, accountKeys: [{ pubkey: 'phantom-user', signer: false }, { pubkey: 'qx-wallet', signer: false }] } } }
