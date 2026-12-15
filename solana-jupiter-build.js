@@ -122,17 +122,17 @@ function makeInstructions(build) {
       !build.swapInstruction) {
     fail('JUPITER_BUILD_INSTRUCTIONS_MISSING');
   }
-  // Strict no-account-creation policy: Jupiter setup instructions can create
-  // ATAs or wrap SOL, while cleanup can close temporary token accounts. Reject
-  // both rather than trusting provider-supplied setup/cleanup instructions.
-  if (build.setupInstructions.length !== 0 || build.cleanupInstruction) {
+  // Strict no-account-creation policy: auxiliary Jupiter instructions can
+  // create ATAs, wrap SOL, close token accounts, or add unrelated side effects.
+  // Only the swap instruction itself is accepted; no provider setup, cleanup,
+  // other, or tip instructions are forwarded into the user's transaction.
+  if (build.setupInstructions.length !== 0 ||
+      build.cleanupInstruction ||
+      build.otherInstructions.length !== 0 ||
+      build.tipInstruction) {
     fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
   }
-  const raw = [
-    build.swapInstruction,
-    ...build.otherInstructions,
-    ...(build.tipInstruction ? [build.tipInstruction] : [])
-  ];
+  const raw = [build.swapInstruction];
   if (raw.length < 1 || raw.length > 64) fail('JUPITER_BUILD_INSTRUCTIONS_INVALID');
   return raw.map(toInstruction);
 }
