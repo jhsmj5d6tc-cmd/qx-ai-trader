@@ -96,3 +96,19 @@ A program allowlist restricts program IDs; it does not by itself restrict every 
 `MANUAL_SOLANA_SWAP_ENABLED` remains false unless settlement gate is true.
 Automated trading and server-side signing/broadcast remain disabled.
 No funds moved; no vault created or funded; no Render deployment or production branch change authorized.
+
+### Read-only Devnet executable identity check
+
+A new utility, `scripts/verify-lazorkit-v2-devnet.js`, queries only the commercial V2 Devnet program ID through a finalized Solana RPC connection. It verifies the Devnet genesis hash, upgradeable-loader ownership, Program → ProgramData linkage, deployment slot, upgrade-authority metadata, and SHA-256 of the deployed executable bytes.
+
+It is deliberately fail-closed: inspection alone is not a source-verification pass. The operator must reproducibly build the pinned commercial source and supply that build's ELF SHA-256 as `LAZORKIT_EXPECTED_PROGRAMDATA_SHA256`. The utility exits nonzero if the hash is missing or mismatched. It does not deploy, upgrade, sign, or move funds.
+
+Example (after reproducibly building the pinned vendor source):
+
+```bash
+SOLANA_DEVNET_RPC_URL=<Devnet RPC URL> \
+LAZORKIT_EXPECTED_PROGRAMDATA_SHA256=<reproducible ELF SHA-256> \
+node scripts/verify-lazorkit-v2-devnet.js
+```
+
+This utility establishes deployment identity only when the source-build hash is independently reproducible; it does not replace audit review or Devnet execution tests.
