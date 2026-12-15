@@ -2560,7 +2560,8 @@ app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
   startLiveMarketFeed();
   startInternalEngine();
-  restorePaperAutoEngines();
+  // PAPER engines intentionally do not auto-resume after a server restart.
+  // A wallet owner must explicitly press START BOT again for each fresh run.
   console.log('Live market feed is enabled; market snapshots are pushed to connected dashboards.');
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
