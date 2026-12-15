@@ -155,7 +155,8 @@ async function assembleAndSimulateJupiterBuild({
   }
 
   const metadata = build.blockhashWithMetadata;
-  if (!metadata || !Array.isArray(metadata.blockhash) ||
+  if (!metadata || !Number.isSafeInteger(metadata.lastValidBlockHeight) ||
+      metadata.lastValidBlockHeight < 1 || !Array.isArray(metadata.blockhash) ||
       metadata.blockhash.length !== 32 ||
       metadata.blockhash.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
     fail('JUPITER_BUILD_BLOCKHASH_INVALID');
@@ -207,6 +208,10 @@ async function assembleAndSimulateJupiterBuild({
       ...instructions
     ]
   }).compileToV0Message(lookupTables);
+  if (message.header.numRequiredSignatures !== 1 ||
+      message.staticAccountKeys[0].toBase58() !== payer.toBase58()) {
+    fail('JUPITER_BUILD_UNEXPECTED_SIGNERS');
+  }
   const transaction = new VersionedTransaction(message);
   const serialized = Buffer.from(transaction.serialize());
   if (!serialized.length || serialized.length > 150_000) {
