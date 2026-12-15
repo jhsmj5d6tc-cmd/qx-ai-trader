@@ -72,7 +72,7 @@ test(() => {
   assert.throws(() => verify({
     transaction: tx({ mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }),
     feeAccount, feeMint, feeWallet, baseAmount: '10000'
-  }), error => error.code === 'FEE_SETTLEMENT_NO_POSITIVE_FEE_TRANSFER');
+  }), error => error.code === 'FEE_SETTLEMENT_TOKEN_BALANCE_MISSING');
 }, 'fee credited in a different mint is rejected');
 
 test(() => {
