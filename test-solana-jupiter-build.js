@@ -90,6 +90,34 @@ async function main() {
 
   await test(async () => {
     const build = makeBuild();
+    build.setupInstructions = [{
+      programId: Keypair.generate().publicKey.toBase58(),
+      accounts: [],
+      data: ''
+    }];
+    await assert.rejects(
+      assembleAndSimulateJupiterBuild({ build, taker: payer, connection }),
+      error => error.code === 'JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED'
+    );
+    assert.equal(simulationCalls, 1);
+  }, 'Jupiter ATA/setup instructions are rejected before simulation');
+
+  await test(async () => {
+    const build = makeBuild();
+    build.cleanupInstruction = {
+      programId: Keypair.generate().publicKey.toBase58(),
+      accounts: [],
+      data: ''
+    };
+    await assert.rejects(
+      assembleAndSimulateJupiterBuild({ build, taker: payer, connection }),
+      error => error.code === 'JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED'
+    );
+    assert.equal(simulationCalls, 1);
+  }, 'Jupiter cleanup instructions are rejected to prevent token-account cleanup side effects');
+
+  await test(async () => {
+    const build = makeBuild();
     build.computeBudgetInstructions = [{
       programId: Keypair.generate().publicKey.toBase58(),
       accounts: [],
