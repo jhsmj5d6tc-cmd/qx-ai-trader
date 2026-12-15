@@ -2,7 +2,7 @@
 'use strict';
 
 // Read-only Jupiter V2 /build capture for CPI schema research.
-// Uses a fresh, unfunded taker keypair; the secret key is never written or logged.
+// Uses a supplied public taker/PDA address or a fresh unfunded keypair; no secret is accepted.
 // This does NOT submit transactions or prove a route is executable by the QX router.
 
 const fs = require('node:fs');
