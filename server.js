@@ -938,13 +938,46 @@ async function fetchDexJson(url) {
 async function fetchJupiterTokenFeed() {
   const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
   if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
-  const response = await fetch('https://api.jup.ag/tokens/v2/toptrending/1h', {
-    headers, signal: AbortSignal.timeout(12000)
-  });
-  if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
-  if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
-  const payload = await response.json();
-  return Array.isArray(payload) ? payload : [];
+  // Discover recent launches as well as tokens with current trading activity.
+  // Each endpoint is isolated so one provider error does not discard the others.
+  const endpoints = [
+    'https://api.jup.ag/tokens/v2/toptrending/1h',
+    'https://api.jup.ag/tokens/v2/toptraded/1h',
+    'https://api.jup.ag/tokens/v2/recent'
+  ];
+  const results = await Promise.allSettled(endpoints.map(async url => {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+    if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
+    if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
+    const payload = await response.json();
+    return Array.isArray(payload) ? payload : [];
+  }));
+  const tokens = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+  if (!tokens.length && results.every(result => result.status === 'rejected')) {
+    throw new Error('JUPITER_ALL_TOKEN_FEEDS_UNAVAILABLE');
+  }
+  return [...new Map(tokens.filter(item => item && typeof item.id === 'string')
+    .map(item => [item.id, item])).values()];
+}
+
+async function fetchDexBoostFeeds() {
+  // Boost feeds add newly promoted and actively promoted token mints to
+  // discovery only; paid promotion is never treated as a safety/quality signal.
+  const endpoints = [
+    'https://api.dexscreener.com/token-boosts/latest/v1',
+    'https://api.dexscreener.com/token-boosts/top/v1'
+  ];
+  const results = await Promise.allSettled(endpoints.map(url => fetchDexJson(url)));
+  const tokens = results.flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value)
+    ? result.value : []);
+  if (!tokens.length && results.every(result => result.status === 'rejected')) {
+    throw new Error('DEXSCREENER_BOOST_FEEDS_UNAVAILABLE');
+  }
+  return [...new Map(tokens.filter(item => item && item.tokenAddress &&
+    ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()))
+    .map(item => [String(item.chainId).toLowerCase() + ':' + item.tokenAddress, {
+      chainId: String(item.chainId).toLowerCase(), tokenAddress: item.tokenAddress
+    }])).values()];
 }
 
 // GeckoTerminal's public API is cached by the provider for about one minute
@@ -1076,26 +1109,28 @@ function normalizeGeckoPool(entry) {
 }
 
 async function performMarketScan() {
-  const [profilesResult, jupiterResult, geckoResult] = await Promise.allSettled([
+  const [profilesResult, jupiterResult, geckoResult, boostsResult] = await Promise.allSettled([
     fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1'),
     fetchJupiterTokenFeed(),
-    fetchGeckoTokenFeed()
+    fetchGeckoTokenFeed(),
+    fetchDexBoostFeeds()
   ]);
   if (profilesResult.status !== 'fulfilled' && jupiterResult.status !== 'fulfilled' &&
-      geckoResult.status !== 'fulfilled') {
+      geckoResult.status !== 'fulfilled' && boostsResult.status !== 'fulfilled') {
     throw new Error('ALL_MARKET_DATA_SOURCES_UNAVAILABLE');
   }
   const profiles = profilesResult.status === 'fulfilled' && Array.isArray(profilesResult.value)
     ? profilesResult.value : [];
   const jupiterTokens = jupiterResult.status === 'fulfilled' ? jupiterResult.value : [];
   const geckoTokens = geckoResult.status === 'fulfilled' ? geckoResult.value : [];
+  const boostTokens = boostsResult.status === 'fulfilled' ? boostsResult.value : [];
   const dexCandidates = profiles
     .filter(item => item && ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()) &&
       typeof item.tokenAddress === 'string' && item.tokenAddress.length > 10);
   const jupiterCandidates = jupiterTokens
     .filter(item => item && typeof item.id === 'string' && item.id.length >= 32)
     .map(item => ({ chainId: 'solana', tokenAddress: item.id }));
-  const candidates = [...dexCandidates, ...jupiterCandidates, ...geckoTokens];
+  const candidates = [...dexCandidates, ...boostTokens, ...jupiterCandidates, ...geckoTokens];
   const addressesByChain = {
     solana: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'solana').map(x => x.tokenAddress))],
     bsc: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'bsc').map(x => x.tokenAddress))]
@@ -1139,9 +1174,10 @@ async function performMarketScan() {
       .slice(0, MARKET_SCAN_CONFIG.maxResults)
   );
   const activeSources = [];
-  if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener');
-  if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Tokens API');
-  if (geckoResult.status === 'fulfilled' || geckoPoolFeedCache.pools.length) activeSources.push('GeckoTerminal Trending Pools (1m cache)');
+  if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener Profiles');
+  if (boostsResult.status === 'fulfilled') activeSources.push('DexScreener Boost Discovery');
+  if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Recent + Trending + Top Traded');
+  if (geckoResult.status === 'fulfilled' || geckoPoolFeedCache.pools.length) activeSources.push('GeckoTerminal New + Trending + High Volume Pools');
   return {
     source: activeSources.join(' + '),
     sources: activeSources,
