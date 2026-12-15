@@ -448,8 +448,6 @@ function validateTradingAuthorizationInput(body) {
   const maxTradeUsd = parsePositiveMoney(body && body.maxTradeUsd, 'maxTradeUsd');
   const riskCap = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
   if (maxTradeUsd > riskCap) fail('INVALID_MAX_TRADE', `Maximum trade exceeds the ${riskProfile} risk cap of $${riskCap.toFixed(2)}.`);
-  const maxDailyLossUsd = parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd');
-  if (maxDailyLossUsd > budgetUsd) fail('INVALID_DAILY_LOSS', 'Maximum daily loss cannot exceed the budget.');
   const maxSlippageBps = Number(body && body.maxSlippageBps);
   if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 10 || maxSlippageBps > 100) fail('INVALID_SLIPPAGE', 'Slippage must be between 10 and 100 bps.');
   const stopLossPct = parsePositiveMoney(body && body.stopLossPct, 'stopLossPct');
@@ -457,9 +455,9 @@ function validateTradingAuthorizationInput(body) {
   const takeProfitPct = parsePositiveMoney(body && body.takeProfitPct, 'takeProfitPct');
   if (takeProfitPct < 0.5 || takeProfitPct > 500) fail('INVALID_TAKE_PROFIT', 'Take profit must be between 0.5% and 500%.');
   const maxOpenPositions = Number(body && body.maxOpenPositions);
-  if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 500) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 500.');
+  if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 20.');
   if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
-  return { budgetUsd, maxTradeUsd, riskProfile, maxDailyLossUsd, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
+  return { budgetUsd, maxTradeUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
 }
 function tradingAuthorizationMessage(challenge) {
   const c = challenge.config;
@@ -470,7 +468,7 @@ function tradingAuthorizationMessage(challenge) {
     `Budget USD: ${c.budgetUsd.toFixed(2)}`,
     `Maximum trade USD: ${c.maxTradeUsd.toFixed(2)}`,
     `Risk profile: ${c.riskProfile}`,
-    `Maximum daily loss USD: ${c.maxDailyLossUsd.toFixed(2)}`,
+
     `Maximum slippage bps: ${c.maxSlippageBps}`,
     `Stop loss percent: ${c.stopLossPct}`,
     `Take profit percent: ${c.takeProfitPct}`,
@@ -532,7 +530,8 @@ app.post('/api/trading-authorization/verify', requireWalletSession, async (req, 
       p_budget_usd: c.budgetUsd,
       p_max_trade_usd: c.maxTradeUsd,
       p_risk_profile: c.riskProfile,
-      p_max_daily_loss_usd: c.maxDailyLossUsd,
+      // Legacy DB column only: full budget preserves compatibility; no separate daily-loss stop is configured.
+      p_max_daily_loss_usd: c.budgetUsd,
       p_max_slippage_bps: c.maxSlippageBps,
       p_stop_loss_pct: c.stopLossPct,
       p_take_profit_pct: c.takeProfitPct,
