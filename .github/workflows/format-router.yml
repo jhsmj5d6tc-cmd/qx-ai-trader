@@ -26,6 +26,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add programs/qx-fee-router/src/lib.rs
             git commit -m "style: format QX router source"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
       - uses: actions/upload-artifact@v4
