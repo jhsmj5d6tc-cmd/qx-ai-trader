@@ -2250,7 +2250,11 @@ async function runPaperAutoCycle(session, engine) {
     // Rotate out on market momentum reversal; this is not a loss-based halt.
     for (const position of account.positions || []) {
       const market = (scan.results || []).find(item => item.network === session.network && item.tokenAddress === position.asset);
-      const momentumExit = market &&
+      const marketObservedAt = Date.parse(market && (market.observedAt || scan.scannedAt) || '');
+      const marketAgeMs = Date.now() - marketObservedAt;
+      const marketSignalFresh = Number.isFinite(marketObservedAt) &&
+        marketAgeMs >= -30000 && marketAgeMs <= 60000;
+      const momentumExit = marketSignalFresh && market &&
         Number.isFinite(market.change5m) && Number.isFinite(market.change1h) &&
         market.change5m <= -2.5 && market.change1h <= -5 &&
         Number(market.sells24h) > Number(market.buys24h) * 1.5;
