@@ -1,64 +1,70 @@
-# Solana delegated trading architecture decision
+# Solana delegated trading — architecture and approval record
 
-Status: BLOCKED — no production delegation or live trading is enabled.
+Status: APPROVED IN PRINCIPLE FOR A PDA VAULT DESIGN; NOT APPROVED FOR FUND MOVEMENT OR PRODUCTION EXECUTION.
+
+## Product-owner approval
+
+The product owner explicitly approved using a smart-wallet PDA vault and depositing a trading amount that the owner will choose. This is not authorization to move funds now, choose a deposit amount, create/fund a production wallet, or enable live trading.
+
+Before any deposit:
+- Show and verify the exact vault address and its derivation from the selected owner-controlled program.
+- Show the exact SOL amount and all rent, protocol, and network costs, plus the recovery/withdrawal path.
+- Require a separate owner signature for wallet creation, vault funding, session creation, and withdrawals.
+- Never request/store a seed phrase or ordinary-wallet private key.
+- The owner retains authority to revoke sessions and recover vault assets.
+- No automatic transfer from the existing wallet.
 
 ## Current application state
 
-The existing `/api/trading-authorization/*` flow verifies a wallet-signed message and records trading consent and limits. A signed message proves wallet control and records off-chain consent; it does not create a transaction signer or delegate future transaction authority.
+The existing `/api/trading-authorization/*` flow verifies a wallet-signed message and records consent/limits. A signed message proves wallet control and records off-chain consent; it does not create a transaction signer or delegate future transaction authority.
 
-The application currently uses a normal user wallet as the swap taker and requires that wallet to sign each swap. The backend must not receive or store the user's private key.
+The current manual swap path uses the ordinary wallet as Jupiter taker and requires its signature for each swap. The backend must not receive or store the user's private key.
 
-## Required product constraints
+## Product constraints
 
-- Keep the user's existing connected wallet as the owner and recovery authority.
-- Never request, receive, or store the user's seed phrase or private key.
-- Do not enable autonomous execution until a real on-chain delegation mechanism is verified.
-- Delegation must be time-limited, revocable, and enforce explicit per-transaction and total spending limits on-chain.
-- Do not add a daily-loss limit.
-- Do not silently move funds into a vault, smart account, or other address.
-- Do not silently create token accounts or incur rent. Any automatic ATA creation and its cost require explicit product consent.
-- Preserve the QX 0.50% fee only when it is included in the signed transaction and independently verified as settled on-chain.
-- Keep all live execution gates disabled until mainnet end-to-end verification.
+- Existing connected wallet remains owner/recovery authority.
+- Delegation must be temporary, revocable, and enforced on-chain.
+- Session limited to approved swap/token programs, exact mints, per-transaction and aggregate SOL/token caps, and expiry.
+- Session cannot send arbitrary transfers, change token authorities, create unbounded delegates, or bypass policy through CPI.
+- No daily-loss limit.
+- QX fee remains 0.50%, included in the approved execution and verified on-chain.
+- ATA creation/rent must be disclosed and explicitly approved; no manual ATA/wSOL setup if a safe atomic path is proven.
+- No live execution until mainnet and security criteria pass.
 
-## Architecture findings
+## Smart-wallet candidate: LazorKit
 
-### Message-signature authorization is not delegation
+Official LazorKit documentation (status dated 2026-10-02) says protocol v1 is on Mainnet, while v2 is on Devnet and its v2 Mainnet program is not deployed. V2 includes time-bound session keys, on-chain action permissions, spending caps, program allowlists, and a PDA vault. The vault is a separate address holding SOL/tokens, not the user's ordinary-wallet address.
 
-The current message-signature flow is authentication/consent only. It cannot authorize a backend to sign future transactions from the user's ordinary Ed25519 wallet.
+LazorKit V2 SECURITY.md reports an Accretion audit and 17/17 issues resolved. This is useful evidence but does not replace verifying the exact audited source revision and deployed Mainnet binary. V1 Mainnet is not selected because project materials identify it as pre-audit/not production-ready.
 
-### Generic Session Keys are not sufficient by themselves
+Therefore V2 is a Devnet proof-of-concept candidate only until Mainnet deployment and binary/audit matching are independently verified. Do not deposit user funds into either version now.
 
-A session key is useful only when the target on-chain program validates the session key and its scope on every execution. A generic session-key library does not add delegated authority to an ordinary wallet or to Jupiter by itself. A wallet/program execution layer must validate the session and invoke the swap instructions under a controlled PDA authority.
+## Implementation sequence
 
-### Existing smart-wallet candidate is not currently production-eligible
+1. Pin SDK/program revisions; review audit report and remediation commits.
+2. Independently verify Mainnet program ID and deployed executable hash. If V2 is not deployed, remain on Devnet.
+3. Build a Devnet-only proof with current wallet as Owner and separate short-lived Session signer.
+4. Create vault only after explicit owner signature; display derived vault address before funding.
+5. Owner signs the exact deposit amount entered by the owner. Never auto-select or auto-transfer an amount.
+6. Create a Delegate/Session with immutable policy: allowlist Jupiter and required token programs; explicit mints; per-tx and aggregate caps; expiry; no arbitrary System transfers, authority changes, approvals, or session management.
+7. Test swaps, malicious CPI paths, unsupported instructions, excessive amounts, expiry/revocation, replay, transaction-size/deferred execution, ATA creation/rent, fee accounting, and withdrawal/recovery.
+8. Verify atomic QX 0.50% fee routing and owner ability to revoke/recover.
+9. Only after audited Mainnet deployment and independent review, perform a small owner-signed controlled Mainnet test. Keep live gate false until finalized settlement and exact fee receipt are proven.
 
-LazorKit V2 documents session keys, action policies, spending caps, and a PDA vault. Its documentation states that V2 is deployed on Devnet while its V2 Mainnet deployment is pending. Its V1 Mainnet deployment is identified as unaudited / pre-audit in the project's public materials. Therefore neither version is approved for custody of QX user funds at this time.
+## Acceptance criteria
 
-The V2 smart-wallet model also uses a separate vault PDA that holds SOL and tokens. Funding that vault would move assets away from the user's ordinary wallet address. This is a material custody and user-experience change and must not happen without explicit informed approval and a production-ready audited Mainnet deployment.
-
-### Direct ordinary-wallet delegation limitation
-
-Solana transactions that spend native SOL from a normal wallet require that wallet's signature. SPL token delegate approvals do not grant authority over the wallet's native SOL and do not solve a fully automated SOL-funded buy flow. A delegated execution design therefore needs a supported on-chain smart-wallet/vault authority, or must retain per-transaction wallet signatures.
-
-## Required decision before implementation
-
-Do not implement or deploy a vault migration, smart-wallet onboarding, token-account creation, or rent-bearing setup until the product owner explicitly approves the exact funds flow and costs.
-
-## Acceptance criteria for any future delegated execution
-
-1. Mainnet program ID and deployed binary are independently verified.
-2. Independent audit reports and all remediation evidence are reviewed for the exact deployed version.
-3. Session creation is owner-authorized, short-lived, and revocable.
-4. On-chain policy restricts allowed programs and swap paths, per-transaction spend, aggregate spend, token mints, and expiry.
-5. Session cannot transfer assets to arbitrary recipients, change token authorities, approve unbounded delegates, or bypass limits through CPI.
-6. The transaction fee payer and all fee transfers are explicit and bounded.
-7. Jupiter swap execution is tested on Devnet with positive and adversarial cases, including oversized transactions and token-account setup behavior.
-8. A controlled Mainnet test is signed by the owner and verifies actual swap settlement and exact QX fee receipt.
-9. The QX live gate remains false until all criteria pass.
+- Mainnet program ID and deployed binary independently match audited source.
+- Audit/remediation evidence matches exact deployed code.
+- Owner-only creation, funding, policy changes, revocation, and withdrawal.
+- On-chain expiry, revocation, replay protection, program allowlist, per-tx and aggregate caps.
+- No arbitrary transfers, authority changes, unbounded approvals, or CPI policy bypass.
+- Exact vault address, deposit amount, rent, network costs, and recovery path shown before signatures.
+- Jupiter and token-account setup tested on Devnet, including adversarial cases.
+- Controlled Mainnet swap proves settlement and exact QX fee receipt.
 
 ## Current safety posture
 
-`SOLANA_QX_FEE_SETTLEMENT_READY` remains false.
-`MANUAL_SOLANA_SWAP_ENABLED` remains false unless the settlement gate is true.
+`SOLANA_QX_FEE_SETTLEMENT_READY=false` remains hard-coded.
+`MANUAL_SOLANA_SWAP_ENABLED` remains false unless settlement gate is true.
 Automated trading and server-side signing/broadcast remain disabled.
-No Render deployment or production branch change is authorized by this decision record.
+No funds moved; no vault created or funded; no Render deployment or production branch change authorized.
