@@ -226,8 +226,9 @@ pub mod qx_fee_router {
                 RouterError::UnexpectedInputDebit
             );
         }
-        state.next_nonce = state
-            .next_nonce
+        let state = &mut ctx.accounts.vault_state;
+        state.vault = ctx.accounts.vault.key();
+        state.next_nonce = expected_nonce
             .checked_add(1)
             .ok_or(RouterError::ArithmeticOverflow)?;
         Ok(())
