@@ -82,7 +82,7 @@ The script validates canonical base58 public-key encoding and records whether th
 
 ## Captured Jupiter V2 route evidence — 2026-12-16
 
-A read-only GitHub Actions capture was run against the production Jupiter V2 `/build` API using a deterministic, **uncreated** LazorKit V2 Devnet vault PDA fixture. No transaction was signed or submitted. The capture artifact is retained in Actions run `49652015478` (artifact `jupiter-v2-cpi-captures`).
+A read-only GitHub Actions capture was run against the production Jupiter V2 `/build` API using a deterministic, **uncreated** LazorKit V2 Devnet vault PDA fixture. No transaction was signed or submitted. The capture artifact is retained in Actions run `49653629856` (artifact `jupiter-v2-cpi-captures`).
 
 The unrestricted capture returned a SOL→USDC multi-hop route whose route plan included a swap enum value `210` and a Whirlpool leg. That route is outside the pinned IDL's known enum set and is rejected by the QX prototype. This is why the capture was repeated with the official `dexes=Raydium` restriction.
 
@@ -93,8 +93,8 @@ The Raydium-restricted capture returned both directions with:
 - Exactly one route-plan leg, 10,000 bps, input index 0, output index 1.
 - Route-plan swap enum variant `105`, `RaydiumV2`, matching the pinned official Jupiter IDL.
 - The first remaining account is Raydium AMM V4 program `675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8`; the second is classic SPL Token Program.
-- SOL→USDC build: input 10,000,000 lamports, quote output 556,202 USDC base units, slippage 50 bps, four setup instructions, one SPL Token cleanup instruction.
-- USDC→SOL build: input 1,000,000 USDC base units, quote output 17,889,269 lamports, slippage 50 bps, one setup instruction, one SPL Token cleanup instruction.
+- SOL→USDC build: input 9,950,000 lamports (net after a 50-bps fee on a 10,000,000-lamport gross budget), quote output 553,356 USDC base units, 50-bps slippage, four setup instructions, one SPL Token cleanup instruction.
+- USDC→SOL build: input 1,000,000 USDC base units, quote output 17,891,388 lamports, 50-bps slippage, one setup instruction, one SPL Token cleanup instruction.
 
 The prototype now accepts **only** this observed single-hop `route_v2` / `RaydiumV2` form. It rejects multi-hop, split routes, other DEX variants, shared-account routes, Token-2022, token↔token, optional destination accounts, extra signers, unexpected writable privileges, and any Jupiter platform/positive-slippage fee. It constructs the CPI metas itself, binds the first 10 accounts to the vault's canonical ATAs/mints/programs, validates the 9-account Raydium tail, and checks the exact route hash.
 
@@ -105,4 +105,4 @@ The prototype now accepts **only** this observed single-hop `route_v2` / `Raydiu
 - The official IDL is pinned from `jup-ag/rfq-v2-sdk` commit `f3f30ff2af48f63c11f326a486b8b0eb9611714f` at `vendor/jupiter/aggregator-idl.json`. The capture's `RaydiumV2` enum variant matches this IDL; the unsupported enum 210 in the unrestricted route does not.
 - No QX SBF deployment, LazorKit Execute → QX → Jupiter CPI, ATA rent, wSOL lifecycle, atomic fee receipt, session policy, or Devnet transaction has yet been proven. Do not enable the live gate.
 
-The latest capture request uses 9,950,000 lamports for the SOL→USDC Jupiter build, representing a 10,000,000-lamport gross budget after the 50-bps QX fee is deducted before wrapping. This aligns the encoded Jupiter input amount with the router's net-input accounting.
+The latest capture request uses 9,950,000 lamports for the SOL→USDC Jupiter build, representing a 10,000,000-lamport gross budget after the 50-bps QX fee is deducted before wrapping. The captured route_v2 data encodes exactly 9,950,000 lamports as its input amount, matching the router's net-input accounting.
