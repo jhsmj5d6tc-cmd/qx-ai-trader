@@ -42,8 +42,8 @@ pub mod qx_fee_router {
         validate_swap_request(&request, clock.slot)?;
 
         validate_lazorkit_vault(&ctx.accounts.wallet_pda, &ctx.accounts.vault)?;
-        validate_program_accounts(&ctx.accounts)?;
-        validate_mints_and_atas(&ctx.accounts, &request)?;
+        validate_program_accounts(ctx.accounts)?;
+        validate_mints_and_atas(ctx.accounts, &request)?;
 
         let sol_is_input = request.input_mint == WRAPPED_SOL_MINT;
         let sol_is_output = request.output_mint == WRAPPED_SOL_MINT;
@@ -135,10 +135,10 @@ pub mod qx_fee_router {
             &request,
             swap_input,
             sol_is_output,
-            &ctx.accounts,
+            ctx.accounts,
             ctx.remaining_accounts,
         )?;
-        invoke_jupiter(&route_ix, &ctx.accounts, ctx.remaining_accounts)?;
+        invoke_jupiter(&route_ix, ctx.accounts, ctx.remaining_accounts)?;
 
         let input_after_swap = read_token_amount(
             &ctx.accounts.input_token_account.to_account_info(),
@@ -926,6 +926,18 @@ pub enum RouterError {
 }
 
 #[cfg(test)]
+fn hex_to_bytes(hex: &str) -> Vec<u8> {
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
+            let lo = (pair[1] as char).to_digit(16).unwrap() as u8;
+            (hi << 4) | lo
+        })
+        .collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1046,16 +1058,4 @@ mod tests {
         assert_ne!(WRAPPED_SOL_MINT, QX_FEE_WALLET);
         assert_eq!(QX_FEE_BPS, 50);
     }
-}
-
-#[cfg(test)]
-fn hex_to_bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
-            let lo = (pair[1] as char).to_digit(16).unwrap() as u8;
-            (hi << 4) | lo
-        })
-        .collect()
 }
