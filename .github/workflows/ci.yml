@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, "fix/**"]
   push:
-    branches: [main, "fix/**", "security/**"]
+    branches: [main, "fix/**", "security/**", "feature/**"]
 
 jobs:
   node-checks:
