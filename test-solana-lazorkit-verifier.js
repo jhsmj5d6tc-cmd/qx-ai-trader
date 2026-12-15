@@ -86,7 +86,9 @@ test('rejects malformed ProgramData variants, options and missing ELF', () => {
   const wrongOption = programDataAccount();
   wrongOption[12] = 2;
   assert.throws(() => parseUpgradeableProgramData(account(wrongOption)), /option/);
-  const truncated = Buffer.alloc(12);\n  truncated.writeUInt32LE(3, 0);\n  assert.throws(() => parseUpgradeableProgramData(account(truncated)), /truncated/);
+  const truncated = Buffer.alloc(12);
+  truncated.writeUInt32LE(3, 0);
+  assert.throws(() => parseUpgradeableProgramData(account(truncated)), /truncated/);
   assert.throws(() => parseUpgradeableProgramData(account(programDataAccount({ executable: Buffer.alloc(0) }))), /no executable bytes/);
 });
 
