@@ -12,6 +12,7 @@ const { verifyMessage } = require('ethers');
 const { Connection, VersionedTransaction } = require('@solana/web3.js');
 const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
+const { waitForFinalizedTransaction } = require('./solana-confirmation');
 const { feeMatchesBps, inspectFeeTokenAccountData } = require('./solana-fees');
 const paperTrading = require('./paper-trading');
 
@@ -2907,6 +2908,204 @@ app.post('/api/solana/order', requireWalletSession, async (req, res) => {
     });
   }
 });
+app.post('/api/solana/submit', requireWalletSession, async (req, res) => {
+  if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED' });
+  if (!req.walletSession || req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const { requestId, signedTransaction } = req.body || {};
+  if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length > 200) {
+    return res.status(400).json({ error: 'INVALID_ORDER_ID' });
+  }
+  if (typeof signedTransaction !== 'string' || signedTransaction.length > 250_000 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(signedTransaction)) {
+    return res.status(400).json({ error: 'INVALID_SIGNED_TRANSACTION' });
+  }
+  const signedBytes = Buffer.from(signedTransaction, 'base64');
+  if (!signedBytes.length ||
+      signedBytes.toString('base64').replace(/=+$/, '') !== signedTransaction.replace(/=+$/, '')) {
+    return res.status(400).json({ error: 'INVALID_SIGNED_TRANSACTION' });
+  }
+
+  let pending;
+  try {
+    const stored = await supabaseRpc('qx_solana_wallet_order_get', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address
+    });
+    pending = Array.isArray(stored) ? stored[0] : stored;
+  } catch (error) {
+    console.error('Solana submit order lookup failed:', error.message);
+    return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
+  }
+  if (!pending || pending.wallet !== req.walletSession.address ||
+      typeof pending.originalTransaction !== 'string') {
+    return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
+  }
+  if (pending.feeBps !== 50 || !validSolanaAddress(pending.feeMint) ||
+      !validSolanaAddress(pending.feeAccount) ||
+      !validUnsignedAmount(pending.feeBaseAmount) ||
+      feeAccountForMint(pending.feeMint) !== pending.feeAccount ||
+      !validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+    return res.status(422).json({ error: 'SOLANA_ORDER_FEE_METADATA_INVALID' });
+  }
+
+  let signed;
+  try {
+    signed = verifySolanaOrderSignature(
+      signedBytes,
+      Buffer.from(pending.originalTransaction, 'base64'),
+      req.walletSession.address
+    );
+    await verifySolanaFeeTokenAccount(pending.feeAccount, pending.feeMint);
+  } catch (error) {
+    return res.status(422).json({
+      error: error.code || error.message || 'SIGNED_TRANSACTION_VALIDATION_FAILED'
+    });
+  }
+
+  const signedTxHash = crypto.createHash('sha256').update(signedBytes).digest('hex');
+  const txSignature = signed.signatures && signed.signatures[0]
+    ? encodeBase58(signed.signatures[0]) : '';
+  if (!txSignature || txSignature.length < 80 || txSignature.length > 100) {
+    return res.status(422).json({ error: 'TRANSACTION_SIGNATURE_UNAVAILABLE' });
+  }
+
+  // Claim before sending. Once claimed, this exact transaction is never
+  // automatically broadcast again, even if the RPC response is ambiguous.
+  let claim;
+  try {
+    const claimed = await supabaseRpc('qx_solana_wallet_order_claim', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address,
+      p_signed_tx_hash: signedTxHash,
+      p_signature: txSignature
+    });
+    claim = Array.isArray(claimed) ? claimed[0] : claimed;
+  } catch (error) {
+    console.error('Solana submit claim failed:', error.message);
+    return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
+  }
+  if (!claim || claim.claimed !== true) {
+    const state = claim && claim.state || 'unknown';
+    return res.status(state === 'not_found' ? 410 : 409).json({
+      error: 'SOLANA_ORDER_NOT_EXECUTABLE',
+      state,
+      signature: claim && claim.signature || null,
+      message: 'This order is already consumed or in progress. Never submit it again automatically.'
+    });
+  }
+
+  let finalState = 'unknown';
+  let httpStatus = 502;
+  let result = {
+    signature: txSignature,
+    feeBps: 50,
+    feeSettled: false
+  };
+  try {
+    const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+    const sentSignature = await connection.sendRawTransaction(signedBytes, {
+      skipPreflight: false,
+      maxRetries: 0,
+      preflightCommitment: 'confirmed'
+    });
+    if (sentSignature !== txSignature) {
+      throw new Error('RPC_SUBMISSION_SIGNATURE_MISMATCH');
+    }
+
+    const confirmation = await waitForFinalizedTransaction({
+      connection,
+      signature: txSignature,
+      timeoutMs: 45_000,
+      pollIntervalMs: 1_000
+    });
+    if (confirmation.state === 'unknown') {
+      result = { ...result, reason: confirmation.reason, state: 'unknown' };
+    } else if (confirmation.state === 'failed') {
+      finalState = 'failed';
+      httpStatus = 422;
+      result = { ...result, reason: 'SOLANA_TRANSACTION_FAILED', chainError: confirmation.error };
+    } else {
+      const transaction = confirmation.transaction;
+      if (!transaction.meta || transaction.meta.err !== null) {
+        finalState = 'failed';
+        httpStatus = 422;
+        result = { ...result, transactionFinalized: true, reason: 'SOLANA_TRANSACTION_FAILED' };
+      } else {
+        try {
+          await verifySolanaFeeTokenAccount(pending.feeAccount, pending.feeMint);
+          const settlement = verifyQxFeeSettlement({
+            transaction,
+            feeAccount: pending.feeAccount,
+            feeMint: pending.feeMint,
+            feeWallet: OWNER_FEE_WALLETS.solana,
+            baseAmount: pending.feeBaseAmount,
+            feeBps: pending.feeBps,
+            finalized: true,
+            feeAccountOwnerVerified: true
+          });
+          finalState = 'succeeded';
+          httpStatus = 200;
+          result = {
+            signature: txSignature,
+            transactionFinalized: true,
+            feeSettled: true,
+            feeSettlement: settlement
+          };
+        } catch (feeError) {
+          finalState = 'failed';
+          httpStatus = 422;
+          result = {
+            signature: txSignature,
+            transactionFinalized: true,
+            feeSettled: false,
+            reason: feeError.code || feeError.message || 'QX_FEE_SETTLEMENT_FAILED'
+          };
+        }
+      }
+    }
+  } catch (error) {
+    // Submission/RPC failures are ambiguous: retain unknown and do not retry.
+    result = {
+      signature: txSignature,
+      feeBps: 50,
+      feeSettled: false,
+      reason: 'SOLANA_SUBMISSION_OR_CONFIRMATION_UNAVAILABLE'
+    };
+    console.error('Solana signed transaction outcome is ambiguous:', error.code || error.message);
+  }
+
+  try {
+    await supabaseRpc('qx_solana_wallet_order_finish', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address,
+      p_signed_tx_hash: signedTxHash,
+      p_state: finalState,
+      p_result: result
+    });
+  } catch (error) {
+    console.error('Solana finalized result persistence failed:', error.message);
+    return res.status(502).json({
+      error: 'SOLANA_EXECUTION_STATUS_UNKNOWN',
+      state: 'unknown',
+      signature: txSignature,
+      message: 'The transaction may have been submitted. Reconcile this signature on-chain; do not retry.'
+    });
+  }
+
+  return res.status(httpStatus).json({
+    ...result,
+    state: finalState,
+    executionMode: 'wallet-approved-manual',
+    message: finalState === 'succeeded'
+      ? 'The swap finalized and QX received the verified 0.50% fee.'
+      : finalState === 'failed'
+        ? 'The transaction finalized but failed execution or QX fee verification. Do not retry automatically.'
+        : 'Execution status is unknown. Reconcile the saved signature on-chain; do not retry.'
+  });
+});
+
 app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
   if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED' });
   const { requestId, signedTransaction } = req.body || {};
