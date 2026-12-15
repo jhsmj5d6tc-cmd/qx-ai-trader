@@ -38,12 +38,11 @@
   <div class="wallet-summary"><span>OPEN POSITIONS</span><strong>—</strong></div>
   <div class="field"><label for="maxTradeUsd">MAXIMUM TRADE (USD)</label><input id="maxTradeUsd" type="number" min="1" step="0.01" value="2.50" inputmode="decimal"></div>
   <div class="grid">
-   <div class="field"><label for="maxDailyLossUsd">MAX DAILY LOSS (USD)</label><input id="maxDailyLossUsd" type="number" min="1" step="0.01" value="5" inputmode="decimal"></div>
    <div class="field"><label for="maxSlippageBps">MAX SLIPPAGE (BPS)</label><select id="maxSlippageBps"><option value="10">0.10%</option><option value="25">0.25%</option><option value="50" selected>0.50%</option><option value="75">0.75%</option><option value="100">1.00%</option></select></div>
    <div class="field"><label for="stopLossPct">STOP LOSS (%)</label><input id="stopLossPct" type="number" min="0.5" max="50" step="0.5" value="5"></div>
    <div class="field"><label for="takeProfitPct">TAKE PROFIT (%)</label><input id="takeProfitPct" type="number" min="0.5" max="500" step="0.5" value="10"></div>
   </div>
-  <div class="field"><label for="maxOpenPositions">MAXIMUM OPEN POSITIONS</label><select id="maxOpenPositions"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option><option>20</option><option>50</option><option selected>100</option><option>200</option><option>500</option></select></div>
+  <div class="field"><label for="maxOpenPositions">MAXIMUM OPEN POSITIONS</label><select id="maxOpenPositions"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option><option selected>20</option></select></div>
   <label style="display:flex;gap:10px;align-items:flex-start;font-size:11px;line-height:1.6;color:var(--muted);margin:14px 0"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"><span>I explicitly approve a 0.50% QX platform fee on each executed buy and each executed sell. No monthly bot fee. This authorization lasts 120 minutes and can be revoked.</span></label>
   <button class="btn primary" id="authorizeBtn" type="button" disabled style="margin-top:10px">AUTHORIZE TRADING LIMITS</button>
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
@@ -115,8 +114,8 @@ window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWal
 function selectedNetwork(){return $('qxNetwork').value}
 function authorizationConfig(){
  const budgetUsd=Number($('tradeCapital').value),riskProfile=$('riskLevel').value;
- const maxTradeUsd=Number($('maxTradeUsd').value),maxDailyLossUsd=Number($('maxDailyLossUsd').value);
- return {budgetUsd,maxTradeUsd,riskProfile,maxDailyLossUsd,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
+ const maxTradeUsd=Number($('maxTradeUsd').value);
+ return {budgetUsd,maxTradeUsd,riskProfile,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
 }
 function updateAuthorizationControls(){
  const n=selectedNetwork(),connectedWallet=connected[n],authorized=Boolean(authTokens[n]&&connectedWallet);
