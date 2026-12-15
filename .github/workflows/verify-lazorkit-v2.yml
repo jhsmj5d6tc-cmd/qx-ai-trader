@@ -49,6 +49,7 @@ jobs:
           SOLANA_DEVNET_RPC_URL: https://api.devnet.solana.com
         run: node scripts/verify-lazorkit-v2-devnet.js
       - name: Inspect LazorKit V2 Mainnet deployment status (read-only)
+        if: always()
         env:
           SOLANA_MAINNET_RPC_URL: https://api.mainnet-beta.solana.com
         run: node scripts/inspect-lazorkit-v2-mainnet.js
