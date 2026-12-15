@@ -20,6 +20,7 @@ pub mod qx_vault {
         vault.total_spent = 0;
         vault.next_nonce = 0;
         vault.bump = ctx.bumps.vault;
+        vault.authority_bump = ctx.bumps.vault_authority;
         vault.session_active = false;
         Ok(())
     }
@@ -31,7 +32,7 @@ pub mod qx_vault {
                 ctx.accounts.system_program.to_account_info(),
                 Transfer {
                     from: ctx.accounts.owner.to_account_info(),
-                    to: ctx.accounts.vault.to_account_info(),
+                    to: ctx.accounts.vault_authority.to_account_info(),
                 },
             ),
             lamports,
@@ -41,26 +42,20 @@ pub mod qx_vault {
 
     pub fn withdraw_sol(ctx: Context<OwnerVault>, lamports: u64) -> Result<()> {
         require!(lamports > 0, VaultError::ZeroAmount);
-        let vault_info = ctx.accounts.vault.to_account_info();
-        let owner_info = ctx.accounts.owner.to_account_info();
-        let rent_floor = Rent::get()?.minimum_balance(vault_info.data_len());
-        let available = vault_info
-            .lamports()
-            .checked_sub(rent_floor)
-            .ok_or(VaultError::InsufficientAvailableBalance)?;
-        require!(lamports <= available, VaultError::InsufficientAvailableBalance);
-
-        // Compute both values before taking mutable lamport borrows.
-        let vault_after = vault_info
-            .lamports()
-            .checked_sub(lamports)
-            .ok_or(VaultError::ArithmeticOverflow)?;
-        let owner_after = owner_info
-            .lamports()
-            .checked_add(lamports)
-            .ok_or(VaultError::ArithmeticOverflow)?;
-        **vault_info.try_borrow_mut_lamports()? = vault_after;
-        **owner_info.try_borrow_mut_lamports()? = owner_after;
+        let bump = [ctx.accounts.vault.authority_bump];
+        let owner_key = ctx.accounts.owner.key();
+        let signer_seeds: &[&[u8]] = &[b"qx-vault-authority", owner_key.as_ref(), &bump];
+        system_program::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.system_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.vault_authority.to_account_info(),
+                    to: ctx.accounts.owner.to_account_info(),
+                },
+                &[signer_seeds],
+            ),
+            lamports,
+        )?;
         Ok(())
     }
 
@@ -116,6 +111,13 @@ pub struct InitializeVault<'info> {
         bump
     )]
     pub vault: Account<'info, VaultState>,
+    /// CHECK: Deterministic, zero-data System Program-owned SOL custody PDA.
+    #[account(
+        mut,
+        seeds = [b"qx-vault-authority", owner.key().as_ref()],
+        bump
+    )]
+    pub vault_authority: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -130,6 +132,14 @@ pub struct OwnerVault<'info> {
         has_one = owner @ VaultError::UnauthorizedOwner
     )]
     pub vault: Account<'info, VaultState>,
+    /// CHECK: PDA is checked against the canonical seeds and stored bump.
+    #[account(
+        mut,
+        seeds = [b"qx-vault-authority", owner.key().as_ref()],
+        bump = vault.authority_bump,
+        constraint = vault_authority.owner == &system_program::ID @ VaultError::InvalidVaultAuthority
+    )]
+    pub vault_authority: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -144,6 +154,7 @@ pub struct VaultState {
     pub total_spent: u64,
     pub next_nonce: u64,
     pub bump: u8,
+    pub authority_bump: u8,
     pub session_active: bool,
 }
 
@@ -172,6 +183,8 @@ pub enum VaultError {
     ZeroAmount,
     #[msg("The vault has insufficient withdrawable SOL after preserving its rent reserve.")]
     InsufficientAvailableBalance,
+    #[msg("The SOL custody authority account is invalid.")]
+    InvalidVaultAuthority,
     #[msg("Arithmetic overflow.")]
     ArithmeticOverflow,
     #[msg("Only the recorded owner wallet may perform this action.")]
@@ -212,6 +225,7 @@ mod tests {
             total_spent: 1_000,
             next_nonce: 7,
             bump: 254,
+            authority_bump: 253,
             session_active: true,
         }
     }
