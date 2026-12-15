@@ -1,33 +1,50 @@
-# QX Solana fee-account readiness (no account creation)
+# QX Solana native-SOL fee settlement (no QX account creation)
 
-This guide describes the no-creation fee-account policy for the wallet-approved Jupiter V2 path. It does not enable trading.
+This describes the wallet-approved Jupiter V2 Router flow. It does not enable live trading.
 
-## Wallet
+## Fee recipient
 
-- Network: Solana mainnet-beta
-- QX fee wallet: the public address configured as `QX_FEE_WALLET_SOLANA`
-- No private key is stored by the API.
-- The API never creates an associated token account (ATA), wraps SOL, or submits a setup transaction. The same strict account-data checks are applied again when the signed order is submitted, including the account address, token-program owner, non-executable state, base64 data encoding, mint, and QX token authority. The transaction builder accepts only the Jupiter swap instruction and rejects all provider-supplied setup, cleanup, other, or tip instructions, preventing auxiliary account-creation or cleanup operations from entering the user's transaction.
+- QX receives fees as native SOL through a System Program transfer to the existing `QX_FEE_WALLET_SOLANA` public address.
+- A QX wSOL token account or any other QX ATA is not required.
+- The server never stores the user's private key and never signs transactions.
+- The user wallet reviews and signs the complete swap + fee transaction.
+- No QX ATA, temporary QX token account, or fee setup transaction is created.
 
-## How fee-account discovery works
+## Buy with SOL
 
-Before building a swap, the API asks Solana RPC for token accounts already owned by the QX fee wallet for the exact swap input mint. It accepts an account only when its token program, mint, token authority, initialized state, and unfrozen state all validate.
+- The trade input is the exact SOL-denominated amount in lamports.
+- QX fee is calculated at 50 bps (0.50%) of that input and transferred in native SOL before the Jupiter swap instruction.
+- The fee is additional to the quoted swap input and network fees.
+- To avoid wrapping or creating accounts, the user's wallet must already have a valid wSOL token account. The API checks this read-only and rejects the build if it is absent.
 
-The selected existing token account is then passed to Jupiter as `feeAccount`. The fee account is rechecked before broadcast and the finalized transaction's token-balance delta must prove the 50 bps settlement.
+## Sell for SOL
 
-If no matching account already exists, the swap is rejected before signing. The API does not create an ATA and does not silently execute a swap without the QX fee.
+- Jupiter is asked to deliver native SOL to the connected wallet using `nativeDestinationAccount`.
+- QX fee is 50 bps of Jupiter's `otherAmountThreshold`, the minimum output after the configured slippage tolerance.
+- The native SOL fee transfer is placed after the swap instruction in the same atomic transaction.
+- Because the basis is the guaranteed minimum output, the fee cannot exceed 0.50% of actual SOL proceeds. If execution receives more than the minimum, the effective fee rate is slightly below 0.50%; this avoids overcharging under slippage.
 
-## Important limitations
+## Settlement verification
 
-- The current implementation collects fees in the input mint only.
-- A pre-existing QX wSOL token account is needed for SOL-input buys.
-- Sells whose input token has no pre-existing QX-owned token account remain unavailable.
-- Finding an account for one mint does not enable other mints.
-- This policy avoids creating new accounts, but it cannot guarantee fee collection for every token pair.
+The submit path requires all of the following before recording success:
+- Exact wallet signature over the stored original transaction.
+- One-time atomic order claim and one broadcast attempt.
+- Finalized transaction with no execution error.
+- Exactly one matching System Program transfer instruction from the connected wallet to the configured QX fee wallet for the calculated lamport amount.
+- The QX wallet's finalized native-lamport balance increase equals that exact fee amount.
+- Fee metadata matches the 50 bps calculation.
+
+## Account-creation policy and limitations
+
+- Jupiter setup, cleanup, other, and tip instructions remain rejected.
+- No token account is created, wrapped, or closed by QX.
+- SOL-input buys require an existing wSOL account in the connected user's wallet.
+- Swaps that require Jupiter to create a missing token ATA are rejected before signing; no ATA is created.
+- Sells use native SOL output directly and do not require a QX token account.
+- A sell fee is calculated from minimum guaranteed output, not optimistic quoted output.
 
 ## Release gates
 
 - `SOLANA_QX_FEE_SETTLEMENT_READY` remains hard-coded false.
 - `MANUAL_SOLANA_SWAP_ENABLED` cannot bypass the source-code gate.
-- Do not merge or deploy this path until a controlled, explicitly approved mainnet test proves that exactly 50 bps reaches the QX wallet on a finalized transaction and all signature, replay, and ambiguous-RPC tests pass.
-- Each swap still requires the connected wallet to review and sign. No server-side wallet signing is used.
+- Do not merge or deploy until a controlled, explicitly approved mainnet transaction proves the 50 bps native SOL transfer and all transaction signature, replay, simulation, and ambiguous-RPC checks pass.
