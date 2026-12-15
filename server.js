@@ -2074,6 +2074,8 @@ function paperEngineStatus(session) {
     startedAt: engine && engine.startedAt || null,
     lastAction: engine && engine.lastAction || null,
     lastError: engine && engine.lastError || null,
+    consecutiveFailures: Number(engine && engine.consecutiveFailures || 0),
+    lastSuccessAt: engine && engine.lastSuccessAt || null,
     lastDecisionAt: engine && engine.lastDecisionAt || null,
     lastScanAt: engine && engine.lastScanAt || null,
     cycleCount: Number(engine && engine.cycleCount || 0), lastCycleAt: engine && engine.lastCycleAt || null };
@@ -2088,8 +2090,8 @@ async function runPaperAutoCycle(session, engine) {
   }
   if (engine.inFlight) return;
   engine.inFlight = true;
-  engine.lastError = null;
   engine.lastCycleAt = new Date().toISOString();
+  let cycleFailed = false;
   engine.cycleCount = Number(engine.cycleCount || 0) + 1;
   const req = { walletSession: session };
   try {
@@ -2289,7 +2291,13 @@ async function runPaperAutoCycle(session, engine) {
       (skipped ? 'CANDIDATES_SKIPPED:' + skipped : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET'));
     engine.lastDecisionAt = new Date().toISOString();
   } catch (error) {
+    cycleFailed = true;
+    engine.consecutiveFailures = Number(engine.consecutiveFailures || 0) + 1;
     engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
+    engine.lastAction = 'RETRYING_AFTER_ERROR';
+    // A transient provider/database failure must not stop the user's engine.
+    // The normal timer remains armed and retries on the next cycle.
+    engine.running = !engine.stopped;
     const now = Date.now();
     if (engine.lastLoggedError !== engine.lastError || now - Number(engine.lastErrorLoggedAt || 0) >= 30000) {
       console.error('QX paper auto cycle failed:', engine.lastError);
@@ -2297,6 +2305,11 @@ async function runPaperAutoCycle(session, engine) {
       engine.lastErrorLoggedAt = now;
     }
   } finally {
+    if (!cycleFailed && !engine.stopped) {
+      engine.consecutiveFailures = 0;
+      engine.lastSuccessAt = new Date().toISOString();
+      engine.lastError = null;
+    }
     engine.inFlight = false;
   }
 }
@@ -2311,7 +2324,8 @@ function startPaperAutoEngine(session) {
   // terminate an already-started background simulation. Explicit STOP flips botEnabled.
   const engineSession = { ...session, expiresAt: Number.MAX_SAFE_INTEGER };
   const engine = { session: engineSession, running: true, stopped: false, inFlight: false, timer: null,
-    startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null };
+    startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null,
+    consecutiveFailures: 0, lastSuccessAt: null };
   paperAutoEngines.set(key, engine);
   runPaperAutoCycle(engineSession, engine).catch(error => {
     engine.lastError = String(error && error.message || 'PAPER_AUTO_START_FAILED').slice(0, 120);
