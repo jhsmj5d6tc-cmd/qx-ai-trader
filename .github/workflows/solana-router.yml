@@ -5,6 +5,8 @@ on:
     branches: [main, "fix/**", "feature/**", "security/**"]
     paths:
       - "programs/qx-fee-router/**"
+      - "scripts/**"
+      - "package.json"
       - "Anchor.toml"
       - "Cargo.toml"
       - "SOLANA_*.md"
