@@ -1,0 +1,64 @@
+name: QX Solana router scaffold
+
+on:
+  pull_request:
+    branches: [main, "fix/**", "feature/**", "security/**"]
+    paths:
+      - "programs/qx-fee-router/**"
+      - "scripts/**"
+      - "package.json"
+      - "Anchor.toml"
+      - "Cargo.toml"
+      - "SOLANA_*.md"
+      - ".github/workflows/solana-router.yml"
+  push:
+    branches: ["feature/**", "security/**"]
+    paths:
+      - "programs/qx-fee-router/**"
+      - "scripts/**"
+      - "package.json"
+      - "Anchor.toml"
+      - "Cargo.toml"
+      - "SOLANA_*.md"
+      - ".github/workflows/solana-router.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solana-router-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.89.0"
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings -A unexpected_cfgs
+      - name: Install Solana SBF toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.2.2/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Rust toolchain required by Anchor 1.2.1 dependencies
+        run: rustup toolchain install 1.89.0
+      - name: Build QX router SBF artifact (not deployable while ID is placeholder)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          RUSTUP_TOOLCHAIN=1.89.0 cargo build-sbf --manifest-path programs/qx-fee-router/Cargo.toml --tools-version v1.53 --arch v0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qx-fee-router-sbf-prototype
+          path: target/deploy/qx_fee_router.so
+          if-no-files-found: error
+          retention-days: 7

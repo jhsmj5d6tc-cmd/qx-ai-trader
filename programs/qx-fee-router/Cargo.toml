@@ -1,0 +1,28 @@
+[package]
+name = "qx-fee-router"
+version = "0.1.0"
+description = "QX Solana fee router (narrow Devnet-only Jupiter RaydiumV2 prototype)"
+edition = "2021"
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "qx_fee_router"
+
+[features]
+default = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+solana = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "=1.2.1", features = ["init-if-needed"] }
+sha2 = "0.10.9"
+
+[dev-dependencies]
