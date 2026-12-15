@@ -2013,15 +2013,30 @@ async function updatePaperAccount(req, mutate, options = {}) {
   }
   throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
 }
+const paperMarkCursors = new Map();
+const PAPER_MARK_BATCH_SIZE = 25;
 async function refreshPaperAccountMarks(req) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const loaded = await loadPaperAccount(req);
     const assets = Object.keys(loaded.state.positions || {});
-    // Refresh held Solana marks in one batched request before per-asset fallbacks.
-    if (req.walletSession.network === 'solana' && assets.length) {
-      await primeJupiterPaperPrices(assets);
+    // Rotate a bounded batch so large portfolios never fan out hundreds of
+    // simultaneous provider requests and stall the API/dashboard.
+    const key = paperEngineKey(req.walletSession);
+    const cursor = Number(paperMarkCursors.get(key) || 0);
+    const selectedAssets = assets.length > PAPER_MARK_BATCH_SIZE
+      ? Array.from({ length: Math.min(PAPER_MARK_BATCH_SIZE, assets.length) },
+          (_, index) => assets[(cursor + index) % assets.length])
+      : assets;
+    if (assets.length > PAPER_MARK_BATCH_SIZE) {
+      paperMarkCursors.set(key, (cursor + selectedAssets.length) % assets.length);
+    } else {
+      paperMarkCursors.set(key, 0);
     }
-    const quotes = await Promise.all(assets.map(async asset => {
+    // Refresh only this batch in Jupiter, then use provider fallbacks.
+    if (req.walletSession.network === 'solana' && selectedAssets.length) {
+      await primeJupiterPaperPrices(selectedAssets);
+    }
+    const quotes = await Promise.all(selectedAssets.map(async asset => {
       try { return [asset, await fetchPaperQuote(req.walletSession.network, asset)]; }
       catch (_) { return [asset, null]; }
     }));
@@ -2095,6 +2110,23 @@ async function runPaperAutoCycle(session, engine) {
   engine.cycleCount = Number(engine.cycleCount || 0) + 1;
   const req = { walletSession: session };
   try {
+    // A database-backed lease guarantees only one Render instance can trade
+    // a wallet at a time, including overlapping instances during rolling deploys.
+    const lease = await supabaseRpc('qx_paper_engine_acquire', {
+      p_network: session.network, p_wallet: session.address,
+      p_owner_id: engine.ownerId, p_ttl_seconds: 90
+    });
+    const leaseAcquired = lease === true || lease === 'true' ||
+      (Array.isArray(lease) && (lease[0] === true || lease[0]?.qx_paper_engine_acquire === true));
+    if (!leaseAcquired) {
+      engine.leaseHeld = false;
+      engine.running = false;
+      engine.lastAction = 'WAITING_FOR_SINGLE_ENGINE_LEASE';
+      cycleFailed = true;
+      return;
+    }
+    engine.leaseHeld = true;
+    engine.running = true;
     // Refresh position marks every 10 seconds; the dashboard snapshot remains on a 1-second cadence.
     // This avoids a Supabase write on every engine tick while keeping the dashboard live.
     let account;
@@ -2297,7 +2329,7 @@ async function runPaperAutoCycle(session, engine) {
     engine.lastAction = 'RETRYING_AFTER_ERROR';
     // A transient provider/database failure must not stop the user's engine.
     // The normal timer remains armed and retries on the next cycle.
-    engine.running = !engine.stopped;
+    engine.running = Boolean(engine.leaseHeld) && !engine.stopped;
     const now = Date.now();
     if (engine.lastLoggedError !== engine.lastError || now - Number(engine.lastErrorLoggedAt || 0) >= 30000) {
       console.error('QX paper auto cycle failed:', engine.lastError);
@@ -2323,8 +2355,9 @@ function startPaperAutoEngine(session) {
   // Dashboard login tokens still expire after 12 hours, but that must not silently
   // terminate an already-started background simulation. Explicit STOP flips botEnabled.
   const engineSession = { ...session, expiresAt: Number.MAX_SAFE_INTEGER };
-  const engine = { session: engineSession, running: true, stopped: false, inFlight: false, timer: null,
-    startedAt: new Date().toISOString(), lastAction: 'STARTING', lastError: null,
+  const engine = { session: engineSession, ownerId: crypto.randomUUID(),
+    leaseHeld: false, running: false, stopped: false, inFlight: false, timer: null,
+    startedAt: new Date().toISOString(), lastAction: 'ACQUIRING_ENGINE_LEASE', lastError: null,
     consecutiveFailures: 0, lastSuccessAt: null };
   paperAutoEngines.set(key, engine);
   runPaperAutoCycle(engineSession, engine).catch(error => {
@@ -2372,6 +2405,11 @@ function stopPaperAutoEngine(session) {
     engine.running = false;
     if (engine.timer) clearInterval(engine.timer);
     paperAutoEngines.delete(key);
+    if (engine.leaseHeld) {
+      supabaseRpc('qx_paper_engine_release', {
+        p_network: session.network, p_wallet: session.address, p_owner_id: engine.ownerId
+      }).catch(error => console.warn('Paper engine lease release failed:', String(error.message || error).slice(0, 100)));
+    }
   }
 }
 app.get('/api/paper/engine/status', requireWalletSession, (req, res) => {
