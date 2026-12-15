@@ -208,7 +208,7 @@ async function pollPaperLive(){
    const data=await response.json();
    renderPaper(data);
   }
-  if(Date.now()-paperLiveLastOrdersAt>=10000){
+  if(Date.now()-paperLiveLastOrdersAt>=2000){
    const historyController=new AbortController();
    const historyTimeout=setTimeout(()=>historyController.abort(),5000);
    try{
@@ -216,6 +216,8 @@ async function pollPaperLive(){
     if(historyResponse.ok){
      const history=await historyResponse.json();
      renderPaperHistory(history.orders||[]);
+     const liveTradeCount=Number(history.totalTradeCount);
+     if(Number.isFinite(liveTradeCount))$('paperTradeCount').textContent=String(liveTradeCount);
      paperLiveLastOrdersAt=Date.now();
     }
    }finally{clearTimeout(historyTimeout)}
