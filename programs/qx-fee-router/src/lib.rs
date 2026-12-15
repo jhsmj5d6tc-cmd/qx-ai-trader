@@ -35,6 +35,17 @@ pub struct SwapRequest {
     pub route_hash: [u8; 32],
 }
 
+/// Validates signed swap bounds before a future CPI implementation.
+/// The current entrypoint remains disabled; execution must stay fail-closed.
+pub fn validate_swap_request(request: &SwapRequest, current_slot: u64) -> Result<()> {
+    require!(request.input_mint != request.output_mint, RouterError::IdenticalMints);
+    require!(request.max_input > 0, RouterError::ZeroInputAmount);
+    require!(request.min_output > 0, RouterError::ZeroMinimumOutput);
+    require!(request.valid_until_slot >= current_slot, RouterError::ExpiredRequest);
+    require!(request.route_hash != [0u8; 32], RouterError::MissingRouteHash);
+    Ok(())
+}
+
 /// Integer-only fee calculation. Rounds down and rejects overflow.
 pub fn calculate_qx_fee(base_amount: u64) -> Result<u64> {
     let fee = (base_amount as u128)
@@ -94,6 +105,14 @@ pub enum RouterError {
     ExecutionNotImplemented,
     #[msg("Fee arithmetic overflow.")]
     ArithmeticOverflow,
+    #[msg("Input and output mints must be different.")]
+    IdenticalMints,
+    #[msg("Minimum output must be greater than zero.")]
+    ZeroMinimumOutput,
+    #[msg("Swap request has expired.")]
+    ExpiredRequest,
+    #[msg("Route hash must be nonzero.")]
+    MissingRouteHash,
     #[msg("Swap input amount must be greater than zero.")]
     ZeroInputAmount,
     #[msg("SOL input is too small after the QX fee is deducted.")]
@@ -151,6 +170,33 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn swap_request_rejects_invalid_bounds_and_expired_routes() {
+        let valid = SwapRequest {
+            input_mint: Pubkey::new_unique(),
+            output_mint: Pubkey::new_unique(),
+            max_input: 1_000,
+            min_output: 10,
+            valid_until_slot: 500,
+            route_hash: [7u8; 32],
+        };
+        assert!(validate_swap_request(&valid, 500).is_ok());
+        assert!(validate_swap_request(&valid, 501).is_err());
+
+        let mut bad = valid.clone();
+        bad.output_mint = bad.input_mint;
+        assert!(validate_swap_request(&bad, 500).is_err());
+        let mut bad = valid.clone();
+        bad.max_input = 0;
+        assert!(validate_swap_request(&bad, 500).is_err());
+        let mut bad = valid.clone();
+        bad.min_output = 0;
+        assert!(validate_swap_request(&bad, 500).is_err());
+        let mut bad = valid.clone();
+        bad.route_hash = [0u8; 32];
+        assert!(validate_swap_request(&bad, 500).is_err());
+    }
+
     fn instruction_is_fail_closed() {
         // ExecutionNotImplemented is the only behavior exposed by the current
         // on-chain entrypoint; the scaffold cannot move funds.
