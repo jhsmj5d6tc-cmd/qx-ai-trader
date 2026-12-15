@@ -1,7 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { PublicKey, BPF_LOADER_UPGRADEABLE_PROGRAM_ID, SystemProgram } = require('@solana/web3.js');
+const { PublicKey, SystemProgram } = require('@solana/web3.js');
+const BPF_LOADER_UPGRADEABLE_PROGRAM_ID = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const {
   parseUpgradeableProgramAccount,
   parseUpgradeableProgramData
