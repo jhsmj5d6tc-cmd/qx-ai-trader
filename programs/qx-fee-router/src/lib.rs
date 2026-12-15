@@ -50,7 +50,7 @@ pub mod qx_fee_router {
             &request.wallet_seed,
         )?;
         validate_program_accounts(&ctx.accounts)?;
-        validate_mints_and_atas(&ctx.accounts)?;
+        validate_mints_and_atas(&ctx.accounts, &request)?;
 
         let sol_is_input = request.input_mint == WRAPPED_SOL_MINT;
         let sol_is_output = request.output_mint == WRAPPED_SOL_MINT;
@@ -116,6 +116,7 @@ pub mod qx_fee_router {
             &request.input_mint,
             &ctx.accounts.vault.key(),
         )?;
+        require!(input_after_setup >= swap_input, RouterError::UnexpectedInputDebit);
         let output_after_setup = read_token_amount(
             &ctx.accounts.output_token_account.to_account_info(),
             &request.output_mint,
@@ -335,9 +336,9 @@ fn read_u64(data: &[u8], offset: usize) -> Result<u64> {
     Ok(u64::from_le_bytes(bytes))
 }
 
-fn validate_lazorkit_vault(
-    wallet_pda: &UncheckedAccount,
-    vault: &UncheckedAccount,
+fn validate_lazorkit_vault<'info>(
+    wallet_pda: &UncheckedAccount<'info>,
+    vault: &UncheckedAccount<'info>,
     wallet_seed: &[u8; 32],
 ) -> Result<()> {
     require_keys_eq!(*wallet_pda.owner, LAZORKIT_V2_DEVNET_PROGRAM_ID, RouterError::WrongLazorKitOwner);
@@ -357,7 +358,7 @@ fn validate_lazorkit_vault(
     Ok(())
 }
 
-fn validate_program_accounts(accounts: &ExecuteSwap) -> Result<()> {
+fn validate_program_accounts(accounts: &ExecuteSwap<'_>) -> Result<()> {
     require_keys_eq!(accounts.token_program.key(), SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
     require_keys_eq!(accounts.associated_token_program.key(), ASSOCIATED_TOKEN_PROGRAM_ID, RouterError::WrongAssociatedTokenProgram);
     require_keys_eq!(accounts.system_program.key(), system_program::ID, RouterError::WrongSystemProgram);
@@ -373,8 +374,9 @@ fn validate_program_accounts(accounts: &ExecuteSwap) -> Result<()> {
     Ok(())
 }
 
-fn validate_mints_and_atas(accounts: &ExecuteSwap) -> Result<()> {
-    require_keys_eq!(accounts.input_mint.key(), accounts.input_mint.key(), RouterError::InvalidMint);
+fn validate_mints_and_atas(accounts: &ExecuteSwap<'_>, request: &SwapRequest) -> Result<()> {
+    require_keys_eq!(accounts.input_mint.key(), request.input_mint, RouterError::InvalidMint);
+    require_keys_eq!(accounts.output_mint.key(), request.output_mint, RouterError::InvalidMint);
     require_keys_eq!(*accounts.input_mint.owner, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
     require_keys_eq!(*accounts.output_mint.owner, SPL_TOKEN_PROGRAM_ID, RouterError::WrongTokenProgram);
     require!(accounts.input_mint.data_len() >= 82 && accounts.output_mint.data_len() >= 82, RouterError::InvalidMint);
@@ -488,8 +490,8 @@ fn build_and_validate_jupiter_instruction(
     request: &SwapRequest,
     swap_input: u64,
     output_is_sol: bool,
-    accounts: &ExecuteSwap,
-    remaining: &[AccountInfo],
+    accounts: &ExecuteSwap<'_>,
+    remaining: &[AccountInfo<'_>],
 ) -> Result<Instruction> {
     validate_jupiter_route_v2(&request.jupiter_data, swap_input, request.min_output, output_is_sol)?;
     require!(remaining.len() == 9, RouterError::UnsupportedJupiterAccounts);
@@ -500,6 +502,7 @@ fn build_and_validate_jupiter_instruction(
     require_keys_eq!(*remaining[8].key, accounts.vault.key(), RouterError::WrongVault);
     require!(!remaining[8].is_writable && !remaining[8].is_signer, RouterError::UnexpectedAccountPrivileges);
     require!(remaining[2].is_writable, RouterError::UnexpectedAccountPrivileges);
+    require_keys_eq!(*remaining[2].owner, RAYDIUM_AMM_V4_PROGRAM_ID, RouterError::WrongRaydiumProgram);
     require!(!remaining[3].is_writable, RouterError::UnexpectedAccountPrivileges);
     require!(remaining[4].is_writable && remaining[5].is_writable, RouterError::UnexpectedAccountPrivileges);
     require!(remaining[6].is_writable && remaining[7].is_writable, RouterError::UnexpectedAccountPrivileges);
@@ -553,8 +556,8 @@ fn calculate_route_hash(ix: &Instruction) -> [u8; 32] {
 
 fn invoke_jupiter(
     ix: &Instruction,
-    accounts: &ExecuteSwap,
-    remaining: &[AccountInfo],
+    accounts: &ExecuteSwap<'_>,
+    remaining: &[AccountInfo<'_>],
 ) -> Result<()> {
     let mut infos = vec![
         accounts.vault.to_account_info(),
@@ -757,8 +760,8 @@ mod tests {
     #[test]
     fn sol_output_minimum_is_after_qx_fee() {
         let data = raydium_v2_data(1_000, 1_000_000, 50);
-        assert!(validate_jupiter_route_v2(&data, 1_000, 994_900, true).is_ok());
-        assert!(validate_jupiter_route_v2(&data, 1_000, 995_000, true).is_err());
+        assert!(validate_jupiter_route_v2(&data, 1_000, 994_500, true).is_ok());
+        assert!(validate_jupiter_route_v2(&data, 1_000, 994_600, true).is_err());
     }
 
     #[test]
