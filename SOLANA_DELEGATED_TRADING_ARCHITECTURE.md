@@ -35,22 +35,26 @@ The current manual swap path uses the ordinary wallet as Jupiter taker and requi
 
 The current official SDK repository is `lazor-kit/lazorkit-protocol`, not the older `lazor-kit/lazorkit-public-good-program` foundation build.
 
-The current SDK README explicitly identifies:
-- V2 Mainnet program ID: `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8` — **not yet deployed**.
-- V2 Devnet program ID: `57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv` — deployed for staging.
-- V1 Mainnet program ID: `LazorjRFNavitUaBu5m3WaNPjU1maipvSW2rZfAFAKi` — the live, retiring deployment.
-- The current SDK package source is `@lazorkit/sdk-legacy` 1.4.0 (V2 release-candidate line); its README says SDK 0.3.x targets V1 Mainnet today, while SDK 1.x (`next`) targets V2 Devnet staging. The separate `@lazorkit/sdk` Kit-based SDK is also a V2 release candidate (1.0.0-rc.6 in the current source tree). These are not wire-compatible with V1; V2 namespaces PDA seeds, so a V1 wallet address is not the V2 wallet address.
+The current commercial SDK repository `lazor-kit/lazorkit-protocol` was checked at commit `78c85f397beaccdb0b2f0d3441972ca499b4722d`. Its `sdk/sdk-legacy/package.json` pins package version `@lazorkit/sdk-legacy@1.4.0`, and its README distinguishes:
+- V2 Devnet (commercial SDK target): `57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv`.
+- V2 Mainnet: `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8`, explicitly **not yet deployed**.
+- V1 Mainnet (retiring): `LazorjRFNavitUaBu5m3WaNPjU1maipvSW2rZfAFAKi`.
+- V1 Devnet (retiring): `4h3XoNReAgEcHVxcZ8sw2aufi9MTr7BbvYYjzjWDyDxS`.
 
-The current V2 deployment checklist still has the external audit of the V2 delta and Phase A Mainnet deployment unchecked. The audit brief describes the external audit as a deployment gate and says the fee layer has never been audited. The internal review records one HIGH and two MEDIUM findings in MigrateWallet and says they were fixed with regression tests; that is not the same as external audit sign-off. The SECURITY page's summary that findings were resolved does not override the explicit open deployment/audit checklist items. Therefore, **V2 is Devnet-only for QX integration at this time**. Do not use the V1 Mainnet program for automated trading, and do not mistake the older foundation repository's shared V1 program ID for the current V2 Mainnet ID.
+The separate foundation repository `lazor-kit/program-v2` uses Devnet ID `FLb7fyAtkfA4TSa2uYcAT8QKHd2pkoMHgmqfnXFXo7ao`; the commercial SDK README explicitly distinguishes that build from the commercial protocol. QX must use the commercial Devnet ID when testing SDK 1.4.0. V1 and V2 are not wire-compatible and use different PDA seed namespaces.
+
+The commercial source's embedded security notice states that Accretion Labs / Solana Foundation report A26SFR1 covers `program-v2 @ 79cfc6c3` only; the commercial fee layer and instructions added to the current deployed artifact since that report are explicitly **not covered**. Do not claim the commercial build is fully audited based on that report. An independent review of the exact commercial artifact and QX router is still required.
+
+The vendor source describes the Vault as a separate, system-owned PDA with zero data, signed by the LazorKit program during Execute. Sessions have an absolute slot expiry and optional action policies; omitting actions creates an unrestricted session and is forbidden for QX. A session is limited to 16 actions. SOL outflow needs explicit `Sol*` actions; each token mint leaving the vault needs its own `Token*` action. A program allowlist checks program IDs, not all inner instruction discriminators or destinations. LazorKit's policy invariants are useful defense-in-depth, but do not replace QX router validation.
+
+The vendor SDK docs allow an output ATA to be created in a top-level instruction paid by the transaction fee payer, or by a session whose SOL policy covers rent. QX's preferred no-manual-ATA path is to create canonical vault ATAs inside its constrained router, with disclosed rent paid from the vault under a bounded SOL action. This remains unimplemented and untested. Mainnet V2 is not available for QX production until the vendor deploys it and the deployed executable is independently verified.
 
 Official source references:
-- https://github.com/lazor-kit/lazorkit-protocol
-- https://github.com/lazor-kit/lazorkit-protocol/blob/main/docs/audit/README.md
-- https://github.com/lazor-kit/lazorkit-protocol/blob/main/docs/mainnet-deploy-checklist.md
-- https://github.com/lazor-kit/lazorkit-protocol/blob/main/sdk/sdk-legacy/README.md
-- https://github.com/lazor-kit/lazorkit-public-good-program
-
-V2 supports PDA vaults, owner/admin/spender authorities, time-bound session keys, on-chain action policies, program allowlists, SOL/token spending limits, and deferred execution. These features are candidates for the Devnet proof only; QX must pin exact SDK/source revisions and verify deployed Devnet program data before use.
+- https://github.com/lazor-kit/lazorkit-protocol/tree/78c85f397beaccdb0b2f0d3441972ca499b4722d
+- https://github.com/lazor-kit/lazorkit-protocol/blob/78c85f397beaccdb0b2f0d3441972ca499b4722d/sdk/sdk-legacy/README.md
+- https://github.com/lazor-kit/lazorkit-protocol/blob/78c85f397beaccdb0b2f0d3441972ca499b4722d/docs/Architecture.md
+- https://github.com/lazor-kit/program-v2
+- https://github.com/jup-ag/jupiter-cpi-swap-example/tree/b9bdc5707555c62b2b1154ea36d0f46b905c8a41
 
 ### ATA / wSOL integration constraints
 
