@@ -604,6 +604,22 @@ function feeMatchesBps(feeAmount, baseAmount, bps) {
   return difference <= 10000n;
 }
 
+function encodeBase58(bytes) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = BigInt('0x' + Buffer.from(bytes).toString('hex'));
+  let encoded = '';
+  while (number > 0n) {
+    const remainder = Number(number % 58n);
+    encoded = alphabet[remainder] + encoded;
+    number /= 58n;
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    encoded = '1' + encoded;
+  }
+  return encoded || '1';
+}
+
 function decodeBase58(value) {
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   let number = 0n;
@@ -2882,27 +2898,57 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
       typeof pending.originalTransaction !== 'string') {
     return res.status(410).json({ error: 'SOLANA_ORDER_EXPIRED_OR_UNKNOWN' });
   }
-  const originalBytes = Buffer.from(pending.originalTransaction, 'base64');
+  let signed;
   try {
-    verifySolanaOrderSignature(signedBytes, originalBytes, req.walletSession.address);
+    signed = verifySolanaOrderSignature(
+      signedBytes,
+      Buffer.from(pending.originalTransaction, 'base64'),
+      req.walletSession.address
+    );
   } catch (error) {
     return res.status(422).json({ error: error.message || 'SIGNED_TRANSACTION_VALIDATION_FAILED' });
   }
-  // Atomic database consume prevents parallel requests, process restarts and
-  // multiple API instances from executing the same wallet order twice.
+
+  const signedTxHash = crypto.createHash('sha256').update(signedBytes).digest('hex');
+  const txSignature = signed.signatures && signed.signatures[0]
+    ? encodeBase58(signed.signatures[0]) : '';
+  if (!txSignature || txSignature.length < 80 || txSignature.length > 100) {
+    return res.status(422).json({ error: 'TRANSACTION_SIGNATURE_UNAVAILABLE' });
+  }
+
+  // Claim and persist the exact signed transaction before contacting Jupiter.
+  // A repeated request with the same payload is never broadcast a second time.
+  let claim;
   try {
-    const consumedResult = await supabaseRpc('qx_solana_wallet_order_consume', {
+    const claimedResult = await supabaseRpc('qx_solana_wallet_order_claim', {
       p_request_id: requestId,
-      p_wallet: req.walletSession.address
+      p_wallet: req.walletSession.address,
+      p_signed_tx_hash: signedTxHash,
+      p_signature: txSignature
     });
-    const consumed = Array.isArray(consumedResult) ? consumedResult[0] : consumedResult;
-    if (!consumed || consumed.consumed !== true) {
-      return res.status(409).json({ error: 'SOLANA_ORDER_ALREADY_CONSUMED_OR_EXPIRED' });
-    }
+    claim = Array.isArray(claimedResult) ? claimedResult[0] : claimedResult;
   } catch (error) {
-    console.error('Solana wallet order consume failed:', error.message);
+    console.error('Solana wallet order claim failed:', error.message);
     return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
   }
+  if (!claim || claim.claimed !== true) {
+    const state = claim && claim.state || 'unknown';
+    const statusCode = state === 'not_found' ? 410 : state === 'signature_mismatch' ? 409 : 409;
+    return res.status(statusCode).json({
+      error: 'SOLANA_ORDER_NOT_EXECUTABLE',
+      state,
+      signature: claim && claim.signature || null,
+      message: state === 'succeeded'
+        ? 'This order was already executed. Check its saved result.'
+        : state === 'processing'
+          ? 'This order is already being submitted. Do not sign or submit it again.'
+          : 'This order is already consumed or its execution status requires reconciliation. Do not retry automatically.'
+    });
+  }
+
+  let result = {};
+  let finalState = 'unknown';
+  let httpStatus = 502;
   try {
     const upstream = await fetch('https://api.jup.ag/swap/v2/execute', {
       method: 'POST',
@@ -2910,17 +2956,72 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
       body: JSON.stringify({ signedTransaction, requestId }),
       signal: AbortSignal.timeout(30_000)
     });
-    const result = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_EXECUTE_FAILED', upstreamStatus: upstream.status, result });
-    return res.status(result.status === 'Success' && Number(result.code) === 0 ? 200 : 422).json({
-      ...result,
-      executionMode: 'wallet-approved-manual',
-      message: result.status === 'Success' && Number(result.code) === 0
-        ? 'Jupiter reports the wallet-signed swap was confirmed.'
-        : 'Jupiter did not confirm a successful swap.'
+    result = await upstream.json().catch(() => ({}));
+    if (upstream.ok && result.status === 'Success' && Number(result.code) === 0 &&
+        typeof result.signature === 'string' && result.signature.length >= 80) {
+      finalState = 'succeeded';
+      httpStatus = 200;
+    } else if (upstream.ok && result.status === 'Failed' &&
+        typeof result.signature === 'string' && result.signature.length >= 80) {
+      finalState = 'failed';
+      httpStatus = 422;
+    } else {
+      finalState = 'unknown';
+      httpStatus = 502;
+    }
+  } catch (error) {
+    result = { error: 'JUPITER_RESPONSE_UNAVAILABLE', message: 'Check the saved transaction signature on-chain before any further action.' };
+  }
+
+  try {
+    await supabaseRpc('qx_solana_wallet_order_finish', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address,
+      p_signed_tx_hash: signedTxHash,
+      p_state: finalState,
+      p_result: result
     });
   } catch (error) {
-    return res.status(502).json({ error: 'SOLANA_EXECUTION_STATUS_UNKNOWN', message: 'Execution response was not received. Check the transaction on-chain before attempting another swap.' });
+    console.error('Solana execution result persistence failed:', error.message);
+    return res.status(502).json({
+      error: 'SOLANA_EXECUTION_STATUS_UNKNOWN',
+      state: 'unknown',
+      signature: txSignature,
+      message: 'The transaction may have been submitted, but its result could not be saved. Reconcile this signature on-chain; do not retry.'
+    });
+  }
+
+  return res.status(httpStatus).json({
+    ...result,
+    state: finalState,
+    executionMode: 'wallet-approved-manual',
+    message: finalState === 'succeeded'
+      ? 'Jupiter reports the wallet-signed swap was confirmed.'
+      : finalState === 'failed'
+        ? 'Jupiter reports that the signed swap failed.'
+        : 'Execution status is unknown. Reconcile the saved signature on-chain; do not retry.'
+  });
+});
+
+app.get('/api/solana/order/:requestId/status', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const requestId = req.params.requestId;
+  if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length > 200) {
+    return res.status(400).json({ error: 'INVALID_ORDER_ID' });
+  }
+  try {
+    const stored = await supabaseRpc('qx_solana_wallet_order_status', {
+      p_request_id: requestId,
+      p_wallet: req.walletSession.address
+    });
+    const status = Array.isArray(stored) ? stored[0] : stored;
+    if (!status) return res.status(404).json({ error: 'SOLANA_ORDER_NOT_FOUND' });
+    return res.json(status);
+  } catch (error) {
+    console.error('Solana order status lookup failed:', error.message);
+    return res.status(503).json({ error: 'SOLANA_ORDER_STORE_UNAVAILABLE' });
   }
 });
 
