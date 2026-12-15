@@ -3116,7 +3116,7 @@ app.post('/api/solana/build', requireWalletSession, async (req, res) => {
       amount,
       taker,
       slippageBps: String(slippageBps),
-      wrapAndUnwrapSol: 'false',
+      wrapAndUnwrapSol: isBuy ? 'false' : 'true',
       transactionVersion: '0'
     });
     if (!isBuy) params.set('nativeDestinationAccount', taker);
