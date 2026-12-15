@@ -5,6 +5,7 @@ use anchor_lang::system_program::{self, Transfer};
 declare_id!("11111111111111111111111111111111");
 
 pub const MAX_SESSION_LIFETIME_SLOTS: u64 = 216_000; // approximately 24 hours at 400ms/slot
+pub const MAX_RECOVERY_SLIPPAGE_BPS: u16 = 500;
 
 #[program]
 pub mod qx_vault {
@@ -22,6 +23,10 @@ pub mod qx_vault {
         vault.bump = ctx.bumps.vault;
         vault.authority_bump = ctx.bumps.vault_authority;
         vault.session_active = false;
+        vault.recovery_key = Pubkey::default();
+        vault.recovery_expiry_slot = 0;
+        vault.recovery_max_slippage_bps = 0;
+        vault.recovery_active = false;
         Ok(())
     }
 
@@ -115,6 +120,54 @@ pub mod qx_vault {
         vault.total_spent = 0;
         Ok(())
     }
+
+    // Separate owner-approved recovery authority. It can only be used by a
+    // future sell-only executor; it is not a trading or withdrawal session.
+    pub fn configure_recovery(
+        ctx: Context<OwnerVault>,
+        recovery_key: Pubkey,
+        expiry_slot: u64,
+        max_slippage_bps: u16,
+    ) -> Result<()> {
+        let now = Clock::get()?.slot;
+        require!(recovery_key != Pubkey::default(), VaultError::InvalidRecoveryKey);
+        require!(expiry_slot > now, VaultError::InvalidRecoveryExpiry);
+        require!(
+            expiry_slot <= now.saturating_add(MAX_SESSION_LIFETIME_SLOTS),
+            VaultError::RecoveryLifetimeTooLong
+        );
+        require!(
+            max_slippage_bps > 0 && max_slippage_bps <= MAX_RECOVERY_SLIPPAGE_BPS,
+            VaultError::InvalidRecoverySlippage
+        );
+        let vault = &mut ctx.accounts.vault;
+        vault.recovery_key = recovery_key;
+        vault.recovery_expiry_slot = expiry_slot;
+        vault.recovery_max_slippage_bps = max_slippage_bps;
+        vault.recovery_active = true;
+        Ok(())
+    }
+
+    pub fn revoke_recovery(ctx: Context<OwnerVault>) -> Result<()> {
+        let vault = &mut ctx.accounts.vault;
+        vault.recovery_active = false;
+        vault.recovery_key = Pubkey::default();
+        vault.recovery_expiry_slot = 0;
+        vault.recovery_max_slippage_bps = 0;
+        Ok(())
+    }
+
+    pub fn allow_recovery_mint(ctx: Context<AllowRecoveryMint>) -> Result<()> {
+        let entry = &mut ctx.accounts.recovery_mint;
+        entry.owner = ctx.accounts.owner.key();
+        entry.mint = ctx.accounts.mint.key();
+        entry.bump = ctx.bumps.recovery_mint;
+        Ok(())
+    }
+
+    pub fn revoke_recovery_mint(_ctx: Context<RevokeRecoveryMint>) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Accounts)]
@@ -143,6 +196,52 @@ pub struct InitializeVault<'info> {
 }
 
 #[derive(Accounts)]
+pub struct AllowRecoveryMint<'info> {
+    #[account(mut, address = vault.owner @ VaultError::UnauthorizedOwner)]
+    pub owner: Signer<'info>,
+    #[account(
+        seeds = [b"qx-vault", owner.key().as_ref()],
+        bump = vault.bump,
+        has_one = owner @ VaultError::UnauthorizedOwner
+    )]
+    pub vault: Account<'info, VaultState>,
+    /// CHECK: The mint address is recorded in the owner's allowlist PDA.
+    pub mint: UncheckedAccount<'info>,
+    #[account(
+        init,
+        payer = owner,
+        space = 8 + RecoveryMintAllowlist::INIT_SPACE,
+        seeds = [b"qx-recovery-mint", owner.key().as_ref(), mint.key().as_ref()],
+        bump
+    )]
+    pub recovery_mint: Account<'info, RecoveryMintAllowlist>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeRecoveryMint<'info> {
+    #[account(mut, address = vault.owner @ VaultError::UnauthorizedOwner)]
+    pub owner: Signer<'info>,
+    #[account(
+        seeds = [b"qx-vault", owner.key().as_ref()],
+        bump = vault.bump,
+        has_one = owner @ VaultError::UnauthorizedOwner
+    )]
+    pub vault: Account<'info, VaultState>,
+    /// CHECK: The mint address is checked against the allowlist PDA seeds.
+    pub mint: UncheckedAccount<'info>,
+    #[account(
+        mut,
+        close = owner,
+        seeds = [b"qx-recovery-mint", owner.key().as_ref(), mint.key().as_ref()],
+        bump = recovery_mint.bump,
+        has_one = owner @ VaultError::UnauthorizedOwner,
+        constraint = recovery_mint.mint == mint.key() @ VaultError::RecoveryMintNotAllowed
+    )]
+    pub recovery_mint: Account<'info, RecoveryMintAllowlist>,
+}
+
+#[derive(Accounts)]
 pub struct OwnerVault<'info> {
     #[account(mut, address = vault.owner @ VaultError::UnauthorizedOwner)]
     pub owner: Signer<'info>,
@@ -166,6 +265,14 @@ pub struct OwnerVault<'info> {
 
 #[account]
 #[derive(InitSpace)]
+pub struct RecoveryMintAllowlist {
+    pub owner: Pubkey,
+    pub mint: Pubkey,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
 pub struct VaultState {
     pub owner: Pubkey,
     pub session_key: Pubkey,
@@ -177,6 +284,33 @@ pub struct VaultState {
     pub bump: u8,
     pub authority_bump: u8,
     pub session_active: bool,
+    pub recovery_key: Pubkey,
+    pub recovery_expiry_slot: u64,
+    pub recovery_max_slippage_bps: u16,
+    pub recovery_active: bool,
+}
+
+pub fn validate_recovery_sell(
+    vault: &VaultState,
+    signer: Pubkey,
+    mint: Pubkey,
+    amount: u64,
+    slippage_bps: u16,
+    mint_is_allowlisted: bool,
+    current_slot: u64,
+) -> Result<()> {
+    require!(vault.recovery_active, VaultError::RecoveryRevoked);
+    require_keys_eq!(signer, vault.recovery_key, VaultError::InvalidRecoverySigner);
+    require!(current_slot <= vault.recovery_expiry_slot, VaultError::RecoveryExpired);
+    require!(mint_is_allowlisted, VaultError::RecoveryMintNotAllowed);
+    require!(amount > 0, VaultError::ZeroAmount);
+    require!(
+        slippage_bps > 0
+            && slippage_bps <= vault.recovery_max_slippage_bps
+            && slippage_bps <= MAX_RECOVERY_SLIPPAGE_BPS,
+        VaultError::InvalidRecoverySlippage
+    );
+    Ok(())
 }
 
 pub fn validate_session_spend(
@@ -230,6 +364,22 @@ pub enum VaultError {
     InvalidSpendLimit,
     #[msg("Trading session has been revoked.")]
     SessionRevoked,
+    #[msg("Recovery permission has been revoked.")]
+    RecoveryRevoked,
+    #[msg("Recovery signer is not authorized.")]
+    InvalidRecoverySigner,
+    #[msg("Recovery permission has expired.")]
+    RecoveryExpired,
+    #[msg("Recovery key is invalid.")]
+    InvalidRecoveryKey,
+    #[msg("Recovery expiry must be in the future.")]
+    InvalidRecoveryExpiry,
+    #[msg("Recovery permission lifetime exceeds the maximum.")]
+    RecoveryLifetimeTooLong,
+    #[msg("Recovery slippage exceeds the configured safety ceiling.")]
+    InvalidRecoverySlippage,
+    #[msg("Mint is not on the owner's recovery allowlist.")]
+    RecoveryMintNotAllowed,
     #[msg("Transaction signer is not the registered session key.")]
     InvalidSessionSigner,
     #[msg("Trading session has expired.")]
@@ -258,7 +408,32 @@ mod tests {
             bump: 254,
             authority_bump: 253,
             session_active: true,
+            recovery_key: Pubkey::new_unique(),
+            recovery_expiry_slot: 600,
+            recovery_max_slippage_bps: 300,
+            recovery_active: true,
         }
+    }
+
+    #[test]
+    fn recovery_permission_is_sell_only_bounded_by_key_expiry_mint_and_slippage() {
+        let vault = active_vault();
+        let mint = Pubkey::new_unique();
+        assert!(validate_recovery_sell(
+            &vault, vault.recovery_key, mint, 1, 300, true, 600
+        ).is_ok());
+        assert!(validate_recovery_sell(
+            &vault, vault.recovery_key, mint, 1, 301, true, 600
+        ).is_err());
+        assert!(validate_recovery_sell(
+            &vault, vault.recovery_key, mint, 1, 100, false, 600
+        ).is_err());
+        assert!(validate_recovery_sell(
+            &vault, Pubkey::new_unique(), mint, 1, 100, true, 600
+        ).is_err());
+        assert!(validate_recovery_sell(
+            &vault, vault.recovery_key, mint, 1, 100, true, 601
+        ).is_err());
     }
 
     #[test]
