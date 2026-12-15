@@ -45,7 +45,7 @@ function tokenAmountForIndex(balances, accountIndex, mint, feeWallet, requireOwn
     return 0n;
   }
   const balance = matches[0];
-  if (requireOwner && balance.owner !== feeWallet) reject('FEE_SETTLEMENT_FEE_OWNER_MISMATCH');
+  if (balance.owner && balance.owner !== feeWallet) reject('FEE_SETTLEMENT_FEE_OWNER_MISMATCH');
   const amount = balance.uiTokenAmount && balance.uiTokenAmount.amount;
   if (typeof amount !== 'string' || !/^(0|[1-9][0-9]*)$/.test(amount)) {
     reject('FEE_SETTLEMENT_TOKEN_AMOUNT_INVALID');
@@ -59,7 +59,9 @@ function verifyQxFeeSettlement({
   feeMint,
   feeWallet,
   baseAmount,
-  feeBps = 50
+  feeBps = 50,
+  finalized = false,
+  feeAccountOwnerVerified = false
 }) {
   if (!transaction || !transaction.meta || transaction.meta.err !== null) {
     reject('FEE_SETTLEMENT_TRANSACTION_FAILED');
@@ -70,6 +72,8 @@ function verifyQxFeeSettlement({
       !Number.isInteger(feeBps) || feeBps < 1 || feeBps > 10000) {
     reject('FEE_SETTLEMENT_INPUT_INVALID');
   }
+  if (finalized !== true) reject('FEE_SETTLEMENT_NOT_FINALIZED');
+  if (feeAccountOwnerVerified !== true) reject('FEE_SETTLEMENT_FEE_ACCOUNT_OWNER_UNVERIFIED');
   const keys = transactionAccountKeys(transaction);
   const accountIndex = keys.indexOf(feeAccount);
   if (accountIndex < 0) reject('FEE_SETTLEMENT_FEE_ACCOUNT_NOT_IN_TRANSACTION');
