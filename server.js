@@ -2220,6 +2220,28 @@ function startPaperAutoEngine(session) {
   if (engine.timer.unref) engine.timer.unref();
   return engine;
 }
+async function restorePaperAutoEngines() {
+  // The paper run intent is persisted in Supabase. Rehydrate it after a Render
+  // restart/deploy so an explicitly started demo bot does not silently vanish.
+  try {
+    const enabledAccounts = await supabaseRpc('qx_paper_enabled_accounts', {});
+    const rows = Array.isArray(enabledAccounts) ? enabledAccounts : [];
+    let restored = 0;
+    for (const row of rows) {
+      if (!row || !['solana', 'bsc'].includes(row.network) ||
+          typeof row.wallet !== 'string' || row.wallet.length < 20 || row.wallet.length > 64) continue;
+      startPaperAutoEngine({
+        network: row.network,
+        address: row.wallet,
+        expiresAt: Number.MAX_SAFE_INTEGER
+      });
+      restored++;
+    }
+    console.log(`QX restored ${restored} persistent PAPER engine(s).`);
+  } catch (error) {
+    console.error('QX paper engine recovery failed:', error.message);
+  }
+}
 function stopPaperAutoEngine(session) {
   const key = paperEngineKey(session);
   const engine = paperAutoEngines.get(key);
@@ -2454,6 +2476,7 @@ app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
   startLiveMarketFeed();
   startInternalEngine();
+  restorePaperAutoEngines();
   console.log('Live market feed is enabled; market snapshots are pushed to connected dashboards.');
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
