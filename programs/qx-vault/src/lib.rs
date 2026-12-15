@@ -303,8 +303,15 @@ pub fn validate_recovery_sell(
     current_slot: u64,
 ) -> Result<()> {
     require!(vault.recovery_active, VaultError::RecoveryRevoked);
-    require_keys_eq!(signer, vault.recovery_key, VaultError::InvalidRecoverySigner);
-    require!(current_slot <= vault.recovery_expiry_slot, VaultError::RecoveryExpired);
+    require_keys_eq!(
+        signer,
+        vault.recovery_key,
+        VaultError::InvalidRecoverySigner
+    );
+    require!(
+        current_slot <= vault.recovery_expiry_slot,
+        VaultError::RecoveryExpired
+    );
     require!(
         allowlist.owner == vault.owner && allowlist.mint == mint,
         VaultError::RecoveryMintNotAllowed
