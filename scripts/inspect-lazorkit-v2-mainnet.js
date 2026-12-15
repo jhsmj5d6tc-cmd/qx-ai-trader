@@ -12,7 +12,7 @@ const RPC_URL = process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.
 async function main() {
   const connection = new Connection(RPC_URL, 'finalized');
   const genesis = await connection.getGenesisHash();
-  if (genesis !== MAINNET_GENESIS) throw new Error('RPC endpoint is not Solana Mainnet; refusing inspection.');
+  if (genesis !== MAINNET_GENESIS) throw new Error('RPC endpoint is not Solana Mainnet; expected ' + MAINNET_GENESIS + ', received ' + genesis + '; refusing inspection.');
 
   const programInfo = await connection.getAccountInfo(PROGRAM_ID, 'finalized');
   if (!programInfo) {
