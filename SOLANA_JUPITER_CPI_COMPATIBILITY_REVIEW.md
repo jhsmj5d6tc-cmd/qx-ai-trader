@@ -104,3 +104,5 @@ The prototype now accepts **only** this observed single-hop `route_v2` / `Raydiu
 - The request went to Jupiter's production API, not a Devnet Jupiter API. A mainnet API build with a Devnet PDA is instruction-schema evidence only.
 - The official IDL is pinned from `jup-ag/rfq-v2-sdk` commit `f3f30ff2af48f63c11f326a486b8b0eb9611714f` at `vendor/jupiter/aggregator-idl.json`. The capture's `RaydiumV2` enum variant matches this IDL; the unsupported enum 210 in the unrestricted route does not.
 - No QX SBF deployment, LazorKit Execute → QX → Jupiter CPI, ATA rent, wSOL lifecycle, atomic fee receipt, session policy, or Devnet transaction has yet been proven. Do not enable the live gate.
+
+The latest capture request uses 9,950,000 lamports for the SOL→USDC Jupiter build, representing a 10,000,000-lamport gross budget after the 50-bps QX fee is deducted before wrapping. This aligns the encoded Jupiter input amount with the router's net-input accounting.
