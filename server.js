@@ -1856,6 +1856,8 @@ const paperQuoteInFlight = new Map();
 const jupiterPaperPriceCache = new Map();
 let jupiterPaperPriceLastRequestAt = 0;
 let jupiterPaperPriceInFlight = null;
+let jupiterPaperBlockedUntil = 0;
+let jupiterPaperRateLimitCount = 0;
 async function primeJupiterPaperPrices(assets) {
   const unique = [...new Set((assets || []).filter(validSolanaAddress))].slice(0, 50);
   const now = Date.now();
@@ -1865,6 +1867,7 @@ async function primeJupiterPaperPrices(assets) {
   });
   if (!missing.length) return;
   if (jupiterPaperPriceInFlight) return jupiterPaperPriceInFlight;
+  if (Date.now() < jupiterPaperBlockedUntil) return;
   const minIntervalMs = JUPITER_API_KEY ? 1100 : 2100;
   if (now - jupiterPaperPriceLastRequestAt < minIntervalMs) return;
   jupiterPaperPriceLastRequestAt = now;
@@ -1873,8 +1876,14 @@ async function primeJupiterPaperPrices(assets) {
     if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
     const url = 'https://api.jup.ag/price/v3?ids=' + encodeURIComponent(missing.join(','));
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
-    if (response.status === 429) throw new Error('JUPITER_PRICE_RATE_LIMITED');
+    if (response.status === 429) {
+      jupiterPaperRateLimitCount = Math.min(5, jupiterPaperRateLimitCount + 1);
+      jupiterPaperBlockedUntil = Date.now() + Math.min(300000, 60000 * (2 ** (jupiterPaperRateLimitCount - 1)));
+      throw new Error('JUPITER_PRICE_RATE_LIMITED');
+    }
     if (!response.ok) throw new Error('JUPITER_PRICE_UNAVAILABLE');
+    jupiterPaperRateLimitCount = 0;
+    jupiterPaperBlockedUntil = 0;
     const payload = await response.json().catch(() => ({}));
     const fetchedAt = Date.now();
     for (const asset of missing) {
