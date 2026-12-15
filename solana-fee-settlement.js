@@ -45,6 +45,9 @@ function tokenAmountForIndex(balances, accountIndex, mint, feeWallet, requireOwn
     return 0n;
   }
   const balance = matches[0];
+  if (requireOwner && balance.owner !== feeWallet) {
+    reject(balance.owner ? 'FEE_SETTLEMENT_FEE_OWNER_MISMATCH' : 'FEE_SETTLEMENT_FEE_OWNER_MISSING');
+  }
   if (balance.owner && balance.owner !== feeWallet) reject('FEE_SETTLEMENT_FEE_OWNER_MISMATCH');
   const amount = balance.uiTokenAmount && balance.uiTokenAmount.amount;
   if (typeof amount !== 'string' || !/^(0|[1-9][0-9]*)$/.test(amount)) {
