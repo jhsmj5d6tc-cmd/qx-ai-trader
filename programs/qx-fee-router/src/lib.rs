@@ -67,10 +67,7 @@ pub mod qx_fee_router {
                 state.next_nonce
             }
         };
-        require!(
-            request.nonce == expected_nonce,
-            RouterError::NonceMismatch
-        );
+        require!(request.nonce == expected_nonce, RouterError::NonceMismatch);
         let input_ata_before_create = ctx.accounts.input_token_account.to_account_info();
         let output_ata_before_create = ctx.accounts.output_token_account.to_account_info();
 
