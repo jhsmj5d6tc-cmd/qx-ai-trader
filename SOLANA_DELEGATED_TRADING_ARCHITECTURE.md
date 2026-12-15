@@ -116,3 +116,7 @@ This utility establishes deployment identity only when the source-build hash is 
 ### Verifier parser and regression coverage
 
 The loader-state parsing is isolated in `solana-lazorkit-verifier.js` and covered by `test-solana-lazorkit-verifier.js`. Tests cover Program → ProgramData linkage, executable/owner checks, loader-state tags, immutable and upgrade-authority ProgramData layouts, executable hashing, malformed option tags, truncation, and missing executable bytes. These are parser regression tests only; they do not claim that the commercial program is deployed or source-matched.
+
+### QX router prototype status update — 2026-12-16
+
+The Rust Devnet prototype now contains a narrow Jupiter V2 `route_v2` CPI path for one-hop RaydiumV2 SOL↔classic-SPL swaps, canonical vault ATA creation, native/wSOL wrapping and unwrapping, fixed-recipient 50-bps native-SOL settlement, exact balance-delta checks, and a per-vault nonce PDA. It remains unbuilt for SBF and undeployed. The current QX program ID is still the System Program placeholder; no user or Devnet vault has been created or funded. The one-time QX nonce-state rent and ATA rent must be included in the LazorKit session's bounded SOL policy before any Devnet execution.
