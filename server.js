@@ -2161,8 +2161,6 @@ async function runPaperAutoCycle(session, engine) {
         if (state.status !== 'active') throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
         if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
         if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
-        const score = Math.max(0, Math.min(100, Number(candidate.score) || 50));
-        const allocationPct = 0.03 + (0.97 * score / 100);
         const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
         if (!(notionalUsd >= 1)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
         return paperTrading.placeOrder(state, {
