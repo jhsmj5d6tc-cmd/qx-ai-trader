@@ -237,66 +237,12 @@ function renderPaper(d){
  const count=Number(d&&d.totalTradeCount),equity=Number(d&&d.equityUsd),pnl=Number(d&&d.totalPnlUsd),cash=Number(d&&d.cashUsd);
  if(Number.isFinite(count))$('paperTradeCount').textContent=String(count);
  if(Number.isFinite(equity))$('paperEquity').textContent='$'+equity.toFixed(2);
- if(Number.isFinite(pnl)){const pnlNode=$('paperPnl');pnlNode.textContent=(pnl>0?'+':pnl<0?'-':'')+'
- if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
- $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
- if(d&&d.engine)renderPaperEngine(d.engine);
-}
-function renderPaperHistory(orders){
- const host=$('paperHistory');host.textContent='';
- if(!Array.isArray(orders)||!orders.length){host.textContent='No paper orders yet.';return}
- orders.forEach(o=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-bottom:1px solid var(--line)';row.textContent=(o.side||'').toUpperCase()+' '+String(o.asset||'').slice(0,8)+'… · $'+Number(o.notionalUsd||0).toFixed(2)+' · '+(o.status||'PAPER');host.appendChild(row)});
-}
-async function submitPaperOrder(){
- const n=selectedNetwork(),asset=$('paperAsset').value.trim(),side=$('paperSide').value,notionalUsd=Number($('paperNotional').value);
- if(!asset||!Number.isFinite(notionalUsd)||notionalUsd<=0){$('paperMessage').textContent='Enter a token address and valid USD order size.';return}
- $('paperOrderBtn').disabled=true;$('paperMessage').textContent='Fetching verified market quote and simulating fill…';
- try{
-  const r=await fetch(apiUrl('/api/paper/order'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({asset,side,notionalUsd,idempotencyKey:crypto.randomUUID()})});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper order failed');
-  $('paperMessage').textContent='PAPER FILL ONLY · '+side.toUpperCase()+' · quote $'+Number(j.quote.priceUsd).toFixed(8)+' · no funds moved.';await refreshPaperAccount();
- }catch(e){$('paperMessage').textContent=e.message||'Paper order failed'}finally{$('paperOrderBtn').disabled=!authTokens[n]}
-}
-async function paperControl(action){
- const n=selectedNetwork();
- try{
-  const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),15000);
-  let r;
-  try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
-  finally{clearTimeout(timeout)}
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');
-  renderPaper(j);
-  $('paperMessage').textContent=j.message||('Paper trading '+action+' complete.');
-  return true;
- }catch(e){
-  $('paperMessage').textContent=e.name==='AbortError'?'Stop request timed out. The engine was halted locally; check status after reconnecting.':(e.message||'Paper account update failed');
-  return false;
+ if(Number.isFinite(pnl)){
+  const pnlNode=$('paperPnl');
+  pnlNode.textContent=(pnl>0?'+':pnl<0?'-':'')+'$'+Math.abs(pnl).toFixed(2);
+  pnlNode.classList.toggle('positive',pnl>0);
+  pnlNode.classList.toggle('negative',pnl<0);
  }
-}
-$('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);
-$('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
-$('paperToggleBtn').addEventListener('click',async()=>{
- const toggle=$('paperToggleBtn'),action=toggle.dataset.action||'start';
- toggle.disabled=true;
- if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
- else $('paperMessage').textContent='Starting paper engine…';
- const ok=await paperControl(action);
- if(ok)await refreshPaperAccount();
- toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
-});
-async function checkBackend(){
- const state=$('systemState');
- try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
- catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
-}
-checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
-$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshPaperAccount()});
-discover();
-})();
-</script>
-</body></html>+Math.abs(pnl).toFixed(2);pnlNode.classList.toggle('positive',pnl>0);pnlNode.classList.toggle('negative',pnl<0);}
  if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
  $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
  if(d&&d.engine)renderPaperEngine(d.engine);
