@@ -2,7 +2,7 @@ name: QX AI Trader checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "fix/**"]
   push:
     branches: [main, "fix/**", "security/**"]
 
