@@ -2029,10 +2029,36 @@ async function refreshPaperAccountMarks(req) {
     for (const [asset, quote] of quotes) if (quote) marks[asset] = quote.priceUsd;
     paperTrading.updateMarks(loaded.state, marks);
     if (await savePaperAccount(req, loaded.version, loaded.state)) {
-      return { ...paperTrading.snapshot(loaded.state), version: loaded.version + 1 };
+      return { ...paperTrading.snapshot(loaded.state), version: loaded.version + 1,
+        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
     }
   }
   throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
+}
+
+// Dashboard price marks are refreshed at most once every five seconds per wallet.
+// Concurrent browser polls share the same refresh so they cannot pile up provider calls.
+const paperDashboardMarkRefreshes = new Map();
+async function getPaperDashboardSnapshot(req) {
+  const key = paperEngineKey(req.walletSession);
+  const current = paperDashboardMarkRefreshes.get(key);
+  if (current && (current.promise || Date.now() - current.at < 5000)) {
+    if (current.promise) return current.promise;
+    const loaded = await loadPaperAccount(req);
+    return { ...paperTrading.snapshot(loaded.state), version: loaded.version,
+      totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
+  }
+  const entry = { at: Date.now(), promise: null };
+  entry.promise = refreshPaperAccountMarks(req).then(snapshot => {
+    entry.at = Date.now();
+    entry.promise = null;
+    return snapshot;
+  }).catch(error => {
+    paperDashboardMarkRefreshes.delete(key);
+    throw error;
+  });
+  paperDashboardMarkRefreshes.set(key, entry);
+  return entry.promise;
 }
 
 // Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
@@ -2363,17 +2389,11 @@ app.post('/api/paper/start', requireWalletSession, async (req, res) => {
 app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
     if (req.query.view === 'dashboard') {
-      const loaded = await loadPaperAccount(req);
-      // Connecting/authenticating a wallet and refreshing the dashboard must
-      // never start the paper engine. Only POST /api/paper/start (the user's
-      // explicit START BOT action) may launch a trading cycle.
-      const account = paperTrading.snapshot(loaded.state);
-      return res.json({
-        ...account,
-        version: loaded.version,
-        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : paperTrading.listOrders(loaded.state, 200).length,
-        engine: paperEngineStatus(req.walletSession)
-      });
+      // One coherent account snapshot: cash, marked positions, equity, P/L and
+      // trade count come from the same persisted ledger version. This is read-only
+      // with respect to bot state; it never starts or stops the engine.
+      const account = await getPaperDashboardSnapshot(req);
+      return res.json({ ...account, engine: paperEngineStatus(req.walletSession) });
     }
     const account = await refreshPaperAccountMarks(req);
     const loaded = await loadPaperAccount(req);
