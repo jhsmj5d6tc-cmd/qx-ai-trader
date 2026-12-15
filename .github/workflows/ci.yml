@@ -2,9 +2,9 @@ name: QX AI Trader checks
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main, "fix/**"]
+  push:
+    branches: [main, "fix/**", "security/**"]
 
 jobs:
   node-checks:
@@ -15,5 +15,7 @@ jobs:
         with:
           node-version: 20
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Audit production and transitive dependencies
+        run: npm audit --audit-level=moderate
       - run: npm test
       - run: npm run check
