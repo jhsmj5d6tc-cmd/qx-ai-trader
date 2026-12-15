@@ -3330,15 +3330,40 @@ app.post('/api/telegram/webhook', async (req, res) => {
       return res.sendStatus(200);
 }
     if (name === '/stop') {
-      await supabaseRpc('qx_revoke_trading_authorization', {
-        p_network: linked.network, p_wallet: linked.wallet
-      });
-      if (linked.network === 'bsc') {
-        await supabaseRpc('qx_stop_bnb_bot_session', { p_wallet: linked.wallet });
-      } else {
-        await supabaseRpc('qx_stop_bot_session', { p_network: linked.network, p_wallet: linked.wallet });
+      // Attempt both safety actions independently. A revoke failure must not
+      // prevent the session stop from being attempted, and vice versa.
+      let authorizationRevoked = false;
+      let sessionStopped = false;
+      try {
+        await supabaseRpc('qx_revoke_trading_authorization', {
+          p_network: linked.network, p_wallet: linked.wallet
+        });
+        authorizationRevoked = true;
+      } catch (error) {
+        console.error('Telegram authorization revoke failed:', error.message);
       }
-      await telegramSendMessage(incoming.chatId, 'تم طلب إلغاء تفويض التداول وإيقاف الجلسة. لم يتم تحويل أي أصول إلى QX.');
+      try {
+        if (linked.network === 'bsc') {
+          await supabaseRpc('qx_stop_bnb_bot_session', { p_wallet: linked.wallet });
+        } else {
+          await supabaseRpc('qx_stop_bot_session', { p_network: linked.network, p_wallet: linked.wallet });
+        }
+        sessionStopped = true;
+      } catch (error) {
+        console.error('Telegram session stop failed:', error.message);
+      }
+
+      let stopMessage;
+      if (authorizationRevoked && sessionStopped) {
+        stopMessage = 'تم إلغاء تفويض التداول وإيقاف الجلسة بنجاح. لم يتم تحويل أي أصول إلى QX.';
+      } else if (authorizationRevoked) {
+        stopMessage = 'تم إلغاء تفويض التداول، لكن تعذر تأكيد إيقاف الجلسة. أعد المحاولة من الموقع. التداول الحقيقي ما زال مقفلاً.';
+      } else if (sessionStopped) {
+        stopMessage = 'تم إيقاف الجلسة، لكن تعذر تأكيد إلغاء التفويض. أعد المحاولة من الموقع. التداول الحقيقي ما زال مقفلاً.';
+      } else {
+        stopMessage = 'تعذر تأكيد إلغاء التفويض وإيقاف الجلسة. أعد المحاولة من الموقع. التداول الحقيقي ما زال مقفلاً.';
+      }
+      await telegramSendMessage(incoming.chatId, stopMessage);
       return res.sendStatus(200);
 }
     await telegramSendMessage(incoming.chatId, 'الأوامر المتاحة:\n/status — الحالة\n/start — تشغيل (يتطلب جاهزية التنفيذ)\n/stop — إيقاف وإلغاء التفويض');
