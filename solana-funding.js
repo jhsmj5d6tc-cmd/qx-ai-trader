@@ -11,7 +11,7 @@ function fail(code) {
 
 // Parse decimal SOL text without floating-point arithmetic or silent rounding.
 function solToLamports(value) {
-  if (typeof value !== 'string' || value.length > 32 || !/^(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,9})?$/.test(value)) {
+  if (typeof value !== 'string' || value.length > 32 || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,9})?$/.test(value)) {
     fail('FUNDING_AMOUNT_INVALID');
   }
   const [whole, fraction = ''] = value.split('.');
