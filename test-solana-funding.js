@@ -20,7 +20,7 @@ const tx = {
   slot: 123,
   transaction: {
     signatures: ['sig-test'],
-    message: { instructions: [{
+    message: { accountKeys: [{ pubkey: 'phantom-user', signer: true, writable: true }, { pubkey: 'qx-wallet', signer: false, writable: true }], instructions: [{
       program: 'system',
       parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'qx-wallet', lamports: 500000000 } }
     }] }
@@ -28,7 +28,7 @@ const tx = {
   meta: { err: null }
 };
 test(() => assert.deepEqual(
-  verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }),
+  verifyFundingReceipt({ transaction: tx, finalized: true, finalized: true, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }),
   { verified: true, signature: 'sig-test', sender: 'phantom-user', recipient: 'qx-wallet', lamports: '500000000', slot: 123 }
 ), 'verify exact confirmed transfer');
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, meta: { err: { InstructionError: [0, 'Custom'] } } }, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }), 'reject failed transaction');
@@ -37,6 +37,8 @@ test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedS
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'wrong-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject recipient mismatch');
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000001' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject amount mismatch');
 
-test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, transaction: { ...tx.transaction, message: { instructions: [...tx.transaction.message.instructions, { program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } } }] } } }, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject additional System Program transfer');
+test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, transaction: { ...tx.transaction, message: { ...tx.transaction.message, instructions: [...tx.transaction.message.instructions, { program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } } }] } } }, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject additional System Program transfer');
 
+test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, finalized: false, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSACTION_NOT_CONFIRMED' }), 'reject non-finalized transaction');
+test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, transaction: { ...tx.transaction, message: { ...tx.transaction.message, accountKeys: [{ pubkey: 'phantom-user', signer: false }, { pubkey: 'qx-wallet', signer: false }] } } }, finalized: true, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_SENDER_NOT_FEE_PAYER_SIGNER' }), 'reject sender that did not sign as fee payer');
 console.log('solana-funding tests passed:', passed);
