@@ -1,0 +1,89 @@
+# QX Managed Trading Wallets — Implementation Plan
+
+## Product decision
+
+QX uses the website as the only trading control panel. Telegram is not required for wallet creation, funding, starting, stopping, or status.
+
+Each user receives a dedicated Solana trading wallet generated for that user. The wallet is separate from the user's existing Phantom wallet. The user funds it with SOL and can withdraw assets back to an address they control.
+
+## Non-negotiable security boundary
+
+- Never request, import, or store the user's Phantom seed phrase or private key.
+- Never store QX wallet private keys in plaintext, application logs, browser storage, or ordinary database columns.
+- Do not generate production wallets until a managed signer/KMS provider is selected and configured with non-exportable keys, per-wallet isolation, access policies, audit logs, and recovery procedures.
+- The API must call the signer by wallet/key reference; it must not receive exportable private key material.
+- User balances and trade records must be scoped to the authenticated QX user, not merely a client-supplied wallet address.
+- Withdrawals require explicit user confirmation and destination-address validation. The bot must not withdraw user funds.
+- STOP blocks new entries immediately, cancels pending strategy work, and leaves user assets withdrawable. It must not silently liquidate positions.
+- No production trading until live swap, sell, fee settlement, replay/idempotency, and emergency-stop tests pass.
+
+## User flow
+
+1. User connects Phantom once to authenticate the QX account. This proves account ownership only; it does not authorize QX to sign from Phantom.
+2. User selects **Create QX Trading Wallet**. The backend requests a new non-exportable Solana key from the approved signer provider and stores only the provider key reference, public address, user ID, and wallet status.
+3. Website displays the new public address and QR/copy controls for funding.
+4. User deposits SOL or supported tokens into this QX trading wallet.
+5. Website shows on-chain balances and a clear fee disclosure: QX fee is 0.50% per completed swap.
+6. User configures strategy limits and presses **START**. The backend validates wallet ownership, available balance, signer policy, fee wallet, and execution readiness.
+7. **STOP** immediately disables new trade execution and invalidates the active bot session.
+8. User can withdraw to a verified destination address from the website. Withdrawal is a separate user-initiated flow and is never performed by the strategy engine.
+
+## Website controls
+
+- QX trading wallet address and network
+- SOL and token balances
+- Deposit address / copy address / QR
+- Create wallet (one per user initially)
+- Start / Stop / Status
+- Open positions, executed trades, realized P&L
+- Fee history showing the 0.50% fee actually settled on-chain
+- Withdraw flow with explicit destination and amount confirmation
+
+## API and data model (proposed)
+
+'qx_trading_wallets'
+- 'id' UUID primary key
+- 'user_id' authenticated owner
+- 'network' constrained to 'solana'
+- 'public_address' unique
+- 'signer_provider' and 'signer_key_ref' (reference only; never secret material)
+- 'status' ('provisioning', 'active', 'disabled', 'recovery_required')
+- timestamps
+
+'qx_bot_sessions'
+- 'wallet_id', 'user_id', 'status', strategy configuration, started/stopped timestamps
+- server-enforced trade caps and idempotency keys
+
+'qx_trading_transactions'
+- 'wallet_id', 'user_id', signature, side, token mint, amounts, fee amount, finality/status
+- unique transaction signature and idempotency key
+
+All tables require RLS. Browser clients cannot read signer references or write bot state directly. Only server-side service role may access signer references. Authenticated user reads are owner-scoped.
+
+## Required signer provider capability
+
+The provider must support:
+- Solana Ed25519 signing for transactions
+- Non-exportable key generation
+- Signing policy restrictions (program allowlist and transaction validation where available)
+- Per-user key isolation and key revocation/disable
+- Audit logs and rate limits
+- A documented account recovery / migration process
+
+Do not select a provider solely because it can generate a Solana key. Confirm support for versioned transactions and the instructions used by Jupiter Swap API v2.
+
+## Implementation order
+
+1. Select and configure the managed signer/KMS provider. No wallet generation before this.
+2. Add migrations and server-side wallet provisioning using provider key references.
+3. Add website wallet creation, funding, balance, and withdrawal views.
+4. Integrate signer-backed Jupiter swaps and QX 0.50% fee settlement.
+5. Add website START/STOP and persistent worker/session lifecycle.
+6. Test on a safe environment; only then consider controlled production activation.
+
+## Current repository facts
+
+- Existing Phantom connection/authentication is dashboard authentication only; it is not a trading signer.
+- Existing Solana swap code is wallet-approved and live execution is locked.
+- Telegram integration is not required for this product direction and must not be deployed as a dependency.
+- No managed signer provider has yet been configured. Therefore this branch must not create real wallets, sign transactions, or enable live trading yet.
