@@ -2357,7 +2357,11 @@ async function restorePaperAutoEngines() {
     }
     console.log(`QX restored ${restored} persistent PAPER engine(s).`);
   } catch (error) {
-    console.error('QX paper engine recovery failed:', error.message);
+    console.error('QX paper engine recovery failed; retrying in 15 seconds:', error.message);
+    // A temporary database/network outage during startup must not permanently
+    // lose a previously enabled paper run. Retry recovery until storage returns.
+    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
+    if (retry.unref) retry.unref();
   }
 }
 function stopPaperAutoEngine(session) {
@@ -2591,8 +2595,12 @@ app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
   startLiveMarketFeed();
   startInternalEngine();
-  // PAPER engines intentionally do not auto-resume after a server restart.
-  // A wallet owner must explicitly press START BOT again for each fresh run.
+  // Restore only accounts whose owner previously pressed START BOT and whose
+  // persisted botEnabled flag is still true. Explicit STOP always disables restore.
+  restorePaperAutoEngines().catch(error => {
+    console.error('QX paper engine startup recovery failed:', error.message);
+  });
+  console.log('Persistent PAPER engine recovery is enabled for explicitly started runs.'); 
   console.log('Live market feed is enabled; market snapshots are pushed to connected dashboards.');
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
