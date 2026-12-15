@@ -1998,6 +1998,10 @@ async function refreshPaperAccountMarks(req) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const loaded = await loadPaperAccount(req);
     const assets = Object.keys(loaded.state.positions || {});
+    // Refresh held Solana marks in one batched request before per-asset fallbacks.
+    if (req.walletSession.network === 'solana' && assets.length) {
+      await primeJupiterPaperPrices(assets);
+    }
     const quotes = await Promise.all(assets.map(async asset => {
       try { return [asset, await fetchPaperQuote(req.walletSession.network, asset)]; }
       catch (_) { return [asset, null]; }
