@@ -252,7 +252,7 @@ mod tests {
             session_key: Pubkey::new_unique(),
             session_expiry_slot: 500,
             max_per_trade: 1_000,
-            max_total_spend: 2_000,
+            max_total_spend: 1_500,
             total_spent: 1_000,
             next_nonce: 7,
             bump: 254,
@@ -274,7 +274,9 @@ mod tests {
     #[test]
     fn session_rejects_aggregate_overrun_and_revocation() {
         let mut vault = active_vault();
-        assert!(validate_session_spend(&vault, vault.session_key, 1_001, 7, 500).is_err());
+        // 600 is below the per-trade cap (1,000) but would raise the
+        // cumulative spend from 1,000 to 1,600, above the 1,500 ceiling.
+        assert!(validate_session_spend(&vault, vault.session_key, 600, 7, 500).is_err());
         vault.session_active = false;
         assert!(validate_session_spend(&vault, vault.session_key, 1, 7, 500).is_err());
     }
