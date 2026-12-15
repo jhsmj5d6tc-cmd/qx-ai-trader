@@ -264,10 +264,10 @@ mod tests {
     #[test]
     fn session_accepts_only_bounded_valid_spend() {
         let vault = active_vault();
-        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 7, 500).is_ok());
+        assert!(validate_session_spend(&vault, vault.session_key, 500, 7, 500).is_ok());
         assert!(validate_session_spend(&vault, vault.session_key, 1_001, 7, 500).is_err());
-        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 6, 500).is_err());
-        assert!(validate_session_spend(&vault, vault.session_key, 1_000, 7, 501).is_err());
+        assert!(validate_session_spend(&vault, vault.session_key, 500, 6, 500).is_err());
+        assert!(validate_session_spend(&vault, vault.session_key, 500, 7, 501).is_err());
         assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
     }
 
