@@ -120,3 +120,22 @@ The loader-state parsing is isolated in `solana-lazorkit-verifier.js` and covere
 ### QX router prototype status update — 2026-12-16
 
 The Rust Devnet prototype now contains a narrow Jupiter V2 `route_v2` CPI path for one-hop RaydiumV2 SOL↔classic-SPL swaps, canonical vault ATA creation, native/wSOL wrapping and unwrapping, fixed-recipient 50-bps native-SOL settlement, exact balance-delta checks, and a per-vault nonce PDA. It remains unbuilt for SBF and undeployed. The current QX program ID is still the System Program placeholder; no user or Devnet vault has been created or funded. The one-time QX nonce-state rent and ATA rent must be included in the LazorKit session's bounded SOL policy before any Devnet execution.
+
+### Reproducible LazorKit binary and Mainnet status — 2026-12-16
+
+The vendor's own pinned release pipeline was reproduced on macOS arm64 using Agave v4.2.2, cargo-build-sbf v4.1.0, platform-tools v1.53, `--arch v0`, and the vendor's release environment. The pinned commercial source commit `78c85f397beaccdb0b2f0d3441972ca499b4722d` built to the vendor-published Devnet release hash `d95e5c2b929168dc3165a83896d3097129092dc8aa68290c3ffc3afd4be9bfff` (152,864 bytes).
+
+The currently deployed commercial Devnet program does **not** match that release artifact. Finalized ProgramData inspection returned:
+- Program ID: `57bTNWqtYTJbWuLWASKo6GqUTAK6oFDUR5c6hEc6V8nv`
+- ProgramData: `4h931GQuq1kPGrmQrYqgv2qidoUJDLKaCP5YzkEm1qwz`
+- Deployment slot: `510645372`
+- Upgrade authority: `hij78MKbJSSs15qvkHWTDCtnmba2c1W4r1V22g5sD8w`
+- Deployed executable: 160,560 bytes, SHA-256 `0c6a178c562c13ea884b06d539d058749f292886b27e12efa55c418764621d6d`
+
+The vendor must provide the exact source/build provenance for that deployed binary or update Devnet to the verified release. Until then, QX must not rely on this deployed commercial program.
+
+The read-only Mainnet RPC check returned `NOT_DEPLOYED_VENDOR_DEPENDENCY` for commercial V2 program ID `LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8`. Only LazorKit's deployment authority can publish/upgrade that vendor program; QX cannot deploy it.
+
+### QX SBF build status
+
+The QX router SBF build now passes with Agave v4.2.2, Rust 1.89.0, platform-tools v1.53 and SBPF v0. The artifact is retained in GitHub Actions run `49656551695` as `qx-fee-router-sbf-prototype`. It is **not deployable**: `declare_id!` remains the System Program placeholder. No QX program was deployed and no Devnet CPI transaction was executed.
