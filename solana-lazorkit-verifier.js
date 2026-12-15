@@ -1,7 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { PublicKey, BPF_LOADER_UPGRADEABLE_PROGRAM_ID } = require('@solana/web3.js');
+const { PublicKey } = require('@solana/web3.js');
+const BPF_LOADER_UPGRADEABLE_PROGRAM_ID = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
