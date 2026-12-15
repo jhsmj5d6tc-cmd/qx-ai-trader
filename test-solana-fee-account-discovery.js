@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { findExistingFeeTokenAccount } = require('./solana-fee-account-discovery');
+const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 
 const mint = 'So11111111111111111111111111111111111111112';
 const feeWallet = '5QC95swKERfFsRCj3pD7eqP3WqEcuq1L2kEZafJRhPtj';
@@ -42,6 +42,39 @@ async function run() {
     pubkey: tokenAccount,
     account: { owner: tokenProgram, executable: false, data: [tokenData(), 'base64'] }
   };
+
+  const verified = inspectExistingFeeTokenAccountInfo({
+    accountAddress: tokenAccount,
+    accountInfo: valid.account,
+    expectedMint: mint,
+    feeWallet,
+    tokenPrograms
+  });
+  assert.deepEqual(verified, {
+    account: tokenAccount, mint, owner: feeWallet, tokenProgram
+  });
+  console.log('PASS submit-time fee account inspection accepts a valid existing account');
+
+  assert.throws(() => inspectExistingFeeTokenAccountInfo({
+    accountAddress: tokenAccount,
+    accountInfo: { ...valid.account, executable: true },
+    expectedMint: mint, feeWallet, tokenPrograms
+  }), error => error.code === 'FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  console.log('PASS submit-time inspection rejects executable account data');
+
+  assert.throws(() => inspectExistingFeeTokenAccountInfo({
+    accountAddress: tokenAccount,
+    accountInfo: { ...valid.account, data: ['not-base64!', 'base64'] },
+    expectedMint: mint, feeWallet, tokenPrograms
+  }), error => error.code === 'FEE_TOKEN_ACCOUNT_DATA_INVALID');
+  console.log('PASS submit-time inspection rejects malformed base64 account data');
+
+  assert.throws(() => inspectExistingFeeTokenAccountInfo({
+    accountAddress: tokenAccount,
+    accountInfo: { ...valid.account, owner: '11111111111111111111111111111111' },
+    expectedMint: mint, feeWallet, tokenPrograms
+  }), error => error.code === 'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT');
+  console.log('PASS submit-time inspection rejects non-token program ownership');
 
   const found = await findExistingFeeTokenAccount({
     rpcRequest: rpcWith({ value: [valid] }),
