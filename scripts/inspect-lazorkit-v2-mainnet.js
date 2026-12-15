@@ -6,7 +6,7 @@ const { Connection, PublicKey } = require('@solana/web3.js');
 const { parseUpgradeableProgramAccount, parseUpgradeableProgramData } = require('../solana-lazorkit-verifier');
 
 const PROGRAM_ID = new PublicKey('LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8');
-const MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+const MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 const RPC_URL = process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.solana.com';
 
 async function main() {
