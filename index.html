@@ -25,6 +25,12 @@
   <button class="btn primary" id="qxConnect" type="button">CONNECT WALLET</button>
   <div class="wallet-summary"><span id="walletDot">NOT CONNECTED</span><strong id="walletSummary">No wallet connected</strong></div>
   <div class="message" id="qxWalletMessage" aria-live="polite">Choose your network and wallet.</div>
+  <div class="panel" style="margin:14px 0 0;padding:14px">
+   <div class="panel-title">Telegram Control</div>
+   <button class="btn muted-btn" id="telegramPairBtn" type="button" disabled>LINK QX TELEGRAM</button>
+   <a id="telegramOpenLink" class="btn primary hidden" href="#" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-top:9px">OPEN QX TELEGRAM BOT</a>
+   <div class="message" id="telegramPairMessage" aria-live="polite">Connect and authenticate your wallet first, then link your private Telegram chat.</div>
+  </div>
   <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
  </section>
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
@@ -427,6 +433,21 @@ async function checkBackend(){
  try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');manualSwapServerEnabled=Boolean(data.manualSolanaSwapEnabled);updateManualSwapControls();state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
  catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
 }
+async function createTelegramPairing(){
+ const network=activeAuthNetwork();
+ const button=$('telegramPairBtn'),message=$('telegramPairMessage'),link=$('telegramOpenLink');
+ if(!network||!connected[network]||!authTokens[network]){message.textContent='Connect and authenticate your wallet first.';return}
+ button.disabled=true;message.textContent='Creating a one-time Telegram link…';link.classList.add('hidden');link.removeAttribute('href');
+ try{
+  const response=await fetch(apiUrl('/api/telegram/pairing'),{method:'POST',headers:authHeaders(network,{accept:'application/json','content-type':'application/json'}),body:JSON.stringify({})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.message||data.error||'Telegram pairing unavailable');
+  link.href=data.deepLink;link.classList.remove('hidden');
+  message.textContent='Link expires in five minutes. Open the bot in a private chat to finish linking.';
+ }catch(error){message.textContent=error.message||'Telegram pairing failed'}
+ finally{button.disabled=false}
+}
+$('telegramPairBtn').addEventListener('click',createTelegramPairing);
 checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
 $('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshPaperAccount()});
 discover();updateManualSwapControls();
