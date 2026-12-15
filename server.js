@@ -2356,13 +2356,27 @@ async function runPaperAutoCycle(session, engine) {
         else counts.other++;
         return counts;
       }, { change24h: 0, change1h: 0, change5m: 0, buyFlow: 0, turnover: 0, other: 0 });
+      const rejectionSamples = {
+        change24h: unheld.filter(item => !Number.isFinite(Number(item.change24h)) || Number(item.change24h) < -80 || Number(item.change24h) > 300)
+          .slice(0, 3).map(item => Number.isFinite(Number(item.change24h)) ? Number(item.change24h).toFixed(1) : 'NA'),
+        change1h: unheld.filter(item => Number.isFinite(Number(item.change24h)) && Number(item.change24h) >= -80 && Number(item.change24h) <= 300 &&
+          Number.isFinite(Number(item.change1h)) && (Number(item.change1h) < -75 || Number(item.change1h) > 150))
+          .slice(0, 3).map(item => Number(item.change1h).toFixed(1)),
+        change5m: unheld.filter(item => Number.isFinite(Number(item.change24h)) && Number(item.change24h) >= -80 && Number(item.change24h) <= 300 &&
+          (!Number.isFinite(Number(item.change1h)) || (Number(item.change1h) >= -75 && Number(item.change1h) <= 150)) &&
+          Number.isFinite(Number(item.change5m)) && (Number(item.change5m) < -50 || Number(item.change5m) > 50))
+          .slice(0, 3).map(item => Number(item.change5m).toFixed(1))
+      };
       engine.lastAction = 'HOLD_NO_QUALIFIED_MARKET:network=' + session.network +
         ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
         ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length +
         ',activity=' + activityCandidates.length + ',tier=' + selectedTier +
         ',reject24h=' + activityRejects.change24h + ',reject1h=' + activityRejects.change1h +
         ',reject5m=' + activityRejects.change5m + ',rejectBuy=' + activityRejects.buyFlow +
-        ',rejectTurnover=' + activityRejects.turnover + ',other=' + activityRejects.other;
+        ',rejectTurnover=' + activityRejects.turnover + ',other=' + activityRejects.other +
+        ',samples24h=' + rejectionSamples.change24h.join('/') +
+        ',samples1h=' + rejectionSamples.change1h.join('/') +
+        ',samples5m=' + rejectionSamples.change5m.join('/');
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
