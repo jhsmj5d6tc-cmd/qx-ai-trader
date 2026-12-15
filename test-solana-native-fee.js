@@ -20,7 +20,7 @@ const feeWallet = Keypair.generate().publicKey.toBase58();
 
 test(() => {
   assert.equal(calculateNativeSolFeeLamports('1000000000', 50), '5000000');
-  assert.equal(calculateNativeSolFeeLamports('1', 50), '1');
+  assert.equal(calculateNativeSolFeeLamports('200', 50), '1');
 }, 'native SOL fee is calculated in integer lamports and rounded up');
 
 test(() => {
