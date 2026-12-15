@@ -35,12 +35,15 @@ function transactionAccountKeys(transaction) {
   return keys;
 }
 
-function tokenAmountForIndex(balances, accountIndex, mint, feeWallet, requireOwner) {
+function tokenAmountForIndex(balances, accountIndex, mint, feeWallet, requireOwner, requirePresent) {
   const matches = (Array.isArray(balances) ? balances : []).filter(balance =>
     balance && balance.accountIndex === accountIndex && balance.mint === mint
   );
   if (matches.length > 1) reject('FEE_SETTLEMENT_TOKEN_BALANCE_AMBIGUOUS');
-  if (matches.length === 0) return 0n;
+  if (matches.length === 0) {
+    if (requirePresent) reject('FEE_SETTLEMENT_TOKEN_BALANCE_MISSING');
+    return 0n;
+  }
   const balance = matches[0];
   if (requireOwner && balance.owner !== feeWallet) reject('FEE_SETTLEMENT_FEE_OWNER_MISMATCH');
   const amount = balance.uiTokenAmount && balance.uiTokenAmount.amount;
@@ -72,10 +75,10 @@ function verifyQxFeeSettlement({
   if (accountIndex < 0) reject('FEE_SETTLEMENT_FEE_ACCOUNT_NOT_IN_TRANSACTION');
 
   const pre = tokenAmountForIndex(
-    transaction.meta.preTokenBalances, accountIndex, feeMint, feeWallet, false
+    transaction.meta.preTokenBalances, accountIndex, feeMint, feeWallet, true, true
   );
   const post = tokenAmountForIndex(
-    transaction.meta.postTokenBalances, accountIndex, feeMint, feeWallet, true
+    transaction.meta.postTokenBalances, accountIndex, feeMint, feeWallet, true, true
   );
   if (post <= pre) reject('FEE_SETTLEMENT_NO_POSITIVE_FEE_TRANSFER');
   const received = (post - pre).toString();
