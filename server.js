@@ -690,6 +690,56 @@ app.get('/api/status', (_req, res) => {
   });
 });
 
+app.post('/api/solana/fee-readiness', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const { inputMint, outputMint } = req.body || {};
+  if (!validSolanaAddress(inputMint) || !validSolanaAddress(outputMint) ||
+      inputMint === outputMint) {
+    return res.status(400).json({ error: 'INVALID_SWAP_PARAMETERS' });
+  }
+
+  const inspect = async mint => {
+    const account = feeAccountForMint(mint);
+    if (!account) return { configured: false, valid: false, reason: 'FEE_ACCOUNT_NOT_CONFIGURED' };
+    if (!validSolanaAddress(OWNER_FEE_WALLETS.solana)) {
+      return { configured: true, valid: false, reason: 'QX_FEE_WALLET_NOT_CONFIGURED' };
+    }
+    try {
+      await verifySolanaFeeTokenAccount(account, mint);
+      return { configured: true, valid: true, reason: null };
+    } catch (error) {
+      const allowedReasons = new Set([
+        'FEE_TOKEN_ACCOUNT_NOT_FOUND',
+        'FEE_ACCOUNT_NOT_SPL_TOKEN_ACCOUNT',
+        'FEE_TOKEN_ACCOUNT_DATA_INVALID',
+        'INVALID_SOLANA_ADDRESS_BYTES',
+        'FEE_TOKEN_ACCOUNT_MINT_MISMATCH',
+        'FEE_TOKEN_ACCOUNT_OWNER_MISMATCH',
+        'FEE_TOKEN_ACCOUNT_FROZEN',
+        'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED'
+      ]);
+      return {
+        configured: true,
+        valid: false,
+        reason: allowedReasons.has(error.message) ? error.message : 'FEE_ACCOUNT_RPC_UNAVAILABLE'
+      };
+    }
+  };
+
+  const [input, output] = await Promise.all([inspect(inputMint), inspect(outputMint)]);
+  const selected = input.valid ? inputMint : output.valid ? outputMint : null;
+  return res.json({
+    network: 'solana',
+    platformFeeBps: PLATFORM_FEE_BPS,
+    ready: Boolean(selected),
+    feeMint: selected,
+    input,
+    output
+  });
+});
+
 app.get('/api/ai/status', (_req, res) => {
   res.json({
     configured: Boolean(OPENAI_API_KEY),
