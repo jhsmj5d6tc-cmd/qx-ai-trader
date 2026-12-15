@@ -3322,13 +3322,13 @@ app.post('/api/telegram/webhook', async (req, res) => {
       await telegramSendMessage(incoming.chatId,
         'QX STATUS\nWallet: ' + linked.wallet + '\nNetwork: ' + linked.network +
         '\nTrading execution: DISABLED\nWallet authorization is recorded separately; automatic signing/execution is not yet enabled.');
-      return;
-    }
+      return res.sendStatus(200);
+}
     if (name === '/start') {
       await telegramSendMessage(incoming.chatId,
         'التداول الحقيقي غير متاح حالياً: محرك التوقيع والتنفيذ والتحقق من العمولة لم يجتز اختبارات الجاهزية. لم يتم تشغيل أي صفقة أو تحريك أموال.');
-      return;
-    }
+      return res.sendStatus(200);
+}
     if (name === '/stop') {
       await supabaseRpc('qx_revoke_trading_authorization', {
         p_network: linked.network, p_wallet: linked.wallet
@@ -3339,8 +3339,8 @@ app.post('/api/telegram/webhook', async (req, res) => {
         await supabaseRpc('qx_stop_bot_session', { p_network: linked.network, p_wallet: linked.wallet });
       }
       await telegramSendMessage(incoming.chatId, 'تم طلب إلغاء تفويض التداول وإيقاف الجلسة. لم يتم تحويل أي أصول إلى QX.');
-      return;
-    }
+      return res.sendStatus(200);
+}
     await telegramSendMessage(incoming.chatId, 'الأوامر المتاحة:\n/status — الحالة\n/start — تشغيل (يتطلب جاهزية التنفيذ)\n/stop — إيقاف وإلغاء التفويض');
   } catch (error) {
     console.error('Telegram command failed:', error.message);
