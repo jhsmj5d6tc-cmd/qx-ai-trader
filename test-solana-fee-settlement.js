@@ -45,7 +45,7 @@ function tx({ pre = '100', post = '150', owner = feeWallet, mint = feeMint, err 
 
 test(() => {
   const result = verifyQxFeeSettlement({
-    transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000', feeBps: 50
+    transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000', finalized: true, feeAccountOwnerVerified: true, feeBps: 50, finalized: true, feeAccountOwnerVerified: true
   });
   assert.deepEqual(result, {
     settled: true, feeAccount, feeMint, feeAmount: '50', baseAmount: '10000', feeBps: 50
@@ -107,5 +107,16 @@ test(() => {
     transaction, feeAccount, feeMint, feeWallet, baseAmount: '10000'
   }), error => error.code === 'FEE_SETTLEMENT_TOKEN_BALANCE_AMBIGUOUS');
 }, 'ambiguous duplicate fee balance records are rejected');
+
+test(() => {
+  assert.throws(() => verifyQxFeeSettlement({
+    transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000',
+    feeAccountOwnerVerified: true
+  }), error => error.code === 'FEE_SETTLEMENT_NOT_FINALIZED');
+  assert.throws(() => verifyQxFeeSettlement({
+    transaction: tx(), feeAccount, feeMint, feeWallet, baseAmount: '10000',
+    finalized: true
+  }), error => error.code === 'FEE_SETTLEMENT_FEE_ACCOUNT_OWNER_UNVERIFIED');
+}, 'unfinalized transactions and unverified fee accounts cannot unlock settlement');
 
 console.log('All ' + passed + ' Solana settlement tests passed.');
