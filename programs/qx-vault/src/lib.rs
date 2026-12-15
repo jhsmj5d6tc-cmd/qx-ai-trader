@@ -355,6 +355,32 @@ pub fn validate_session_spend(
     Ok(())
 }
 
+
+/// Validates and consumes one session authorization atomically. The eventual
+/// swap instruction must call this before invoking the approved swap CPI;
+/// keeping validation and state mutation together prevents nonce replay and
+/// aggregate-budget reuse within that instruction.
+pub fn consume_session_spend(
+    vault: &mut VaultState,
+    signer: Pubkey,
+    amount: u64,
+    nonce: u64,
+    current_slot: u64,
+) -> Result<()> {
+    validate_session_spend(vault, signer, amount, nonce, current_slot)?;
+    let next_total = vault
+        .total_spent
+        .checked_add(amount)
+        .ok_or(VaultError::ArithmeticOverflow)?;
+    let next_nonce = vault
+        .next_nonce
+        .checked_add(1)
+        .ok_or(VaultError::ArithmeticOverflow)?;
+    vault.total_spent = next_total;
+    vault.next_nonce = next_nonce;
+    Ok(())
+}
+
 #[error_code]
 pub enum VaultError {
     #[msg("Amount must be greater than zero.")]
@@ -499,6 +525,25 @@ mod tests {
         assert!(validate_session_spend(&vault, vault.session_key, 500, 6, 500).is_err());
         assert!(validate_session_spend(&vault, vault.session_key, 500, 7, 501).is_err());
         assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
+    }
+
+
+    #[test]
+    fn consuming_session_spend_advances_nonce_and_cumulative_budget() {
+        let mut vault = active_vault();
+        assert!(consume_session_spend(&mut vault, vault.session_key, 400, 7, 500).is_ok());
+        assert_eq!(vault.total_spent, 1_400);
+        assert_eq!(vault.next_nonce, 8);
+
+        // Replaying the same authorization must fail without mutating state.
+        assert!(consume_session_spend(&mut vault, vault.session_key, 1, 7, 500).is_err());
+        assert_eq!(vault.total_spent, 1_400);
+        assert_eq!(vault.next_nonce, 8);
+
+        // A valid nonce cannot push the aggregate spend above its cap.
+        assert!(consume_session_spend(&mut vault, vault.session_key, 101, 8, 500).is_err());
+        assert_eq!(vault.total_spent, 1_400);
+        assert_eq!(vault.next_nonce, 8);
     }
 
     #[test]
