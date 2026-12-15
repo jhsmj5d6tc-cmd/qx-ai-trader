@@ -28,7 +28,7 @@ grant usage, select on sequence public.qx_telegram_pairing_codes_id_seq to servi
 create or replace function public.qx_telegram_create_pairing(
   p_network text, p_wallet text, p_code_hash text, p_expires_at timestamptz
 ) returns boolean
-language plpgsql security definer set search_path = public
+language plpgsql security invoker set search_path = public
 as $$
 begin
   if p_network not in ('solana','bsc')
@@ -47,7 +47,7 @@ $$;
 create or replace function public.qx_telegram_consume_pairing(
   p_code_hash text, p_telegram_user_id text, p_chat_id text
 ) returns table(linked boolean, network text, wallet text)
-language plpgsql security definer set search_path = public
+language plpgsql security invoker set search_path = public
 as $$
 declare
   pairing public.qx_telegram_pairing_codes%rowtype;
@@ -88,7 +88,7 @@ $$;
 
 create or replace function public.qx_telegram_get_link(p_telegram_user_id text)
 returns table(telegram_user_id text, chat_id text, network text, wallet text)
-language sql security definer set search_path = public
+language sql security invoker set search_path = public
 as $$
   select l.telegram_user_id,l.chat_id,l.network,l.wallet
   from public.qx_telegram_links l
