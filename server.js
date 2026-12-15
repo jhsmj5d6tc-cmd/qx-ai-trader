@@ -1129,9 +1129,14 @@ async function performMarketScan() {
     const old = byPair.get(item.pairAddress);
     if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
   }
-  const results = [...byPair.values()]
-    .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
-    .slice(0, MARKET_SCAN_CONFIG.maxResults);
+  // Keep a full ranked candidate set for each chain. A single global cap
+  // lets the busiest chain crowd out the other network before wallet filtering.
+  const results = ['solana', 'bsc'].flatMap(network =>
+    [...byPair.values()]
+      .filter(item => item.network === network)
+      .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
+      .slice(0, MARKET_SCAN_CONFIG.maxResults)
+  );
   const activeSources = [];
   if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener');
   if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Tokens API');
@@ -2188,19 +2193,35 @@ async function runPaperAutoCycle(session, engine) {
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
-    // Prime one batched Jupiter price request for Solana candidates before
-    // per-token quote fallbacks. This avoids N provider requests in one cycle.
-    if (session.network === 'solana') {
-      await primeJupiterPaperPrices(candidates.map(candidate => candidate.tokenAddress));
-    }
-    // Fetch quotes concurrently so one slow token endpoint does not serialize the scan.
-    const quotedCandidates = await Promise.all(candidates.map(async candidate => {
-      try {
-        return { candidate, quote: await fetchPaperQuote(session.network, candidate.tokenAddress), error: null };
-      } catch (quoteError) {
-        return { candidate, quote: null, error: String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120) };
+    // The scanner already fetched and validated each pair's live provider price,
+    // liquidity and activity. Reuse that timestamped quote for entries instead
+    // of requesting the same token again from Jupiter/DexScreener/GeckoTerminal.
+    // This avoids duplicate provider traffic and rate-limit failures per cycle.
+    const quotedCandidates = candidates.map(candidate => {
+      const priceUsd = Number(candidate.priceUsd);
+      const liquidityUsd = Number(candidate.liquidityUsd);
+      const observedAt = Date.parse(candidate.observedAt || scan.scannedAt || '');
+      const quoteAgeMs = Date.now() - observedAt;
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 ||
+          !Number.isFinite(liquidityUsd) || liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+          !Number.isFinite(observedAt) || quoteAgeMs < -30000 || quoteAgeMs > 60000) {
+        return { candidate, quote: null, error: 'STALE_OR_INVALID_SCAN_QUOTE' };
       }
-    }));
+      return {
+        candidate,
+        quote: {
+          asset: candidate.tokenAddress,
+          network: session.network,
+          priceUsd,
+          liquidityUsd,
+          pairAddress: candidate.pairAddress || null,
+          dexId: candidate.dex || null,
+          source: 'MARKET_SCAN:' + String(scan.source || 'verified-provider-snapshot'),
+          fetchedAt: new Date(observedAt).toISOString()
+        },
+        error: null
+      };
+    });
     let opened = 0;
     for (const item of quotedCandidates) {
       const candidate = item.candidate;
