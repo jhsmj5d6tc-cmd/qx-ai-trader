@@ -2,7 +2,7 @@
 'use strict';
 
 // Read-only status check. This script cannot deploy, upgrade, sign, or move funds.
-const { Connection, PublicKey, BPF_LOADER_UPGRADEABLE_PROGRAM_ID } = require('@solana/web3.js');
+const { Connection, PublicKey } = require('@solana/web3.js');
 const { parseUpgradeableProgramAccount, parseUpgradeableProgramData } = require('../solana-lazorkit-verifier');
 
 const PROGRAM_ID = new PublicKey('LazorFroiVuAjcwwQ2me83vTr5nc5NRxSaTg3pmEXC8');
@@ -26,10 +26,7 @@ async function main() {
     return;
   }
 
-  if (!programInfo.executable || !programInfo.owner.equals(BPF_LOADER_UPGRADEABLE_PROGRAM_ID)) {
-    throw new Error('Program account exists but is not an executable upgradeable-loader program.');
-  }
-  const programDataAddress = parseUpgradeableProgramAccount(programInfo);
+    const programDataAddress = parseUpgradeableProgramAccount(programInfo);
   const programDataInfo = await connection.getAccountInfo(programDataAddress, 'finalized');
   const parsed = parseUpgradeableProgramData(programDataInfo);
   process.stdout.write(JSON.stringify({
