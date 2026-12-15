@@ -1,0 +1,57 @@
+name: Verify commercial LazorKit V2 Devnet binary
+
+on:
+  push:
+    branches: ["feature/solana-qx-fee-router-scaffold"]
+    paths:
+      - ".github/workflows/verify-lazorkit-v2.yml"
+      - "scripts/verify-lazorkit-v2-devnet.js"
+      - "solana-lazorkit-verifier.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproducible-devnet-build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install QX read-only verifier dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install pinned Solana SBF toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v3.0.4/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Fetch exact commercial LazorKit source commit
+        run: |
+          git clone https://github.com/lazor-kit/lazorkit-protocol.git vendor/lazorkit-protocol
+          git -C vendor/lazorkit-protocol checkout 78c85f397beaccdb0b2f0d3441972ca499b4722d
+          test "$(git -C vendor/lazorkit-protocol rev-parse HEAD)" = "78c85f397beaccdb0b2f0d3441972ca499b4722d"
+      - name: Build exact pinned LazorKit V2 Devnet program
+        working-directory: vendor/lazorkit-protocol
+        run: cargo build-sbf --manifest-path program/Cargo.toml --features devnet
+      - name: Hash reproducible ELF
+        id: elf
+        working-directory: vendor/lazorkit-protocol
+        run: |
+          test -s target/deploy/lazorkit_program.so
+          HASH="$(sha256sum target/deploy/lazorkit_program.so | cut -d ' ' -f 1)"
+          echo "sha256=$HASH" >> "$GITHUB_OUTPUT"
+          echo "Pinned source ELF SHA-256: $HASH"
+      - name: Compare deployed Devnet ProgramData bytes with pinned-source ELF
+        env:
+          LAZORKIT_EXPECTED_PROGRAMDATA_SHA256: ${{ steps.elf.outputs.sha256 }}
+          SOLANA_DEVNET_RPC_URL: https://api.devnet.solana.com
+        run: node scripts/verify-lazorkit-v2-devnet.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lazorkit-v2-devnet-reproducible-build
+          path: vendor/lazorkit-protocol/target/deploy/lazorkit_program.so
+          if-no-files-found: ignore
+          retention-days: 14
