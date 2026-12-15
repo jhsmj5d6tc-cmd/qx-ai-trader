@@ -24,6 +24,11 @@ jobs:
           node-version: 20
       - name: Install QX read-only verifier dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Fetch exact commercial LazorKit source commit
+        run: |
+          git clone https://github.com/lazor-kit/lazorkit-protocol.git vendor/lazorkit-protocol
+          git -C vendor/lazorkit-protocol checkout 78c85f397beaccdb0b2f0d3441972ca499b4722d
+          test "$(git -C vendor/lazorkit-protocol rev-parse HEAD)" = "78c85f397beaccdb0b2f0d3441972ca499b4722d"
       - name: Read vendor-pinned SBF toolchain
         working-directory: vendor/lazorkit-protocol
         run: |
@@ -33,13 +38,8 @@ jobs:
           test "$(sbf_host)" = "$SBF_RELEASE_HOST"
       - name: Install exact vendor-pinned Agave toolchain
         run: |
-          sh -c "$(curl -sSfL \"https://release.anza.xyz/$SBF_AGAVE_RELEASE/install\")"
+          sh -c "$(curl -sSfL "https://release.anza.xyz/$SBF_AGAVE_RELEASE/install")"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-      - name: Fetch exact commercial LazorKit source commit
-        run: |
-          git clone https://github.com/lazor-kit/lazorkit-protocol.git vendor/lazorkit-protocol
-          git -C vendor/lazorkit-protocol checkout 78c85f397beaccdb0b2f0d3441972ca499b4722d
-          test "$(git -C vendor/lazorkit-protocol rev-parse HEAD)" = "78c85f397beaccdb0b2f0d3441972ca499b4722d"
       - name: Check exact cargo-build-sbf version
         working-directory: vendor/lazorkit-protocol
         run: |
@@ -58,7 +58,7 @@ jobs:
           test -s target/deploy/lazorkit_program.so
           HASH="$(shasum -a 256 target/deploy/lazorkit_program.so | cut -d ' ' -f 1)"
           SIZE="$(stat -f %z target/deploy/lazorkit_program.so)"
-          EXPECTED="$(awk '$1 == \"devnet\" { print $3 }' scripts/release-hashes.txt)"
+          EXPECTED="$(awk '$1 == "devnet" { print $3 }' scripts/release-hashes.txt)"
           test "$SIZE" = "152864"
           test "$HASH" = "$EXPECTED"
           echo "sha256=$HASH" >> "$GITHUB_OUTPUT"
