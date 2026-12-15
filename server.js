@@ -2369,12 +2369,26 @@ async function runPaperAutoCycle(session, engine) {
         Number.isFinite(item.volumeLiquidityRatio) &&
         item.volumeLiquidityRatio >= 0.01 && item.volumeLiquidityRatio <= 8
       );
+    // A separate fast-volatility lane handles unusually active sessions without
+    // accepting unlimited pumps: cap the daily move, require stronger buy flow,
+    // and keep the existing verified liquidity/volume/price floors intact.
+    const fastVolatilityCandidates = strictCandidates.length || fallbackCandidates.length ||
+      wideCandidates.length || activityCandidates.length || spikeGuardCandidates.length ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h >= -80 && item.change24h <= 600 &&
+        Number.isFinite(item.change1h) && item.change1h >= -50 && item.change1h <= 300 &&
+        Number.isFinite(item.change5m) && item.change5m >= -25 && item.change5m <= 100 &&
+        Number(item.buys24h) >= Math.max(3, Number(item.sells24h) * 0.5) &&
+        Number.isFinite(item.volumeLiquidityRatio) &&
+        item.volumeLiquidityRatio >= 0.005 && item.volumeLiquidityRatio <= 12
+      );
     const selectedTier = strictCandidates.length ? 'STRICT' :
       fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' :
-      activityCandidates.length ? 'ACTIVITY' : spikeGuardCandidates.length ? 'SPIKE_GUARD' : 'NONE';
+      activityCandidates.length ? 'ACTIVITY' : spikeGuardCandidates.length ? 'SPIKE_GUARD' :
+      fastVolatilityCandidates.length ? 'FAST_VOLATILITY_GUARD' : 'NONE';
     const candidates = (strictCandidates.length ? strictCandidates :
       fallbackCandidates.length ? fallbackCandidates : wideCandidates.length ? wideCandidates :
-      activityCandidates.length ? activityCandidates : spikeGuardCandidates)
+      activityCandidates.length ? activityCandidates : spikeGuardCandidates.length ? spikeGuardCandidates :
+      fastVolatilityCandidates)
       .sort((a, b) => b.score - a.score)
       .slice(0, 20);
     if (!candidates.length) {
@@ -2422,6 +2436,7 @@ async function runPaperAutoCycle(session, engine) {
     if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
     if (selectedTier === 'ACTIVITY') engine.lastAction = 'ACTIVITY_MARKET_FILTER_ACTIVE:candidates=' + activityCandidates.length;
     if (selectedTier === 'SPIKE_GUARD') engine.lastAction = 'SPIKE_GUARD_FILTER_ACTIVE:candidates=' + spikeGuardCandidates.length;
+    if (selectedTier === 'FAST_VOLATILITY_GUARD') engine.lastAction = 'FAST_VOLATILITY_GUARD_ACTIVE:candidates=' + fastVolatilityCandidates.length;
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
