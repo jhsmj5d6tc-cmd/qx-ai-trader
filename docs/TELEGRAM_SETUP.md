@@ -14,11 +14,11 @@ Do not put any of these values in the browser, GitHub, a Telegram message, or lo
 
 ## Configure the webhook
 
-After deploying the API branch and setting the environment variables, configure Telegram's webhook to:
+On API startup, QX automatically calls Telegram's official `setWebhook` method for:
 
 `https://qx-ai-trader.onrender.com/api/telegram/webhook`
 
-Use Telegram's official Bot API `setWebhook` method with that URL and the same `TELEGRAM_WEBHOOK_SECRET` as `secret_token`. Keep the bot token in a secure terminal or secret manager; do not paste it into source control.
+It supplies the server-side `TELEGRAM_WEBHOOK_SECRET` as Telegram's `secret_token`, accepts message updates only, and preserves pending updates. No bot token is exposed to the browser or required from the user during setup. Check the API startup logs for `Telegram webhook registration confirmed.`
 
 ## Pair a wallet
 
