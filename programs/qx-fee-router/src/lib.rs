@@ -54,18 +54,21 @@ pub mod qx_fee_router {
         );
 
         let fee_wallet_before = ctx.accounts.fee_wallet.lamports();
-        let state = &mut ctx.accounts.vault_state;
-        if state.vault == Pubkey::default() {
-            state.vault = ctx.accounts.vault.key();
-            state.next_nonce = 0;
-        }
-        require_keys_eq!(
-            state.vault,
-            ctx.accounts.vault.key(),
-            RouterError::WrongVault
-        );
+        let expected_nonce = {
+            let state = &ctx.accounts.vault_state;
+            if state.vault == Pubkey::default() {
+                0
+            } else {
+                require_keys_eq!(
+                    state.vault,
+                    ctx.accounts.vault.key(),
+                    RouterError::WrongVault
+                );
+                state.next_nonce
+            }
+        };
         require!(
-            request.nonce == state.next_nonce,
+            request.nonce == expected_nonce,
             RouterError::NonceMismatch
         );
         let input_ata_before_create = ctx.accounts.input_token_account.to_account_info();
