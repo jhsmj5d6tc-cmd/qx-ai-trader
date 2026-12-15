@@ -126,7 +126,10 @@ mod tests {
 
     #[test]
     fn sol_input_fee_is_charged_on_gross_and_net_is_wrapped() {
-        assert_eq!(split_sol_input_amount(1_000_000_000).unwrap(), (5_000_000, 995_000_000));
+        assert_eq!(
+            split_sol_input_amount(1_000_000_000).unwrap(),
+            (5_000_000, 995_000_000)
+        );
         assert_eq!(split_sol_input_amount(199).unwrap(), (0, 199));
         assert!(split_sol_input_amount(0).is_err());
     }
