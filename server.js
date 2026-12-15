@@ -2779,7 +2779,7 @@ function verifySolanaOrderSignature(signedBytes, originalBytes, walletAddress) {
   return signed;
 }
 app.post('/api/solana/order', requireWalletSession, async (req, res) => {
-  if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Wallet-approved Solana execution is disabled until the UI and end-to-end checks are complete.' });
+  if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Wallet-approved Solana execution is disabled until QX fee settlement, wallet integration, and end-to-end checks are complete.' });
   const { inputMint, outputMint, amount, taker } = req.body || {};
   if (!sessionOwnsNetworkWallet(req, 'solana', taker)) {
     return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
