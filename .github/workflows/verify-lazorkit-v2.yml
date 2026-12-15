@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/verify-lazorkit-v2.yml"
       - "scripts/verify-lazorkit-v2-devnet.js"
+      - "scripts/inspect-lazorkit-v2-mainnet.js"
       - "solana-lazorkit-verifier.js"
   workflow_dispatch:
 
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   reproducible-devnet-build-and-verify:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -23,26 +24,45 @@ jobs:
           node-version: 20
       - name: Install QX read-only verifier dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Install pinned Solana SBF toolchain
+      - name: Read vendor-pinned SBF toolchain
+        working-directory: vendor/lazorkit-protocol
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v3.0.4/install)"
+          . scripts/sbf-toolchain.sh
+          echo "SBF_AGAVE_RELEASE=$SBF_AGAVE_RELEASE" >> "$GITHUB_ENV"
+          echo "SBF_PLATFORM_TOOLS_VERSION=$SBF_PLATFORM_TOOLS_VERSION" >> "$GITHUB_ENV"
+          test "$(sbf_host)" = "$SBF_RELEASE_HOST"
+      - name: Install exact vendor-pinned Agave toolchain
+        run: |
+          sh -c "$(curl -sSfL \"https://release.anza.xyz/$SBF_AGAVE_RELEASE/install\")"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - name: Fetch exact commercial LazorKit source commit
         run: |
           git clone https://github.com/lazor-kit/lazorkit-protocol.git vendor/lazorkit-protocol
           git -C vendor/lazorkit-protocol checkout 78c85f397beaccdb0b2f0d3441972ca499b4722d
           test "$(git -C vendor/lazorkit-protocol rev-parse HEAD)" = "78c85f397beaccdb0b2f0d3441972ca499b4722d"
-      - name: Build exact pinned LazorKit V2 Devnet program
+      - name: Check exact cargo-build-sbf version
         working-directory: vendor/lazorkit-protocol
-        run: cargo build-sbf --manifest-path program/Cargo.toml --features devnet
+        run: |
+          . scripts/sbf-toolchain.sh
+          sbf_toolchain_check strict
+      - name: Build exact pinned LazorKit V2 Devnet release binary
+        working-directory: vendor/lazorkit-protocol
+        run: |
+          . scripts/sbf-toolchain.sh
+          sbf_release_env cargo build-sbf --manifest-path program/Cargo.toml --features devnet --tools-version "$SBF_PLATFORM_TOOLS_VERSION" --arch v0
+          ./scripts/assert-sbpf-v0.sh target/deploy/lazorkit_program.so
       - name: Hash reproducible ELF
         id: elf
         working-directory: vendor/lazorkit-protocol
         run: |
           test -s target/deploy/lazorkit_program.so
-          HASH="$(sha256sum target/deploy/lazorkit_program.so | cut -d ' ' -f 1)"
+          HASH="$(shasum -a 256 target/deploy/lazorkit_program.so | cut -d ' ' -f 1)"
+          SIZE="$(stat -f %z target/deploy/lazorkit_program.so)"
+          EXPECTED="$(awk '$1 == \"devnet\" { print $3 }' scripts/release-hashes.txt)"
+          test "$SIZE" = "152864"
+          test "$HASH" = "$EXPECTED"
           echo "sha256=$HASH" >> "$GITHUB_OUTPUT"
-          echo "Pinned source ELF SHA-256: $HASH"
+          echo "Pinned source ELF SHA-256: $HASH ($SIZE bytes); matches vendor release-hashes.txt"
       - name: Compare deployed Devnet ProgramData bytes with pinned-source ELF
         env:
           LAZORKIT_EXPECTED_PROGRAMDATA_SHA256: ${{ steps.elf.outputs.sha256 }}
