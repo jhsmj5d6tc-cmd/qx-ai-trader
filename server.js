@@ -761,7 +761,7 @@ const MARKET_SCAN_CONFIG = Object.freeze({
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
 let liveMarketFeedTimer = null;
-const LIVE_MARKET_FEED_INTERVAL_MS = 3000;
+const LIVE_MARKET_FEED_INTERVAL_MS = 30000;
 async function runLiveMarketFeedCycle() {
   if (marketScanInFlight) return;
   marketScanInFlight = performMarketScan();
@@ -1214,7 +1214,7 @@ app.get('/api/market/status', (_req, res) => {
 // Public status endpoint returns aggregate scan statistics only. The actual
 // candidate list remains in process memory and is never sent to the browser.
 app.get('/api/market/scan', async (_req, res) => {
-  if (marketScanCache.data && Date.now() - marketScanCache.at < 3000) {
+  if (marketScanCache.data && Date.now() - marketScanCache.at < 30000) {
     return res.json({ ...marketScanSummary(marketScanCache.data), cached: true });
   }
   if (marketScanInFlight) {
@@ -1825,7 +1825,7 @@ async function runPaperAutoCycle(session, engine) {
       return;
     }
     let scan = marketScanCache.data;
-    if (!scan || Date.now() - marketScanCache.at > 3000) {
+    if (!scan || Date.now() - marketScanCache.at > 60000) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
         marketScanInFlight = performMarketScan();
@@ -2029,7 +2029,6 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
   try {
     if (req.query.view === 'dashboard') {
       const loaded = await loadPaperAccount(req);
-      if (loaded.state.botEnabled && loaded.state.status === 'active') startPaperAutoEngine(req.walletSession);
       const account = paperTrading.snapshot(loaded.state);
       return res.json({
         ...account,
@@ -2040,7 +2039,6 @@ app.get('/api/paper/account', requireWalletSession, async (req, res) => {
     }
     const account = await refreshPaperAccountMarks(req);
     const loaded = await loadPaperAccount(req);
-    if (loaded.state.botEnabled && loaded.state.status === 'active') startPaperAutoEngine(req.walletSession);
     return res.json({ ...account, totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 });
   } catch (error) {
     console.error('Paper account load failed:', error.message);
