@@ -128,6 +128,7 @@ const PORT = Number(process.env.PORT || 3000);
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
+const MANUAL_SOLANA_SWAP_ENABLED = process.env.MANUAL_SOLANA_SWAP_ENABLED === 'true';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-sol';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
@@ -657,7 +658,7 @@ app.get('/api/status', (_req, res) => {
     aiAutomaticAnalysisEnabled: Boolean(OPENAI_API_KEY && aiBudgetConfigured()),
     serverSideSigningEnabled: false, serverSideBroadcastEnabled: false, walletConnection: true, walletSignatureAuthEnabled: true, walletSessionHours: 12, delegatedTradingAuthorizationEnabled: false, balanceReading: true,
     networks: ['Solana', 'BNB Chain'],
-    solanaSwapBuildReady: false, manualSolanaSwapEnabled: false,
+    solanaSwapBuildReady: false, manualSolanaSwapEnabled: MANUAL_SOLANA_SWAP_ENABLED,
     solanaDryRunIntentRecordingEnabled: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY && OWNER_FEE_WALLETS.solana),
     bscSwapBuildReady: false, bscLiveTradingEnabled: false,
     notice: 'Internal market discovery and AI analysis only. Token details are hidden; live order execution is disabled on both networks.'
@@ -2778,6 +2779,7 @@ function verifySolanaOrderSignature(signedBytes, originalBytes, walletAddress) {
   return signed;
 }
 app.post('/api/solana/order', requireWalletSession, async (req, res) => {
+  if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED', message: 'Wallet-approved Solana execution is disabled until the UI and end-to-end checks are complete.' });
   const { inputMint, outputMint, amount, taker } = req.body || {};
   if (!sessionOwnsNetworkWallet(req, 'solana', taker)) {
     return res.status(403).json({ error: 'WALLET_SESSION_ADDRESS_MISMATCH' });
@@ -2832,14 +2834,14 @@ app.post('/api/solana/order', requireWalletSession, async (req, res) => {
       feeMint: order.feeMint || null,
       platformFee: order.platformFee || null,
       expiresAt: new Date(Date.now() + SOLANA_ORDER_TTL_MS).toISOString(),
-      requiresWalletSignature: true,
-      realTradingEnabled: false
+      requiresWalletSignature: true
     });
   } catch (error) {
     return res.status(502).json({ error: 'SOLANA_ORDER_UNAVAILABLE', message: error.message });
   }
 });
 app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
+  if (!MANUAL_SOLANA_SWAP_ENABLED) return res.status(503).json({ error: 'LIVE_TRADING_NOT_ENABLED' });
   const { requestId, signedTransaction } = req.body || {};
   if (req.walletSession.network !== 'solana') {
     return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
@@ -2878,7 +2880,7 @@ app.post('/api/solana/execute', requireWalletSession, async (req, res) => {
     if (!upstream.ok) return res.status(502).json({ error: 'JUPITER_EXECUTE_FAILED', upstreamStatus: upstream.status, result });
     return res.status(result.status === 'Success' && Number(result.code) === 0 ? 200 : 422).json({
       ...result,
-      realTradingEnabled: false,
+      executionMode: 'wallet-approved-manual',
       message: result.status === 'Success' && Number(result.code) === 0
         ? 'Jupiter reports the wallet-signed swap was confirmed.'
         : 'Jupiter did not confirm a successful swap.'
@@ -2951,7 +2953,7 @@ app.get('/api/config/public', (_req, res) => {
       solana: { name: 'Solana Mainnet' },
       bsc: { name: 'BNB Smart Chain', chainId: 56 }
     },
-    manualSolanaSwapEnabled: false,
+    manualSolanaSwapEnabled: MANUAL_SOLANA_SWAP_ENABLED,
     serverSideSigningEnabled: false,
     bscLiveTradingEnabled: false,
     solanaBuildEndpoint: '/api/solana/build',
