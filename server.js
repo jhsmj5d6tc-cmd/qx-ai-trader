@@ -2251,48 +2251,41 @@ async function runPaperAutoCycle(session, engine) {
         error: null
       };
     });
+    // Commit all eligible buys in one versioned ledger write instead of one
+    // Supabase read/write round-trip per token. This removes the main throughput bottleneck.
     let opened = 0;
-    for (const item of quotedCandidates) {
-      const candidate = item.candidate;
-      const quote = item.quote;
-      if (!quote) {
-        engine.lastAction = 'SKIP_ENTRY_NO_QUOTE:' + candidate.tokenAddress.slice(0, 8);
-        engine.lastError = item.error || 'PAPER_QUOTE_UNAVAILABLE';
-        continue;
-      }
-      let order;
-      try {
-        order = await updatePaperAccount(req, state => {
-        if (engine.stopped || state.botEnabled !== true || state.status !== 'active') {
-          throw Object.assign(new Error('PAPER_ACCOUNT_STOPPED'), { code: 'PAPER_ACCOUNT_STOPPED' });
-        }
-        if (state.positions && state.positions[candidate.tokenAddress]) return { noSave: true, value: { skipped: 'POSITION_ALREADY_OPEN' } };
-        if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) return { noSave: true, value: { skipped: 'MAX_OPEN_POSITIONS_REACHED' } };
+    let skipped = 0;
+    let lastEntryError = null;
+    const batchResult = await updatePaperAccount(req, state => {
+      for (const item of quotedCandidates) {
+        const candidate = item.candidate;
+        const quote = item.quote;
+        if (!quote) { skipped++; lastEntryError = item.error || 'PAPER_QUOTE_UNAVAILABLE'; continue; }
+        if (engine.stopped || state.botEnabled !== true || state.status !== 'active') break;
+        if (state.positions && state.positions[candidate.tokenAddress]) { skipped++; continue; }
+        if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) break;
         const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
-        // PAPER mode supports cent-sized orders. Keep the 10% equity/cash
-        // ceiling intact, but do not block trading merely because the available
-        // 10% slice is below one dollar.
-        if (!(notionalUsd >= 0.01)) return { noSave: true, value: { skipped: 'INSUFFICIENT_VIRTUAL_CASH' } };
-        return paperTrading.placeOrder(state, {
-          asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
-          notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
-        });
-      });
-      } catch (orderError) {
-        engine.lastAction = 'SKIP_ENTRY_ORDER_ERROR:' + candidate.tokenAddress.slice(0, 8);
-        engine.lastError = String(orderError && (orderError.code || orderError.message) || 'PAPER_ORDER_FAILED').slice(0, 120);
-        if (orderError && orderError.code === 'PAPER_ACCOUNT_STOPPED') break;
-        continue;
+        if (!(notionalUsd >= 0.01)) break;
+        try {
+          const order = paperTrading.placeOrder(state, {
+            asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
+            notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
+          });
+          if (order && !order.skipped) {
+            opened++;
+            engine.lastOrderId = order && order.order && order.order.id;
+          } else { skipped++; }
+        } catch (orderError) {
+          skipped++;
+          lastEntryError = String(orderError && (orderError.code || orderError.message) || 'PAPER_ORDER_FAILED').slice(0, 120);
+        }
       }
-      if (order && order.skipped) {
-        engine.lastAction = order.skipped;
-        if (order.skipped === 'INSUFFICIENT_VIRTUAL_CASH' || order.skipped === 'MAX_OPEN_POSITIONS_REACHED') break;
-        continue;
-      }
-      opened++;
-      engine.lastOrderId = order && order.order && order.order.id;
-    }
-    engine.lastAction = opened ? 'MULTI_BUY_FILLED_PAPER:' + opened : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET');
+      return { value: { opened, skipped, lastEntryError } };
+    });
+    opened = Number(batchResult && batchResult.opened || opened);
+    if (batchResult && batchResult.lastEntryError) engine.lastError = batchResult.lastEntryError;
+    engine.lastAction = opened ? 'MULTI_BUY_FILLED_PAPER:' + opened :
+      (skipped ? 'CANDIDATES_SKIPPED:' + skipped : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET'));
     engine.lastDecisionAt = new Date().toISOString();
   } catch (error) {
     engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
