@@ -69,3 +69,29 @@ Upstream references:
 The upstream mainnet checklist still has the V2 external audit gate unchecked,
 including the fee layer, and Phase A deployment is not a QX release approval.
 Keep this integration Devnet-only.
+
+
+## Session policy shape for the first SOL-denominated release
+
+For the intended nesting (LazorKit Execute -> QX router -> Jupiter), the
+LazorKit session's program allowlist should name **the QX router only**:
+Jupiter is invoked by the router, not as a direct compact instruction in the
+LazorKit Execute payload. The router must hard-code/validate the Jupiter program
+ID and its exact supported CPI format itself.
+
+The session also needs narrowly bounded asset actions for every asset that may
+leave the vault:
+- SOL-input route: a SOL spending action with per-transaction and total/window
+  caps appropriate to the owner's selected budget.
+- Token-input route: Token spending actions naming that exact input mint, with
+  per-transaction and total/window caps.
+- SOL-output route: no token-output spending permission should be granted
+  merely because the swap receives SOL; only the input asset needs outflow
+  permission. The router validates the output mint and measures actual output.
+- Token-to-token routes remain excluded from the initial release until their
+  fee denomination is explicitly specified.
+
+No policy action is a substitute for router validation. The program allowlist
+does not validate CPI instruction bytes, account order, fee recipient, or route
+destination. Never grant an unrestricted session or whitelist System Program
+to collect the QX fee.
