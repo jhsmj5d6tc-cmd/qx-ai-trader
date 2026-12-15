@@ -119,6 +119,11 @@ mod tests {
     }
 
     #[test]
+    fn zero_amount_has_zero_fee() {
+        assert_eq!(calculate_qx_fee(0).unwrap(), 0);
+    }
+
+    #[test]
     fn fee_math_handles_maximum_u64_without_overflow() {
         let fee = calculate_qx_fee(u64::MAX).unwrap();
         assert_eq!(fee, ((u64::MAX as u128) * 50 / 10_000) as u64);
