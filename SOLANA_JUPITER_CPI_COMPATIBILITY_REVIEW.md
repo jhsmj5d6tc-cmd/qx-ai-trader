@@ -69,3 +69,13 @@ node scripts/capture-jupiter-v2-cpi.js
 A Jupiter API key may be supplied through `JUPITER_API_KEY`; the script also supports the documented keyless prototyping tier and deliberately spaces the two requests. The key is sent only as an HTTP header and is never written into the capture file.
 
 This utility advances evidence collection; it does not implement CPI or establish that the captured instructions are safe. The generated taker is unfunded and is not the LazorKit vault. Before router implementation, repeat the capture using a real derived Devnet vault address where the routing environment supports it, compare the actual instruction bytes/account metas, and validate the deployed Jupiter program ID and version. A production API capture is schema evidence only, not Devnet execution evidence.
+
+### Capture with a supplied vault PDA
+
+The capture utility also accepts `JUPITER_TAKER` as a **public Solana address only**. Set it to the derived Devnet vault PDA when that address is available:
+
+```bash
+JUPITER_TAKER=<derived-vault-pda> node scripts/capture-jupiter-v2-cpi.js
+```
+
+The script validates canonical base58 public-key encoding and records whether the taker came from `JUPITER_TAKER` or from its generated unfunded fallback. It accepts no secret key and still does not sign, submit, or broadcast. Note that the current utility calls Jupiter's production API; a supplied Devnet PDA therefore tests API instruction construction for that address, **not Devnet execution**. The actual router proof still requires validating the resulting accounts against the intended cluster and executing the constrained CPI flow on Devnet.
