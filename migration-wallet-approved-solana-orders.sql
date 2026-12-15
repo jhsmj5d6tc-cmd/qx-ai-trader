@@ -18,14 +18,15 @@ create table if not exists private.qx_solana_wallet_orders (
   check (expires_at > created_at)
 );
 alter table private.qx_solana_wallet_orders enable row level security;
-revoke all on table private.qx_solana_wallet_orders from public, anon, authenticated, service_role;
+revoke all on table private.qx_solana_wallet_orders from public, anon, authenticated;
+grant select, insert, update on table private.qx_solana_wallet_orders to service_role;
 create index if not exists qx_solana_wallet_orders_expiry_idx
   on private.qx_solana_wallet_orders(expires_at) where consumed_at is null;
 
 create or replace function public.qx_solana_wallet_order_create(
   p_request_id text, p_wallet text, p_original_transaction text, p_expires_at timestamptz
 ) returns boolean
-language plpgsql security definer set search_path = ''
+language plpgsql security invoker set search_path = ''
 as $function$
 begin
   if p_request_id is null or pg_catalog.length(p_request_id) not between 1 and 200
@@ -44,7 +45,7 @@ $function$;
 create or replace function public.qx_solana_wallet_order_get(
   p_request_id text, p_wallet text
 ) returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security invoker set search_path = ''
 as $function$
 declare v_order private.qx_solana_wallet_orders%rowtype;
 begin
@@ -63,7 +64,7 @@ $function$;
 create or replace function public.qx_solana_wallet_order_consume(
   p_request_id text, p_wallet text
 ) returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security invoker set search_path = ''
 as $function$
 declare v_order private.qx_solana_wallet_orders%rowtype;
 begin
