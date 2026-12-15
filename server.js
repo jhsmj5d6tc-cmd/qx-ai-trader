@@ -1814,6 +1814,14 @@ async function fetchPaperQuoteUncached(network, asset) {
     pairAddress: fallback.pairAddress, dexId: 'GeckoTerminal',
     source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
   };
+  if (network === 'solana') {
+    const jupiter = jupiterPaperPriceCache.get(asset);
+    if (jupiter && Date.now() - jupiter.at <= 15000) return {
+      asset, network, priceUsd: jupiter.priceUsd, liquidityUsd: jupiter.liquidityUsd,
+      pairAddress: null, dexId: null, source: jupiter.source,
+      blockId: jupiter.blockId, fetchedAt: new Date(jupiter.at).toISOString()
+    };
+  }
   throw Object.assign(new Error(dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'), {
     code: dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'
   });
@@ -1821,6 +1829,60 @@ async function fetchPaperQuoteUncached(network, asset) {
 const paperQuoteCache = new Map();
 const paperQuoteFailureCache = new Map();
 const paperQuoteInFlight = new Map();
+// Jupiter Price API V3 fallback cache. Batch up to 50 Solana mints per request;
+// keyless access is deliberately throttled more conservatively than the API limit.
+const jupiterPaperPriceCache = new Map();
+let jupiterPaperPriceLastRequestAt = 0;
+let jupiterPaperPriceInFlight = null;
+async function primeJupiterPaperPrices(assets) {
+  const unique = [...new Set((assets || []).filter(validSolanaAddress))].slice(0, 50);
+  const now = Date.now();
+  const missing = unique.filter(asset => {
+    const cached = jupiterPaperPriceCache.get(asset);
+    return !cached || now - cached.at > 15000;
+  });
+  if (!missing.length) return;
+  if (jupiterPaperPriceInFlight) return jupiterPaperPriceInFlight;
+  const minIntervalMs = JUPITER_API_KEY ? 1100 : 2100;
+  if (now - jupiterPaperPriceLastRequestAt < minIntervalMs) return;
+  jupiterPaperPriceLastRequestAt = now;
+  jupiterPaperPriceInFlight = (async () => {
+    const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
+    if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
+    const url = 'https://api.jup.ag/price/v3?ids=' + encodeURIComponent(missing.join(','));
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+    if (response.status === 429) throw new Error('JUPITER_PRICE_RATE_LIMITED');
+    if (!response.ok) throw new Error('JUPITER_PRICE_UNAVAILABLE');
+    const payload = await response.json().catch(() => ({}));
+    const fetchedAt = Date.now();
+    for (const asset of missing) {
+      const item = payload && payload[asset];
+      const priceUsd = Number(item && item.usdPrice);
+      const liquidityUsd = Number(item && item.liquidity);
+      const priceAt = Date.parse(item && item.createdAt || '');
+      // Reject absent, non-positive, stale, or thin-liquidity prices.
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 ||
+          !Number.isFinite(liquidityUsd) || liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+          !Number.isFinite(priceAt) || fetchedAt - priceAt > 120000 || priceAt > fetchedAt + 30000) {
+        jupiterPaperPriceCache.delete(asset);
+        continue;
+      }
+      jupiterPaperPriceCache.set(asset, {
+        at: fetchedAt, priceUsd, liquidityUsd,
+        blockId: Number.isFinite(Number(item.blockId)) ? Number(item.blockId) : null,
+        source: 'Jupiter Price API V3'
+      });
+    }
+    if (jupiterPaperPriceCache.size > 500) {
+      for (const [asset, item] of jupiterPaperPriceCache) {
+        if (fetchedAt - item.at > 60000) jupiterPaperPriceCache.delete(asset);
+      }
+    }
+  })().catch(error => {
+    console.warn('Jupiter paper price fallback unavailable:', String(error && error.message || error).slice(0, 100));
+  }).finally(() => { jupiterPaperPriceInFlight = null; });
+  return jupiterPaperPriceInFlight;
+}
 async function fetchPaperQuote(network, asset) {
   const key = network + ':' + asset.toLowerCase();
   const now = Date.now();
@@ -2049,6 +2111,11 @@ async function runPaperAutoCycle(session, engine) {
     // Open several independent positions in one engine cycle. Existing positions
     // remain open; every buy is separately checked against current cash/equity
     // and the hard 10% per-order cap.
+    // Prime one batched Jupiter price request for Solana candidates before
+    // per-token quote fallbacks. This avoids N provider requests in one cycle.
+    if (session.network === 'solana') {
+      await primeJupiterPaperPrices(candidates.map(candidate => candidate.tokenAddress));
+    }
     // Fetch quotes concurrently so one slow token endpoint does not serialize the scan.
     const quotedCandidates = await Promise.all(candidates.map(async candidate => {
       try {
