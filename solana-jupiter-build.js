@@ -76,7 +76,14 @@ function makeInstructions(build, taker, nativeFee, feePlacement) {
   // These programs must never appear as top-level Jupiter swap instructions:
   // they can create accounts, violating the explicit no-ATA/no-wSOL policy.
   const swapProgram = swap.programId.toBase58();
-  if (swapProgram === SystemProgram.programId.toBase58() || swapProgram === ASSOCIATED_TOKEN_PROGRAM) {
+  const forbiddenAccountPrograms = new Set([
+    SystemProgram.programId.toBase58(),
+    ASSOCIATED_TOKEN_PROGRAM
+  ]);
+  if (forbiddenAccountPrograms.has(swapProgram) ||
+      swap.keys.some(key => forbiddenAccountPrograms.has(key.pubkey.toBase58()))) {
+    // CPI program IDs are passed as account metas. Reject them too: checking
+    // only the top-level program would miss a Jupiter CPI into System/ATA.
     fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
   }
   const fee = validateNativeFee(nativeFee, taker, feePlacement);
