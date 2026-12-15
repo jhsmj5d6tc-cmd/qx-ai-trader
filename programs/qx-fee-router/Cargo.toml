@@ -25,3 +25,4 @@ idl-build = ["anchor-lang/idl-build"]
 anchor-lang = { version = "=1.2.1", features = ["init-if-needed"] }
 
 [dev-dependencies]
+sha2 = "0.10.9"
