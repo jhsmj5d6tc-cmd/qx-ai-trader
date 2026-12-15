@@ -531,17 +531,18 @@ mod tests {
     #[test]
     fn consuming_session_spend_advances_nonce_and_cumulative_budget() {
         let mut vault = active_vault();
-        assert!(consume_session_spend(&mut vault, vault.session_key, 400, 7, 500).is_ok());
+        let session_key = vault.session_key;
+        assert!(consume_session_spend(&mut vault, session_key, 400, 7, 500).is_ok());
         assert_eq!(vault.total_spent, 1_400);
         assert_eq!(vault.next_nonce, 8);
 
         // Replaying the same authorization must fail without mutating state.
-        assert!(consume_session_spend(&mut vault, vault.session_key, 1, 7, 500).is_err());
+        assert!(consume_session_spend(&mut vault, session_key, 1, 7, 500).is_err());
         assert_eq!(vault.total_spent, 1_400);
         assert_eq!(vault.next_nonce, 8);
 
         // A valid nonce cannot push the aggregate spend above its cap.
-        assert!(consume_session_spend(&mut vault, vault.session_key, 101, 8, 500).is_err());
+        assert!(consume_session_spend(&mut vault, session_key, 101, 8, 500).is_err());
         assert_eq!(vault.total_spent, 1_400);
         assert_eq!(vault.next_nonce, 8);
     }
