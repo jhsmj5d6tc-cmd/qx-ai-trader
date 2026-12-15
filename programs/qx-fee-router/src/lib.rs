@@ -170,7 +170,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn swap_request_rejects_invalid_bounds_and_expired_routes() {
         let valid = SwapRequest {
             input_mint: Pubkey::new_unique(),
@@ -197,6 +196,7 @@ mod tests {
         assert!(validate_swap_request(&bad, 500).is_err());
     }
 
+    #[test]
     fn instruction_is_fail_closed() {
         // ExecutionNotImplemented is the only behavior exposed by the current
         // on-chain entrypoint; the scaffold cannot move funds.
