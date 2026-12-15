@@ -59,8 +59,15 @@ pub mod qx_fee_router {
             state.vault = ctx.accounts.vault.key();
             state.next_nonce = 0;
         }
-        require_keys_eq!(state.vault, ctx.accounts.vault.key(), RouterError::WrongVault);
-        require!(request.nonce == state.next_nonce, RouterError::NonceMismatch);
+        require_keys_eq!(
+            state.vault,
+            ctx.accounts.vault.key(),
+            RouterError::WrongVault
+        );
+        require!(
+            request.nonce == state.next_nonce,
+            RouterError::NonceMismatch
+        );
         let input_ata_before_create = ctx.accounts.input_token_account.to_account_info();
         let output_ata_before_create = ctx.accounts.output_token_account.to_account_info();
 
@@ -211,9 +218,15 @@ pub mod qx_fee_router {
 
         // A nonzero prior output balance is preserved; only the output delta is charged.
         if !sol_is_input {
-            require!(input_before >= swap_input, RouterError::UnexpectedInputDebit);
+            require!(
+                input_before >= swap_input,
+                RouterError::UnexpectedInputDebit
+            );
         }
-        state.next_nonce = state.next_nonce.checked_add(1).ok_or(RouterError::ArithmeticOverflow)?;
+        state.next_nonce = state
+            .next_nonce
+            .checked_add(1)
+            .ok_or(RouterError::ArithmeticOverflow)?;
         Ok(())
     }
 }
