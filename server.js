@@ -1388,7 +1388,7 @@ async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) 
     if (!scan || (!scanOverride && Date.now() - marketScanCache.at > 30000)) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
-        marketScanInFlight = performMarketScan();
+        marketScanInFlight = performMarketScanWithBackoff();
         try {
           scan = await marketScanInFlight;
           marketScanCache = { at: Date.now(), data: scan };
