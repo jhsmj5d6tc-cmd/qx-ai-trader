@@ -43,10 +43,16 @@ pub mod qx_vault {
     pub fn withdraw_sol(ctx: Context<OwnerVault>, lamports: u64) -> Result<()> {
         require!(lamports > 0, VaultError::ZeroAmount);
         let rent_floor = Rent::get()?.minimum_balance(0);
-        let available = ctx.accounts.vault_authority.lamports()
+        let available = ctx
+            .accounts
+            .vault_authority
+            .lamports()
             .checked_sub(rent_floor)
             .ok_or(VaultError::InsufficientAvailableBalance)?;
-        require!(lamports <= available, VaultError::InsufficientAvailableBalance);
+        require!(
+            lamports <= available,
+            VaultError::InsufficientAvailableBalance
+        );
 
         let bump = [ctx.accounts.vault.authority_bump];
         let owner_key = ctx.accounts.owner.key();
@@ -73,14 +79,20 @@ pub mod qx_vault {
         max_total_spend: u64,
     ) -> Result<()> {
         let now = Clock::get()?.slot;
-        require!(session_key != Pubkey::default(), VaultError::InvalidSessionKey);
+        require!(
+            session_key != Pubkey::default(),
+            VaultError::InvalidSessionKey
+        );
         require!(expiry_slot > now, VaultError::InvalidSessionExpiry);
         require!(
             expiry_slot <= now.saturating_add(MAX_SESSION_LIFETIME_SLOTS),
             VaultError::SessionLifetimeTooLong
         );
         require!(max_per_trade > 0, VaultError::InvalidSpendLimit);
-        require!(max_total_spend >= max_per_trade, VaultError::InvalidSpendLimit);
+        require!(
+            max_total_spend >= max_per_trade,
+            VaultError::InvalidSpendLimit
+        );
 
         let vault = &mut ctx.accounts.vault;
         vault.session_key = session_key;
@@ -176,13 +188,23 @@ pub fn validate_session_spend(
 ) -> Result<()> {
     require!(vault.session_active, VaultError::SessionRevoked);
     require_keys_eq!(signer, vault.session_key, VaultError::InvalidSessionSigner);
-    require!(current_slot <= vault.session_expiry_slot, VaultError::SessionExpired);
+    require!(
+        current_slot <= vault.session_expiry_slot,
+        VaultError::SessionExpired
+    );
     require!(nonce == vault.next_nonce, VaultError::NonceMismatch);
-    require!(amount > 0 && amount <= vault.max_per_trade, VaultError::PerTradeLimitExceeded);
-    let new_total = vault.total_spent
+    require!(
+        amount > 0 && amount <= vault.max_per_trade,
+        VaultError::PerTradeLimitExceeded
+    );
+    let new_total = vault
+        .total_spent
         .checked_add(amount)
         .ok_or(VaultError::ArithmeticOverflow)?;
-    require!(new_total <= vault.max_total_spend, VaultError::AggregateLimitExceeded);
+    require!(
+        new_total <= vault.max_total_spend,
+        VaultError::AggregateLimitExceeded
+    );
     Ok(())
 }
 
