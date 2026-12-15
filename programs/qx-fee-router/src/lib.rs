@@ -92,6 +92,7 @@ pub mod qx_fee_router {
             &request.input_mint,
             &ctx.accounts.vault.key(),
         )?;
+        validate_sol_input_ata_balance(sol_is_input, input_before)?;
 
         let (fee, swap_input) = if sol_is_input {
             let (fee, net) = split_sol_input_amount(request.max_input)?;
@@ -306,6 +307,17 @@ pub fn validate_swap_request(request: &SwapRequest, current_slot: u64) -> Result
     require!(
         !request.jupiter_data.is_empty(),
         RouterError::MissingJupiterInstruction
+    );
+    Ok(())
+}
+
+/// The SOL-input wSOL ATA is closed at the end of the swap. Refuse to
+/// close an ATA containing pre-existing wSOL so a user's prior balance cannot
+/// make the bot fail or be swept into the temporary wrap/unwrap lifecycle.
+pub fn validate_sol_input_ata_balance(sol_is_input: bool, existing_balance: u64) -> Result<()> {
+    require!(
+        !sol_is_input || existing_balance == 0,
+        RouterError::WrappedSolInputAtaNotEmpty
     );
     Ok(())
 }
@@ -929,6 +941,8 @@ pub enum RouterError {
     RouteHashMismatch,
     #[msg("The fee recipient did not receive the exact QX fee.")]
     FeeSettlementMismatch,
+    #[msg("SOL-input execution requires an empty wSOL input ATA; existing wSOL is preserved.")]
+    WrappedSolInputAtaNotEmpty,
     #[msg("The swap nonce is stale or has already been used.")]
     NonceMismatch,
 }
@@ -975,6 +989,13 @@ mod tests {
         data.push(0);
         data.push(1);
         data
+    }
+
+    #[test]
+    fn sol_input_rejects_preexisting_wsol_but_token_input_is_unaffected() {
+        assert!(validate_sol_input_ata_balance(true, 0).is_ok());
+        assert!(validate_sol_input_ata_balance(true, 1).is_err());
+        assert!(validate_sol_input_ata_balance(false, 1_000).is_ok());
     }
 
     #[test]
