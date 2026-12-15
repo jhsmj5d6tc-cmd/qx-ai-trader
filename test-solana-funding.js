@@ -37,6 +37,6 @@ test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedS
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'wrong-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject recipient mismatch');
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: tx, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000001' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject amount mismatch');
 
-console.log('solana-funding tests passed:', passed);
-
 test(() => assert.throws(() => verifyFundingReceipt({ transaction: { ...tx, transaction: { ...tx.transaction, message: { instructions: [...tx.transaction.message.instructions, { program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } } }] } } }, expectedSignature: 'sig-test', expectedSender: 'phantom-user', expectedRecipient: 'qx-wallet', expectedLamports: '500000000' }), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }), 'reject additional System Program transfer');
+
+console.log('solana-funding tests passed:', passed);
