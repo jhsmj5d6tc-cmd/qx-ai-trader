@@ -34,7 +34,7 @@ pub mod qx_fee_router {
     /// Devnet prototype: supports only a single-hop Jupiter route_v2 through
     /// RaydiumV2, classic SPL Token accounts, and SOL <-> one SPL token.
     /// The parent LazorKit Execute must supply its verified vault PDA as signer.
-    pub fn execute_swap(ctx: Context<ExecuteSwap>, request: SwapRequest) -> Result<()> {
+    pub fn execute_swap<'info>(ctx: Context<'info, ExecuteSwap<'info>>, request: SwapRequest) -> Result<()> {
         let clock = Clock::get()?;
         validate_swap_request(&request, clock.slot)?;
 
