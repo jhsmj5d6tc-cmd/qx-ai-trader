@@ -74,7 +74,7 @@
 <script>
 
 (()=>{'use strict';
-const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
@@ -169,7 +169,8 @@ function bytesToBase64(bytes){
 }
 function updateManualSwapControls(){
  const n=selectedNetwork(),w=connected.solana;
- $('manualSwapBtn').disabled=!(n==='solana'&&w&&authTokens.solana&&typeof w.provider.signTransaction==='function');
+ $('manualSwapBtn').disabled=!(manualSwapServerEnabled&&n==='solana'&&w&&authTokens.solana&&typeof w.provider.signTransaction==='function');
+ if(!manualSwapServerEnabled)$('manualSwapMessage').textContent='LIVE SWAPS DISABLED · The wallet-signing flow is staged but remains locked until server and end-to-end verification are complete.';
 }
 async function manualWalletSwap(){
  const wallet=connected.solana;
@@ -349,7 +350,7 @@ $('paperToggleBtn').addEventListener('click',async()=>{
 });
 async function checkBackend(){
  const state=$('systemState');
- try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
+ try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');manualSwapServerEnabled=Boolean(data.manualSolanaSwapEnabled);updateManualSwapControls();state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
  catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
 }
 checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
