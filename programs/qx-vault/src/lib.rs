@@ -479,27 +479,15 @@ mod tests {
         assert!(validate_session_spend(&vault, Pubkey::new_unique(), 1, 7, 500).is_err());
 
         // The separately approved sell-only recovery permission remains usable.
-        assert!(validate_recovery_sell(
-            &vault,
-            vault.recovery_key,
-            mint,
-            1,
-            100,
-            &allowed,
-            500
-        ).is_ok());
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &allowed, 500).is_ok()
+        );
 
         // Owner revocation or expiry independently disables recovery.
         vault.recovery_active = false;
-        assert!(validate_recovery_sell(
-            &vault,
-            vault.recovery_key,
-            mint,
-            1,
-            100,
-            &allowed,
-            500
-        ).is_err());
+        assert!(
+            validate_recovery_sell(&vault, vault.recovery_key, mint, 1, 100, &allowed, 500).is_err()
+        );
     }
 
     #[test]
