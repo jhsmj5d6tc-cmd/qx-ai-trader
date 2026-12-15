@@ -664,7 +664,8 @@ async function verifySolanaFeeTokenAccount(accountAddress, expectedMint) {
   if (mintBytes.length !== 32 || ownerBytes.length !== 32) throw new Error('INVALID_SOLANA_ADDRESS_BYTES');
   if (!raw.subarray(0, 32).equals(mintBytes)) throw new Error('FEE_TOKEN_ACCOUNT_MINT_MISMATCH');
   if (!raw.subarray(32, 64).equals(ownerBytes)) throw new Error('FEE_TOKEN_ACCOUNT_OWNER_MISMATCH');
-  if (raw[108] !== 1 && raw[108] !== 2) throw new Error('FEE_TOKEN_ACCOUNT_NOT_INITIALIZED');
+  // State 2 is frozen: it cannot receive the platform fee. Only state 1 is usable.
+  if (raw[108] !== 1) throw new Error(raw[108] === 2 ? 'FEE_TOKEN_ACCOUNT_FROZEN' : 'FEE_TOKEN_ACCOUNT_NOT_INITIALIZED');
   return { account: accountAddress, mint: expectedMint, owner: OWNER_FEE_WALLETS.solana, tokenProgram: value.owner };
 }
 
