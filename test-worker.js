@@ -27,7 +27,28 @@ function makeSession(key, network = 'solana') {
     secret_ciphertext: encrypted.ciphertext,
     secret_iv: encrypted.iv,
     secret_auth_tag: encrypted.authTag,
-    platform_fee_bps: 50
+    platform_fee_bps: 50,
+    wallet_address: '11111111111111111111111111111111'
+  };
+}
+
+function makeQuoteMetadata(overrides = {}) {
+  const now = Date.now();
+  return {
+    provider: 'raydium',
+    cluster: 'devnet',
+    swapType: 'BaseIn',
+    wallet: '11111111111111111111111111111111',
+    inputMint: 'So11111111111111111111111111111111111111112',
+    outputMint: '11111111111111111111111111111111',
+    inputAmount: '1000000',
+    outputAmount: '2000000',
+    minimumOutputAmount: '1980000',
+    slippageBps: 50,
+    routePlan: [{ poolId: '11111111111111111111111111111111' }],
+    quotedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 20000).toISOString(),
+    ...overrides
   };
 }
 
@@ -220,7 +241,8 @@ async function main() {
   const markerResult = await markerWorker.processJob({
     id: 'job-marker',
     sessionId: 'session-marker',
-    network: 'solana'
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata()
   });
 
   test(markerResult.status === 'failed', 'Rejected marker must fail safely');
@@ -229,6 +251,28 @@ async function main() {
     markerCalls.includes('qx_execution_job_finish'),
     'Pre-broadcast failure must be recorded'
   );
+
+  // Stale quote metadata must fail before the signer is called.
+  let staleSignCalled = false;
+  const staleWorker = createWorker({
+    rpc: markerRpc,
+    adapters: { solana: makeAdapter({ prepareAndSign: async () => {
+      staleSignCalled = true;
+      throw new Error('Signer must not run for stale quote');
+    }})},
+    encryptionKeys: { '1': key },
+    txEncryptionKey: key,
+    workerId: 'qx-worker-test-stale-quote',
+    logger: { error() {} }
+  });
+  const staleResult = await staleWorker.processJob({
+    id: 'job-stale-quote',
+    sessionId: 'session-stale-quote',
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+  });
+  test(staleResult.status === 'failed' && !staleSignCalled,
+    'Stale quote metadata must be rejected before signing');
 
   // 6. Broadcast error: worker must not mark transaction failed
   const broadcastCalls = [];
@@ -275,7 +319,8 @@ async function main() {
   const broadcastResult = await broadcastWorker.processJob({
     id: 'job-broadcast',
     sessionId: 'session-broadcast',
-    network: 'solana'
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata()
   });
 
   test(
