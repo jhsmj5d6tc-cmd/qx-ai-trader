@@ -525,8 +525,8 @@ app.post('/api/trading-authorization/verify', requireWalletSession, async (req, 
       p_budget_usd: c.budgetUsd,
       p_max_trade_usd: c.maxTradeUsd,
       p_risk_profile: c.riskProfile,
-      // Legacy DB column only: full budget preserves compatibility; no separate daily-loss stop is configured.
-      p_max_daily_loss_usd: c.budgetUsd,
+      // Keep the legacy daily-loss column conservative and aligned with the fixed per-trade ceiling.
+      p_max_daily_loss_usd: Math.min(c.budgetUsd, c.maxTradeUsd),
       p_max_slippage_bps: c.maxSlippageBps,
       p_stop_loss_pct: c.stopLossPct,
       p_take_profit_pct: c.takeProfitPct,
