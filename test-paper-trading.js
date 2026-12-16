@@ -153,8 +153,8 @@ for (const signature of [
   'qx_paper_engine_release(text,text,uuid)',
   'qx_paper_enabled_accounts()'
 ]) {
-  assert.ok(paperSql.includes('revoke all on function public.' + signature + ' from public,anon,authenticated;'), 'browser roles cannot call ' + signature);
-  assert.ok(paperSql.includes('grant execute on function public.' + signature + ' to service_role;'), 'only service_role can call ' + signature);
+  assert.ok(paperSql.includes('revoke all on function public.' + signature + '\n  from public,anon,authenticated;'), 'browser roles cannot call ' + signature);
+  assert.ok(paperSql.includes('grant execute on function public.' + signature + '\n  to service_role;'), 'only service_role can call ' + signature);
 }
 
 passed++;
