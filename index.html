@@ -331,6 +331,10 @@ async function revokeAuthorization(){
  try{$('revokeBtn').disabled=true;$('authorizationMessage').textContent='Revoking authorization…';
   const r=await fetch(apiUrl('/api/trading-authorization/revoke'),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Revocation failed');
   $('authorizationMessage').textContent='Authorization revoked. No further autonomous trading authorization is active.';
+  if(n==='solana'){
+   await fetch(apiUrl('/api/managed-trading/control'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({state:'stopped'})}).catch(()=>null);
+   await refreshManagedTradingStatus();
+  }
  }catch(e){$('authorizationMessage').textContent=e.message;$('revokeBtn').disabled=false}
 }
 $('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);$('managedTradingStartBtn').addEventListener('click',()=>setManagedTradingState('running'));$('managedTradingStopBtn').addEventListener('click',()=>setManagedTradingState('stopped'));$('managedWalletBtn').addEventListener('click',provisionManagedWallet);$('managedFundingBtn').addEventListener('click',addManagedWalletFunds);
