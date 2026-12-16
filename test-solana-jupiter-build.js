@@ -20,7 +20,7 @@ async function main(){
     lastExtendedSlotStartIndex:0,authority:undefined,addresses
   }});
   const build=makeBuild();
-  build.addressesByLookupTableAddress={[lookupKey.toBase58()]:addresses.map(x=>x.toBase58())};
+  build.addressesByLookupTableAddress={[lookupKey.toBase58()]:[addresses[0].toBase58()]};
   let lookups=0;
   const conn={...connection,async getAddressLookupTable(key,config){
     lookups++;assert.equal(key.toBase58(),lookupKey.toBase58());assert.equal(config.commitment,'confirmed');
