@@ -11,6 +11,7 @@ const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const WRAPPED_SOL_MINT = 'So11111111111111111111111111111111111111112';
+const JUPITER_V6_PROGRAM_ID = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
 const U64_MAX = 18446744073709551615n;
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 function toInstruction(value) {
@@ -190,6 +191,13 @@ function validateManagedWalletSetup(build, taker, options) {
   return Object.freeze({ setup, cleanup });
 }
 
+function assertManagedSwapProgram(build) {
+  if (!build || !build.swapInstruction ||
+      build.swapInstruction.programId !== JUPITER_V6_PROGRAM_ID) {
+    fail('JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED');
+  }
+}
+
 function makeInstructions(build, taker, nativeFee, feePlacement, managedWalletSetup = null) {
   if (!Array.isArray(build.setupInstructions) || !Array.isArray(build.otherInstructions) || !build.swapInstruction) {
     fail('JUPITER_BUILD_INSTRUCTIONS_MISSING');
@@ -205,6 +213,7 @@ function makeInstructions(build, taker, nativeFee, feePlacement, managedWalletSe
     fail('JUPITER_BUILD_ACCOUNT_SETUP_NOT_ALLOWED');
   }
 
+  if (managedWalletSetup) assertManagedSwapProgram(build);
   const swap = toInstruction(build.swapInstruction);
   const swapProgram = swap.programId.toBase58();
   const forbiddenAccountPrograms = new Set([
@@ -265,4 +274,4 @@ async function assembleAndSimulateJupiterBuild({
     lastValidBlockHeight: metadata.lastValidBlockHeight
   };
 }
-module.exports = { assembleAndSimulateJupiterBuild, validateManagedWalletSetup, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS, MAX_COMPUTE_UNITS };
+module.exports = { assembleAndSimulateJupiterBuild, validateManagedWalletSetup, assertManagedSwapProgram, JUPITER_V6_PROGRAM_ID, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS, MAX_COMPUTE_UNITS };
