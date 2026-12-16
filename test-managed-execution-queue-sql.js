@@ -31,6 +31,7 @@ function main() {
   assert.ok(sql.includes('function public.qx_revoke_trading_authorization(text,text)'), 'authorization revoke RPC is defined');
   assert.ok(sql.includes("set state='stopped'"), 'revocation stops managed trading');
   assert.ok(sql.includes("failure_code='AUTHORIZATION_REVOKED_BEFORE_BROADCAST'"), 'revocation cancels jobs not yet broadcast');
+  assert.ok(sql.includes("and (status='queued' or (status='processing' and broadcast_started_at is null))"), 'revocation leaves jobs past the broadcast marker for reconciliation');
   assert.ok(sql.includes("and r.status='reserved'"), 'revocation releases only outstanding budget reservations');
 
   assert.ok(sql.includes('qx_revoke_trading_authorization'));
