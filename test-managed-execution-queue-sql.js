@@ -22,7 +22,7 @@ function main() {
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
   assert.ok(sql.includes("'needs_reconciliation'"));
-  assert.ok(sql.includes("'USER_STOPPED_BEFORE_CLAIM'"));
+  assert.ok(sql.includes("'USER_STOPPED_BEFORE_BROADCAST'"));
   assert.ok(sql.includes('qx_managed_wallet_trading_set_state'));
   assert.ok(sql.includes('qx_managed_wallet_trading_get_state'));
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
