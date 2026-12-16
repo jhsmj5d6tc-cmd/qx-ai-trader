@@ -1,0 +1,69 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { buildRaydiumDevnetSwap, DEVNET_HOST } = require('./adapters/raydium-devnet');
+
+const wallet = '11111111111111111111111111111111';
+const inputMint = 'So11111111111111111111111111111111111111112';
+const outputMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const transaction = Buffer.from('raydium-devnet-unsigned-transaction-fixture').toString('base64');
+
+class FakeVersionedTransaction {
+  static deserialize() {
+    return { message: { staticAccountKeys: [{ toBase58: () => wallet }] } };
+  }
+}
+
+async function main() {
+  const calls = [];
+  const fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('/compute/')) {
+      return { ok: true, json: async () => ({
+        success: true,
+        data: {
+          inputMint, outputMint, inputAmount: '1000000',
+          outputAmount: '2000000', otherAmountThreshold: '1980000',
+          slippageBps: 100, priceImpactPct: 0.001,
+          routePlan: [{ poolId: 'pool', inputMint, outputMint }]
+        }
+      }) };
+    }
+    return { ok: true, json: async () => ({
+      success: true, data: [{ transaction }]
+    }) };
+  };
+  const result = await buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
+  }, { fetch, VersionedTransaction: FakeVersionedTransaction });
+  assert.equal(result.cluster, 'devnet');
+  assert.equal(result.provider, 'raydium');
+  assert.equal(result.unsignedTransaction, transaction);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.url.startsWith(DEVNET_HOST)));
+  assert.equal(JSON.parse(calls[1].options.body).wallet, wallet);
+
+  await assert.rejects(() => buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '0'
+  }, { fetch, VersionedTransaction: FakeVersionedTransaction }), /INVALID_AMOUNT/);
+
+  await assert.rejects(() => buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '1000000', slippageBps: 500
+  }, { fetch, VersionedTransaction: FakeVersionedTransaction }), /INVALID_SLIPPAGE/);
+
+  const badFeePayer = class {
+    static deserialize() {
+      return { message: { staticAccountKeys: [{ toBase58: () => '11111111111111111111111111111112' }] } };
+    }
+  };
+  await assert.rejects(() => buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '1000000'
+  }, { fetch, VersionedTransaction: badFeePayer }), /RAYDIUM_FEE_PAYER_MISMATCH/);
+
+  console.log('Raydium Devnet builder tests: 4 passed');
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
