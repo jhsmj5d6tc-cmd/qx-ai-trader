@@ -306,7 +306,7 @@ async function refreshAuthorizationStatus(){
  updateAuthorizationControls();
 }
 async function authorizeTrading(){
- const n=selectedNetwork(),w=connected[n],config=authorizationConfig();
+ const n=managedWallet?'solana':selectedNetwork(),w=connected[n],config=authorizationConfig();
  if(!w||!authTokens[n]){ $('authorizationMessage').textContent='Connect and authenticate the selected network first.';return }
  try{
   $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
@@ -320,14 +320,14 @@ async function authorizeTrading(){
   }else signature=await w.provider.request({method:'personal_sign',params:[challenge.message,w.address]});
   const verifyResponse=await fetch(apiUrl('/api/trading-authorization/verify'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({challengeId:challenge.challengeId,signature})});
   const result=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(result.message||result.error||'Authorization verification failed');
-  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Live execution is still disabled.';
+  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Bot START remains disabled until execution worker checks pass.';
   $('revokeBtn').disabled=false;
  }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
  finally{updateAuthorizationControls()}
  await refreshManagedTradingStatus();
 }
 async function revokeAuthorization(){
- const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
+ const n=managedWallet?'solana':selectedNetwork();if(!connected[n]||!authTokens[n])return;
  try{$('revokeBtn').disabled=true;$('authorizationMessage').textContent='Revoking authorization…';
   const r=await fetch(apiUrl('/api/trading-authorization/revoke'),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Revocation failed');
   $('authorizationMessage').textContent='Authorization revoked. No further autonomous trading authorization is active.';
