@@ -37,9 +37,8 @@ function main() {
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeAccount') is distinct from v_job.prepare_metadata->>'feeWallet'"));
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feePayer') is distinct from v_job.prepare_metadata->>'feePayer'"));
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeMint') is distinct from 'So11111111111111111111111111111111111111112'"));
-  assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
-  assert.ok(sql.includes("maxTradeUsd')::numeric"));
-  assert.ok(sql.includes("budgetUsd')::numeric"));
+  assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'maxTradeUsd')::numeric"));
+  assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
   assert.ok(sql.includes('MANAGED_EXECUTION_BUDGET_RESERVED'));
   assert.ok(sql.includes("status='settled'"));
