@@ -10,7 +10,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
-const { Connection, SystemProgram, VersionedTransaction } = require('@solana/web3.js');
+const { Connection, PublicKey, SystemProgram, VersionedTransaction } = require('@solana/web3.js');
 const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
@@ -529,7 +529,7 @@ app.post('/api/managed-wallet/funding/build', requireWalletSession, async (req, 
     const amountSol = req.body && req.body.amountSol;
     const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
     const [confirmedBalanceLamports, latest] = await Promise.all([
-      connection.getBalance(new (require('@solana/web3.js').PublicKey)(ownerWallet), 'confirmed'),
+      connection.getBalance(new PublicKey(ownerWallet), 'confirmed'),
       connection.getLatestBlockhash('confirmed')
     ]);
     const feeReserveLamports = process.env.QX_SOLANA_FUNDING_FEE_RESERVE_LAMPORTS || '10000';
