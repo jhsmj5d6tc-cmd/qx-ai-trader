@@ -148,6 +148,15 @@ assert.ok(paperSql.includes('lease_expires_at<=pg_catalog.now()'), 'expired leas
 assert.ok(paperSql.includes('private.qx_paper_engine_leases.owner_id=excluded.owner_id'), 'only the current owner can renew a live lease');
 assert.ok(paperSql.includes("state->>'botEnabled'='true'"), 'startup recovery restores only explicitly enabled paper accounts');
 assert.ok(paperSql.includes('to service_role;'), 'paper engine RPCs are service-role only');
+for (const signature of [
+  'qx_paper_engine_acquire(text,text,uuid,integer)',
+  'qx_paper_engine_release(text,text,uuid)',
+  'qx_paper_enabled_accounts()'
+]) {
+  assert.ok(paperSql.includes('revoke all on function public.' + signature + ' from public,anon,authenticated;'), 'browser roles cannot call ' + signature);
+  assert.ok(paperSql.includes('grant execute on function public.' + signature + ' to service_role;'), 'only service_role can call ' + signature);
+}
+
 passed++;
 console.log('PASS paper engine lease and recovery SQL contract');
 
