@@ -325,11 +325,27 @@ async function main() {
     url: requiredEnv('SUPABASE_URL'),
     serviceRoleKey: requiredEnv('SUPABASE_SERVICE_ROLE_KEY')
   });
-  const encryptionKeys = {
-    '1': decodeKey('QX_SESSION_ENCRYPTION_KEY_V1')
-  };
+  const encryptionKeys = {};
+  if (process.env.QX_SESSION_ENCRYPTION_KEY_V1) {
+    encryptionKeys['1'] = decodeKey('QX_SESSION_ENCRYPTION_KEY_V1');
+  }
   const txEncryptionKey = decodeKey('QX_TX_ENCRYPTION_KEY_V1');
-  const worker = createWorker({ rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey });
+
+  let managedWalletResolver = null;
+  if (process.env.TURNKEY_ORGANIZATION_ID &&
+      process.env.TURNKEY_API_PUBLIC_KEY &&
+      process.env.TURNKEY_API_PRIVATE_KEY) {
+    const { createManagedWalletResolver } = require('./managed-wallet-registry');
+    const { createTurnkeySolanaSigner } = require('./turnkey-solana-signer');
+    managedWalletResolver = createManagedWalletResolver({
+      rpc,
+      createSigner: ({ walletAddress }) => createTurnkeySolanaSigner({ walletAddress })
+    });
+  }
+
+  const worker = createWorker({
+    rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey, managedWalletResolver
+  });
 
   const shutdown = async () => { await worker.stop(); process.exit(0); };
   process.on('SIGTERM', shutdown);
