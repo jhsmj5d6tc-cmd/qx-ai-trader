@@ -213,7 +213,7 @@ async function refreshPaperAccount(){
    fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'})
   ]);
   const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
-  renderPaper(data);renderPaperEngine(data.engine||{});
+  renderPaper(data);
   if(h.ok){const history=await h.json().catch(()=>({}));renderPaperHistory(history.orders||[]);}
  }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
  const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled||$('paperStatus').textContent==='STOPPED · DATA QUARANTINE';
