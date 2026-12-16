@@ -135,6 +135,7 @@ async function authorizeTrading(){
  if(!Number.isFinite(config.budgetUsd)||config.budgetUsd<50||config.budgetUsd>100000){$('authorizationMessage').textContent='Enter a trading capital amount between $50 and $100,000.';$('tradeCapital').focus();return}
  const riskCap=Math.floor(config.budgetUsd*({low:0.02,medium:0.05,high:0.10}[config.riskProfile])*100)/100;
  if(!Number.isFinite(config.maxTradeUsd)||config.maxTradeUsd<=0||config.maxTradeUsd>riskCap){$('authorizationMessage').textContent='Maximum trade is above the selected budget and risk limit. Lower the trade size or increase the budget.';$('maxTradeUsd').focus();return}
+ try{
   $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
   const challengeResponse=await fetch(apiUrl('/api/trading-authorization/challenge'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify(config)});
   const challenge=await challengeResponse.json().catch(()=>({}));if(!challengeResponse.ok)throw Error(challenge.message||challenge.error||'Could not prepare authorization');
