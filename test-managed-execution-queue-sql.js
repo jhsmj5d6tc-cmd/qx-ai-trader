@@ -59,6 +59,11 @@ function main() {
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'maxTradeUsd')::numeric"));
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
+  assert.ok(sql.includes('function public.qx_execution_worker_heartbeat(text,text[])'), 'worker heartbeat RPC is defined');
+  assert.ok(sql.includes('function public.qx_execution_worker_health()'), 'worker health RPC is defined');
+  assert.ok(sql.includes("last_seen_at>pg_catalog.now()-interval '60 seconds'"), 'worker readiness expires without fresh heartbeats');
+  assert.ok(server.includes("supabaseRpc('qx_execution_worker_health'"), 'website START requires live worker health');
+
   assert.ok(sql.includes('qx_execution_positions'));
   assert.ok(sql.includes('MANAGED_EXECUTION_POSITION_BUSY'), 'same-token jobs cannot overlap while a previous job is unresolved');
   assert.ok(sql.includes('MANAGED_EXECUTION_POSITION_BALANCE_INSUFFICIENT'), 'sell orders cannot exceed the tracked managed position');
