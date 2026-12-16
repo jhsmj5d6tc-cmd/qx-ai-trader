@@ -35,7 +35,7 @@ function main() {
   const transfer = SystemInstruction.decodeTransfer(message.instructions[0]);
   assert.equal(transfer.fromPubkey.toBase58(), sender);
   assert.equal(transfer.toPubkey.toBase58(), recipient);
-  assert.equal(transfer.lamports, 125000001);
+  assert.equal(transfer.lamports, 125000001n);
 
   assert.throws(() => buildManagedWalletFundingTransaction({
     ownerWallet: sender, managedWalletAddress: sender, amountSol: '0.1',
