@@ -313,7 +313,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     });
     if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
     const rows = await rpc.call('qx_execution_job_list_reconciliation', {
-      p_limit: 25, p_networks: readyNetworks
+      p_limit: 1, p_networks: readyNetworks
     });
     const jobs = Array.isArray(rows) ? rows : rows ? [rows] : [];
     let reconciled = 0;
