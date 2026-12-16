@@ -136,7 +136,7 @@ async function main() {
       return {
         slot: 44,
         transaction: { signatures: [signature], message: tx.message },
-        meta: { err: null, preBalances, postBalances, loadedAddresses: { writable: [], readonly: [] } }
+        meta: { err: null, preBalances, postBalances, loadedAddresses: { writable: [], readonly: [] }, preTokenBalances: [], postTokenBalances: [{ owner: managedAddress, mint: tokenMint, uiTokenAmount: { amount: '2000000' } }] }
       };
     }
   };
@@ -204,6 +204,10 @@ async function main() {
   assert.equal(confirmation.verified, true);
   assert.equal(confirmation.status, 'finalized');
   assert.equal(confirmation.receipt.feeSettled, true);
+  assert.equal(confirmation.positionChange.tokenMint, tokenMint);
+  assert.equal(confirmation.positionChange.side, 'buy');
+  assert.equal(confirmation.positionChange.deltaRaw, '2000000');
+  assert.equal(confirmation.positionChange.balanceRaw, '2000000');
   assert.equal(confirmation.feeSettlement.settled, true);
   assert.equal(confirmation.feeSettlement.feeAmount, '5000');
   assert.equal(confirmation.feeSettlement.feeMint, wsolMint);
