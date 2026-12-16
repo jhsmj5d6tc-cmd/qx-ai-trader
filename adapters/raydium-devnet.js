@@ -51,11 +51,19 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
     headers: { accept: 'application/json' }
   }, fetchImpl);
   const quoteData = quote.data;
+  const outputAmount = quoteData && String(quoteData.outputAmount);
+  const minimumOutputAmount = quoteData && String(quoteData.otherAmountThreshold);
+  const quoteSlippageBps = quoteData && Number(quoteData.slippageBps);
+  const priceImpactPct = quoteData && Number(quoteData.priceImpactPct);
   if (!quoteData || quoteData.inputMint !== input.inputMint ||
       quoteData.outputMint !== input.outputMint ||
       String(quoteData.inputAmount) !== input.amount ||
       !Array.isArray(quoteData.routePlan) || quoteData.routePlan.length === 0 ||
-      !/^\d+$/.test(String(quoteData.otherAmountThreshold || ''))) {
+      !/^\d+$/.test(outputAmount || '') || BigInt(outputAmount || '0') <= 0n ||
+      !/^\d+$/.test(minimumOutputAmount || '') || BigInt(minimumOutputAmount || '0') <= 0n ||
+      BigInt(minimumOutputAmount || '0') > BigInt(outputAmount || '0') ||
+      quoteSlippageBps !== slippageBps ||
+      !Number.isFinite(priceImpactPct) || priceImpactPct < 0 || priceImpactPct > 100) {
     throw new Error('RAYDIUM_QUOTE_INTENT_MISMATCH');
   }
 
@@ -92,8 +100,8 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
       inputMint: quoteData.inputMint,
       outputMint: quoteData.outputMint,
       inputAmount: String(quoteData.inputAmount),
-      outputAmount: String(quoteData.outputAmount),
-      minimumOutputAmount: String(quoteData.otherAmountThreshold),
+      outputAmount,
+      minimumOutputAmount,
       slippageBps: quoteData.slippageBps,
       priceImpactPct: quoteData.priceImpactPct
     },
