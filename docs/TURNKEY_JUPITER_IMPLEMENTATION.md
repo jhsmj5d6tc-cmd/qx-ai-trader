@@ -273,3 +273,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Each queued job stores the exact authorization renewal timestamp that created it. If the user renews authorization before an unbroadcast job is claimed or reaches the broadcast marker, that stale job is failed and its reservation released; a new authorization does not silently revive old orders.
 
 - Sell orders are restricted to the tracked QX position balance. A token deposited directly into a managed wallet from outside QX is not sellable through the bot until a separately verified position-sync process is implemented; this prevents untracked balances from corrupting position accounting.
+
+- Added a website `RUN AI DRY-RUN` control in the QX wallet panel. It runs one Solana-only AI assessment and may save a simulated intent to the dry-run ledger; it never builds, signs, broadcasts, or moves funds. This is separate from START/STOP and remains available for pipeline testing while live readiness gates are false.
