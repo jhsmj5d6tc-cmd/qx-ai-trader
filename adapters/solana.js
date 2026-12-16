@@ -44,10 +44,11 @@ function createSolanaAdapter(options = {}) {
   let Connection = options.Connection;
   let VersionedTransaction = options.VersionedTransaction;
   let Transaction = options.Transaction;
-  if (!Turnkey || !TurnkeySigner || !Connection || !VersionedTransaction || !Transaction) {
+  let PublicKey = options.PublicKey;
+  if (!Turnkey || !TurnkeySigner || !Connection || !VersionedTransaction || !Transaction || !PublicKey) {
     ({ Turnkey } = require('@turnkey/sdk-server'));
     ({ TurnkeySigner } = require('@turnkey/solana'));
-    ({ Connection, VersionedTransaction, Transaction } = require('@solana/web3.js'));
+    ({ Connection, VersionedTransaction, Transaction, PublicKey } = require('@solana/web3.js'));
   }
 
   const organizationId = required(env.TURNKEY_ORGANIZATION_ID, 'TURNKEY_ORGANIZATION_ID');
@@ -105,6 +106,55 @@ function createSolanaAdapter(options = {}) {
       : null;
   }
 
+  async function inspectTransactionMessage(transaction) {
+    const message = transaction && transaction.message;
+    if (!message) throw new Error('SOLANA_TRANSACTION_MESSAGE_MISSING');
+    let lookupAccounts = [];
+    const lookups = Array.isArray(message.addressTableLookups) ? message.addressTableLookups : [];
+    if (lookups.length > 8) throw new Error('SOLANA_TOO_MANY_ADDRESS_LOOKUP_TABLES');
+    for (const lookup of lookups) {
+      if (!lookup || !lookup.accountKey) throw new Error('SOLANA_INVALID_ADDRESS_LOOKUP_REFERENCE');
+      const address = typeof lookup.accountKey.toBase58 === 'function'
+        ? lookup.accountKey : new PublicKey(lookup.accountKey);
+      const response = await connection.getAddressLookupTable(address, { commitment });
+      if (!response || !response.value) throw new Error('SOLANA_ADDRESS_LOOKUP_TABLE_UNAVAILABLE');
+      lookupAccounts.push(response.value);
+    }
+
+    let accountKeys;
+    if (typeof message.getAccountKeys === 'function') {
+      accountKeys = message.getAccountKeys({ addressLookupTableAccounts: lookupAccounts });
+    } else {
+      accountKeys = message.staticAccountKeys || [];
+      if (lookups.length) throw new Error('SOLANA_ADDRESS_LOOKUP_RESOLUTION_UNSUPPORTED');
+    }
+    const keys = Array.from(accountKeys, key => {
+      if (!key || typeof key.toBase58 !== 'function') throw new Error('SOLANA_INVALID_RESOLVED_ACCOUNT_KEY');
+      return key.toBase58();
+    });
+    if (!keys.length || keys.length > 128) throw new Error('SOLANA_RESOLVED_ACCOUNT_KEY_COUNT_INVALID');
+
+    const compiled = Array.isArray(message.compiledInstructions) ? message.compiledInstructions : [];
+    if (compiled.length > 32) throw new Error('SOLANA_INSTRUCTION_COUNT_UNSUPPORTED');
+    const instructions = compiled.map((instruction, index) => {
+      const programId = keys[instruction.programIdIndex];
+      const indexes = instruction.accountKeyIndexes || instruction.accounts || [];
+      if (!programId || !Array.isArray(indexes)) throw new Error('SOLANA_COMPILED_INSTRUCTION_INVALID');
+      const accounts = indexes.map(accountIndex => {
+        const key = keys[accountIndex];
+        if (!key) throw new Error('SOLANA_INSTRUCTION_ACCOUNT_INDEX_INVALID');
+        return key;
+      });
+      const data = instruction.data;
+      const dataBase64 = typeof data === 'string'
+        ? data
+        : Buffer.from(data || []).toString('base64');
+      if (dataBase64.length > 4096) throw new Error('SOLANA_INSTRUCTION_DATA_TOO_LARGE');
+      return { index, programId, accounts, dataBase64 };
+    });
+    return { accountKeys: keys, instructions, addressLookupTableCount: lookupAccounts.length };
+  }
+
   function transactionSignature(transaction) {
     const firstSignature = transaction && Array.isArray(transaction.signatures)
       ? transaction.signatures[0]
@@ -138,7 +188,8 @@ function createSolanaAdapter(options = {}) {
       if (typeof validateTransactionPolicy !== 'function') {
         throw new Error('SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE');
       }
-      const policy = await validateTransactionPolicy({ transaction, job, session, walletAddress: address, cluster });
+      const inspection = await inspectTransactionMessage(transaction);
+      const policy = await validateTransactionPolicy({ transaction, inspection, job, session, walletAddress: address, cluster });
       if (!policy || policy.allowed !== true) {
         throw new Error((policy && policy.code) || 'SOLANA_TRANSACTION_POLICY_REJECTED');
       }
