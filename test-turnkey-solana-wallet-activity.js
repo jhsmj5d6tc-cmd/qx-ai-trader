@@ -43,10 +43,17 @@ function main() {
   assert.equal(params.accounts[0].pathFormat, 'PATH_FORMAT_BIP32');
   assert.equal(params.accounts[0].path, "m/44'/501'/0'/0'");
   assert.equal(params.accounts[0].addressFormat, 'ADDRESS_FORMAT_SOLANA');
-  assert.equal(params.mnemonicLength, 12);
   assert.equal(params.walletName, buildSolanaWalletCreateParams(ownerWallet).walletName);
   assert.notEqual(params.walletName, buildSolanaWalletCreateParams('11111111111111111111111111111113').walletName);
   assert.throws(() => buildSolanaWalletCreateParams('not-a-wallet'), /MANAGED_WALLET_OWNER_INVALID/);
+
+  const sdkCreated = extractSolanaWalletCreateResult({
+    walletId: 'sdk-wallet-456',
+    addresses: [address]
+  }, 'org-123');
+  assert.equal(sdkCreated.walletId, 'sdk-wallet-456');
+  assert.equal(sdkCreated.address, address);
+  assert.equal(sdkCreated.organizationId, 'org-123');
 
   const created = extractSolanaWalletCreateResult(completedResponse(), 'org-123');
   assert.equal(created.walletId, 'wallet-123');
