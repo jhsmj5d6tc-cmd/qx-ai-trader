@@ -27,6 +27,7 @@ function main() {
   for (const flag of ['QX_MANAGED_EXECUTION_SCHEMA_READY','QX_MANAGED_EXECUTION_WORKER_READY','QX_MANAGED_TRADING_CONTROL_ENABLED','QX_MANAGED_TRADE_ENQUEUE_ENABLED','QX_SOLANA_EXECUTION_ENABLED','SOLANA_QX_FEE_SETTLEMENT_READY','QX_MANAGED_PORTFOLIO_RISK_READY','QX_MANAGED_DAILY_LOSS_READY','QX_MANAGED_STRATEGY_READY']) assert.ok(server.includes(flag), 'managed readiness requires ' + flag);
   assert.ok(server.includes('async function managedSolanaExecutionReadiness()'), 'server computes granular execution readiness');
   assert.ok(server.includes('readiness: readiness.missing'), 'status and enqueue APIs expose missing readiness gates');
+  assert.ok(server.includes('if (readiness.checks.databaseSchema)'), 'status avoids querying queue RPCs before the schema is installed');
   assert.ok(html.includes("blockers.join(' · ')"), 'website displays exact reasons START is unavailable');
   const dryRunStart = server.indexOf("app.post('/api/ai/internal-dry-run'");
   const dryRunEnd = server.indexOf("app.get('/api/wallet/solana/:address'", dryRunStart);
