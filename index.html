@@ -210,7 +210,7 @@ function updateManagedWalletPanel(){
  $('managedWalletPanel').classList.toggle('hidden',!visible);
  $('managedWalletBtn').disabled=!visible;$('managedFundingBtn').disabled=!(visible&&managedWallet);
  if(managedWallet){$('managedWalletAddress').textContent=short(managedWallet.address);$('managedWalletBtn').textContent='REFRESH QX WALLET BALANCE'}
- else $('managedWalletBtn').textContent='CREATE QX TRADING WALLET';
+ else {$('managedWalletAddress').textContent='NOT CREATED';$('managedWalletBalance').textContent='— SOL';$('managedWalletBtn').textContent='CREATE QX TRADING WALLET'}
  $('managedFundingBtn').textContent=managedFundingPending?'VERIFY DEPOSIT':'ADD SOL FROM PHANTOM';
 }
 function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';updateManagedWalletPanel();}
