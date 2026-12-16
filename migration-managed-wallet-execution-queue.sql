@@ -401,9 +401,10 @@ begin
   if p_status='confirmed' and v_job.execution_mode='managed_wallet' and (
     (p_result->'feeSettlement'->>'settled') is distinct from 'true'
     or (p_result->'feeSettlement'->>'feeBps') is distinct from '50'
-    or coalesce(p_result->'feeSettlement'->>'feeAmount','') !~ '^[1-9][0-9]{0,20}$'
-    or coalesce(p_result->'feeSettlement'->>'feeAccount','') !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
-    or coalesce(p_result->'feeSettlement'->>'feeMint','') !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
+    or (p_result->'feeSettlement'->>'feeAmount') is distinct from v_job.prepare_metadata->>'feeAmountLamports'
+    or (p_result->'feeSettlement'->>'feeAccount') is distinct from v_job.prepare_metadata->>'feeWallet'
+    or (p_result->'feeSettlement'->>'feePayer') is distinct from v_job.prepare_metadata->>'feePayer'
+    or (p_result->'feeSettlement'->>'feeMint') is distinct from 'So11111111111111111111111111111111111111112'
   ) then raise exception 'MANAGED_TRADE_FEE_SETTLEMENT_REQUIRED'; end if;
 
   insert into private.qx_execution_events(owner_wallet,event_type,network,tx_signature,details)
@@ -481,9 +482,10 @@ begin
   if v_job.execution_mode='managed_wallet' and p_resolution='confirmed' and (
     (p_result->'feeSettlement'->>'settled') is distinct from 'true'
     or (p_result->'feeSettlement'->>'feeBps') is distinct from '50'
-    or coalesce(p_result->'feeSettlement'->>'feeAmount','') !~ '^[1-9][0-9]{0,20}$'
-    or coalesce(p_result->'feeSettlement'->>'feeAccount','') !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
-    or coalesce(p_result->'feeSettlement'->>'feeMint','') !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
+    or (p_result->'feeSettlement'->>'feeAmount') is distinct from v_job.prepare_metadata->>'feeAmountLamports'
+    or (p_result->'feeSettlement'->>'feeAccount') is distinct from v_job.prepare_metadata->>'feeWallet'
+    or (p_result->'feeSettlement'->>'feePayer') is distinct from v_job.prepare_metadata->>'feePayer'
+    or (p_result->'feeSettlement'->>'feeMint') is distinct from 'So11111111111111111111111111111111111111112'
   ) then raise exception 'MANAGED_TRADE_FEE_SETTLEMENT_REQUIRED'; end if;
   insert into private.qx_execution_events(owner_wallet,event_type,network,tx_signature,details)
   values(v_job.owner_wallet,
