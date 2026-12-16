@@ -4,7 +4,8 @@ const {
   Connection, PublicKey, VersionedTransaction
 } = require('@solana/web3.js');
 const {
-  assembleAndSimulateJupiterBuild
+  assembleAndSimulateJupiterBuild,
+  DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS
 } = require('../solana-jupiter-build');
 const {
   buildNativeSolFeeInstruction,
@@ -182,6 +183,8 @@ function createSolanaManagedAdapter({
       txSignature: signature,
       metadata: {
         feeBps: 50,
+        ownerWallet: job.ownerWallet,
+        walletAddress: taker,
         feeWallet,
         feePayer: taker,
         feeBaseAmountLamports,
@@ -230,8 +233,9 @@ function createSolanaManagedAdapter({
       };
     }
     const metadata = context.prepareMetadata || context.prepare_metadata;
-    if (!metadata || metadata.feeBps !== 50 || metadata.feePayer !== context.ownerWallet &&
-        metadata.feePayer !== context.ownerWallet && metadata.feePayer !== context.owner_wallet) {
+    if (!metadata || metadata.feeBps !== 50 ||
+        metadata.ownerWallet !== context.ownerWallet ||
+        metadata.walletAddress !== metadata.feePayer) {
       return { verified: false, signature, status: 'unknown', receipt: { reason: 'MANAGED_SOLANA_CONFIRM_METADATA_MISSING' } };
     }
     try {
@@ -256,7 +260,7 @@ function createSolanaManagedAdapter({
     }
   }
 
-  return Object.freeze({ prepareAndSign, broadcast, confirm });
+  return { prepareAndSign, broadcast, confirm };
 }
 
 function fromEnvironment(env = process.env) {
@@ -267,8 +271,9 @@ function fromEnvironment(env = process.env) {
     feeWallet: env.QX_FEE_WALLET_SOLANA || '',
     maxComputeUnitPriceMicroLamports:
       Number.isSafeInteger(configuredCap) && configuredCap >= 0 && configuredCap <= 1000000
-        ? configuredCap : DEFAULT_PRIORITY_FEE_CAP
+        ? configuredCap : DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS
   });
 }
 
-module.exports = fromEnvironment();
+const adapter = fromEnvironment();
+module.exports = Object.assign(adapter, { createSolanaManagedAdapter, fromEnvironment });
