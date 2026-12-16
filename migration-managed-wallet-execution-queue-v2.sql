@@ -85,7 +85,7 @@ begin
   if v_row.state='running' and not exists (
     select 1 from private.qx_trading_authorizations a where a.network='solana'
       and a.wallet=p_owner_wallet and a.status='active'
-      and a.created_at>pg_catalog.now()-interval '120 minutes'
+      and a.updated_at>pg_catalog.now()-interval '120 minutes'
   ) then
     return pg_catalog.jsonb_build_object('ownerWallet',p_owner_wallet,'state','stopped',
       'reason','TRADING_AUTHORIZATION_EXPIRED');
@@ -116,7 +116,7 @@ begin
     end if;
     select * into v_auth from private.qx_trading_authorizations a
       where a.network='solana' and a.wallet=p_owner_wallet and a.status='active'
-        and a.created_at>pg_catalog.now()-interval '120 minutes';
+        and a.updated_at>pg_catalog.now()-interval '120 minutes';
     if not found then raise exception 'TRADING_AUTHORIZATION_MISSING_OR_EXPIRED'; end if;
   end if;
   insert into private.qx_managed_wallet_trading_controls(owner_wallet,state,started_at,stopped_at,updated_at)
@@ -194,7 +194,7 @@ begin
   end if;
   select * into v_auth from private.qx_trading_authorizations a
     where a.network='solana' and a.wallet=p_owner_wallet and a.status='active'
-      and a.created_at>pg_catalog.now()-interval '120 minutes' for update;
+      and a.updated_at>pg_catalog.now()-interval '120 minutes' for update;
   if not found then raise exception 'TRADING_AUTHORIZATION_MISSING_OR_EXPIRED'; end if;
   if p_notional_usd>v_auth.max_trade_usd or p_notional_usd>v_auth.budget_usd
      or p_slippage_bps>v_auth.max_slippage_bps then
@@ -254,7 +254,7 @@ begin
         where c.owner_wallet=j.owner_wallet and c.state='running') then 'failed'
       when not exists(select 1 from private.qx_trading_authorizations a
         where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
-          and a.created_at>pg_catalog.now()-interval '120 minutes') then 'failed'
+          and a.updated_at>pg_catalog.now()-interval '120 minutes') then 'failed'
       else 'queued' end,
     worker_id=null,locked_until=null,
     failure_code=case when j.attempts>=j.max_attempts then 'PRE_BROADCAST_RETRY_LIMIT_REACHED'
@@ -262,7 +262,7 @@ begin
         where c.owner_wallet=j.owner_wallet and c.state='running') then 'USER_STOPPED_BEFORE_BROADCAST'
       when not exists(select 1 from private.qx_trading_authorizations a
         where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
-          and a.created_at>pg_catalog.now()-interval '120 minutes') then 'TRADING_AUTHORIZATION_EXPIRED'
+          and a.updated_at>pg_catalog.now()-interval '120 minutes') then 'TRADING_AUTHORIZATION_EXPIRED'
       else null end,
     tx_signature=null,signed_tx_ciphertext=null,signed_tx_iv=null,signed_tx_auth_tag=null,
     signed_tx_key_version=null,prepare_metadata='{}'::jsonb,prepared_at=null,updated_at=pg_catalog.now()
@@ -277,7 +277,7 @@ begin
        where c.owner_wallet=j.owner_wallet and c.state='running')
      and exists(select 1 from private.qx_trading_authorizations a
        where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
-         and a.created_at>pg_catalog.now()-interval '120 minutes')
+         and a.updated_at>pg_catalog.now()-interval '120 minutes')
    order by j.created_at limit 1 for update of j skip locked;
   if not found then return; end if;
   update private.qx_execution_jobs set status='processing',worker_id=p_worker_id,
@@ -339,7 +339,7 @@ begin
        where c.owner_wallet=j.owner_wallet and c.state='running')
      and exists(select 1 from private.qx_trading_authorizations a
        where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
-         and a.created_at>pg_catalog.now()-interval '120 minutes');
+         and a.updated_at>pg_catalog.now()-interval '120 minutes');
   get diagnostics v_count=row_count;
   return v_count=1;
 end;
