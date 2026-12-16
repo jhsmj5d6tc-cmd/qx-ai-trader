@@ -2359,6 +2359,15 @@ async function loadPaperAccount(req) {
   const storedTakeProfit = Number(state.takeProfitPct);
   state.takeProfitPct = Number.isFinite(storedTakeProfit) && storedTakeProfit > 0
     ? Math.min(storedTakeProfit, 10) : 10;
+  const startingBalance = Number(state.startingBalanceUsd);
+  const cashBalance = Number(state.cashUsd);
+  if (!Number.isFinite(startingBalance) || startingBalance <= 0 ||
+      !Number.isFinite(cashBalance) || cashBalance < 0 ||
+      cashBalance > startingBalance * 10) {
+    state.botEnabled = false;
+    state.status = 'stopped';
+    state.stopReason = 'DATA_INTEGRITY_GUARD';
+  }
   return { version: Number(row.version), state };
 }
 async function savePaperAccount(req, version, state) {
