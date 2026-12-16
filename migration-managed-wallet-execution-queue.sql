@@ -38,11 +38,6 @@ create table if not exists private.qx_execution_jobs (
   last_reconciled_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  check (
-    (status in ('queued','failed') and broadcast_started_at is null)
-    or status not in ('queued','failed')
-    or status = 'failed'
-  )
 );
 
 create index if not exists qx_execution_jobs_claim_idx
@@ -95,7 +90,7 @@ begin
      or p_owner_wallet !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
      or p_token_mint is null
      or p_token_mint !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
-     or p_side not in ('buy','sell')
+     or p_side is null or p_side not in ('buy','sell')
      or p_amount_raw is null or p_amount_raw !~ '^[1-9][0-9]{0,19}$'
      or p_notional_usd is null or p_notional_usd <= 0
      or p_slippage_bps is null or p_slippage_bps not between 10 and 100
@@ -242,6 +237,210 @@ declare v_count integer;
 begin
   if p_job_id is null or p_worker_id is null
      or p_tx_signature is null or pg_catalog.length(p_tx_signature) not between 80 and 100
+     or p_tx_signature !~ '^[1-9A-HJ-NP-Za-km-z]+
+     or p_signed_tx_ciphertext is null or pg_catalog.length(p_signed_tx_ciphertext) not between 1 and 200000
+     or p_signed_tx_iv is null or pg_catalog.length(p_signed_tx_iv) > 100
+     or p_signed_tx_auth_tag is null or pg_catalog.length(p_signed_tx_auth_tag) > 100
+     or p_signed_tx_key_version is null or pg_catalog.length(p_signed_tx_key_version) > 20
+     or p_prepare_metadata is null or pg_catalog.jsonb_typeof(p_prepare_metadata) <> 'object' then
+    raise exception 'INVALID_EXECUTION_JOB_PREPARE';
+  end if;
+  update private.qx_execution_jobs
+     set tx_signature = p_tx_signature,
+         signed_tx_ciphertext = p_signed_tx_ciphertext,
+         signed_tx_iv = p_signed_tx_iv,
+         signed_tx_auth_tag = p_signed_tx_auth_tag,
+         signed_tx_key_version = p_signed_tx_key_version,
+         prepare_metadata = p_prepare_metadata,
+         prepared_at = pg_catalog.now(),
+         updated_at = pg_catalog.now()
+   where id = p_job_id and status = 'processing'
+     and worker_id = p_worker_id and locked_until > pg_catalog.now()
+     and broadcast_started_at is null and prepared_at is null;
+  get diagnostics v_count = row_count;
+  return v_count = 1;
+end;
+$function$;
+revoke all on function public.qx_execution_job_prepare(uuid,text,text,text,text,text,text,jsonb)
+  from public, anon, authenticated;
+grant execute on function public.qx_execution_job_prepare(uuid,text,text,text,text,text,text,jsonb)
+  to service_role;
+
+create or replace function public.qx_execution_job_mark_broadcast(
+  p_job_id uuid, p_worker_id text
+) returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare v_count integer;
+begin
+  update private.qx_execution_jobs
+     set broadcast_started_at = pg_catalog.now(), updated_at = pg_catalog.now()
+   where id = p_job_id and status = 'processing'
+     and worker_id = p_worker_id and locked_until > pg_catalog.now()
+     and prepared_at is not null and tx_signature is not null
+     and broadcast_started_at is null;
+  get diagnostics v_count = row_count;
+  return v_count = 1;
+end;
+$function$;
+revoke all on function public.qx_execution_job_mark_broadcast(uuid,text)
+  from public, anon, authenticated;
+grant execute on function public.qx_execution_job_mark_broadcast(uuid,text)
+  to service_role;
+
+create or replace function public.qx_execution_job_finish(
+  p_job_id uuid, p_worker_id text, p_status text,
+  p_tx_signature text default null, p_failure_code text default null,
+  p_result jsonb default '{}'::jsonb
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare v_job private.qx_execution_jobs%rowtype;
+begin
+  if p_status is null or p_status not in ('submitted','confirmed','failed')
+     or p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
+     or p_result is null or pg_catalog.jsonb_typeof(p_result) <> 'object' then
+    raise exception 'INVALID_EXECUTION_JOB_RESULT';
+  end if;
+  if p_status in ('submitted','confirmed') and
+     (p_tx_signature is null or pg_catalog.length(p_tx_signature) not between 80 and 100) then
+    raise exception 'TX_SIGNATURE_REQUIRED';
+  end if;
+  if p_status = 'failed' and
+     (p_failure_code is null or pg_catalog.length(pg_catalog.btrim(p_failure_code)) not between 2 and 120) then
+    raise exception 'FAILURE_CODE_REQUIRED';
+  end if;
+  if p_status = 'confirmed' and (
+    (p_result->>'chainVerified') is distinct from 'true'
+    or (p_result->>'verifiedTxSignature') is distinct from p_tx_signature
+    or (p_result->>'confirmationStatus') not in ('confirmed','finalized')
+  ) then raise exception 'CHAIN_CONFIRMATION_EVIDENCE_REQUIRED'; end if;
+
+  update private.qx_execution_jobs
+     set status = p_status,
+         failure_code = case when p_status = 'failed' then pg_catalog.left(p_failure_code,120) else null end,
+         result = p_result,
+         submitted_at = case when p_status in ('submitted','confirmed') then coalesce(submitted_at,pg_catalog.now()) else submitted_at end,
+         chain_confirmation_status = case when p_status = 'confirmed' then p_result->>'confirmationStatus'
+                                           when p_status = 'submitted' then 'processed' else 'failed' end,
+         signed_tx_ciphertext = case when p_status in ('confirmed','failed') then null else signed_tx_ciphertext end,
+         signed_tx_iv = case when p_status in ('confirmed','failed') then null else signed_tx_iv end,
+         signed_tx_auth_tag = case when p_status in ('confirmed','failed') then null else signed_tx_auth_tag end,
+         signed_tx_key_version = case when p_status in ('confirmed','failed') then null else signed_tx_key_version end,
+         worker_id = null, locked_until = null, updated_at = pg_catalog.now()
+   where id = p_job_id and status = 'processing' and worker_id = p_worker_id
+     and (
+       (p_status in ('submitted','confirmed') and prepared_at is not null
+        and broadcast_started_at is not null and tx_signature = p_tx_signature)
+       or (p_status = 'failed' and broadcast_started_at is null)
+     )
+   returning * into v_job;
+  if not found then raise exception 'JOB_STATE_OR_BROADCAST_GUARD_FAILED'; end if;
+
+  insert into private.qx_execution_events(
+    session_id,owner_wallet,event_type,network,tx_signature,details
+  ) values (
+    v_job.session_id,v_job.owner_wallet,
+    case when p_status='submitted' then 'trade_submitted'
+         when p_status='confirmed' then 'trade_confirmed' else 'trade_failed' end,
+    v_job.network,v_job.tx_signature,
+    pg_catalog.jsonb_build_object('jobId',v_job.id,'failureCode',v_job.failure_code,
+      'result',v_job.result,'broadcastStartedAt',v_job.broadcast_started_at)
+  );
+  return pg_catalog.jsonb_build_object(
+    'id',v_job.id,'status',v_job.status,'txSignature',v_job.tx_signature,'submittedAt',v_job.submitted_at
+  );
+end;
+$function$;
+revoke all on function public.qx_execution_job_finish(uuid,text,text,text,text,jsonb)
+  from public, anon, authenticated;
+grant execute on function public.qx_execution_job_finish(uuid,text,text,text,text,jsonb)
+  to service_role;
+
+create or replace function public.qx_execution_job_list_reconciliation(
+  p_limit integer default 25, p_networks text[] default array['solana']::text[]
+) returns setof jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if p_limit is null or p_limit not between 1 and 100
+     or p_networks is null or pg_catalog.cardinality(p_networks) < 1
+     or exists (select 1 from pg_catalog.unnest(p_networks) n where n <> 'solana') then
+    raise exception 'INVALID_RECONCILIATION_LIMIT';
+  end if;
+  return query
+  select pg_catalog.jsonb_build_object(
+    'id',j.id,'sessionId',j.session_id,'ownerWallet',j.owner_wallet,
+    'network',j.network,'txSignature',j.tx_signature,'status',j.status,
+    'prepareMetadata',j.prepare_metadata,'createdAt',j.created_at,
+    'broadcastStartedAt',j.broadcast_started_at
+  )
+  from private.qx_execution_jobs j
+  where j.status in ('submitted','needs_reconciliation')
+    and j.tx_signature is not null
+    and j.prepared_at is not null
+    and j.broadcast_started_at is not null
+    and j.network = any(p_networks)
+  order by j.updated_at asc
+  limit p_limit;
+end;
+$function$;
+revoke all on function public.qx_execution_job_list_reconciliation(integer,text[])
+  from public, anon, authenticated;
+grant execute on function public.qx_execution_job_list_reconciliation(integer,text[])
+  to service_role;
+
+create or replace function public.qx_execution_job_reconcile(
+  p_job_id uuid, p_worker_id text, p_resolution text,
+  p_chain_confirmation_status text, p_result jsonb default '{}'::jsonb
+) returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare v_updated integer;
+begin
+  if p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
+     or p_resolution not in ('confirmed','failed')
+     or p_chain_confirmation_status is null or p_chain_confirmation_status not in ('confirmed','finalized','failed')
+     or p_result is null or pg_catalog.jsonb_typeof(p_result) <> 'object'
+     or (p_result->>'chainVerified') is distinct from 'true'
+     or (p_result->>'verifiedTxSignature') is null
+     or (p_resolution='confirmed' and p_chain_confirmation_status not in ('confirmed','finalized'))
+     or (p_resolution='failed' and p_chain_confirmation_status <> 'failed') then
+    raise exception 'INVALID_RECONCILIATION';
+  end if;
+  update private.qx_execution_jobs
+     set status = p_resolution,
+         chain_confirmation_status = p_chain_confirmation_status,
+         worker_id = null, locked_until = null,
+         failure_code = case when p_resolution='failed' then 'ONCHAIN_TRANSACTION_FAILED' else null end,
+         signed_tx_ciphertext = null, signed_tx_iv = null,
+         signed_tx_auth_tag = null, signed_tx_key_version = null,
+         result = coalesce(result,'{}'::jsonb) || p_result ||
+           pg_catalog.jsonb_build_object('reconciledAt',pg_catalog.now(),'reconciledBy',p_worker_id),
+         last_reconciled_at = pg_catalog.now(), updated_at = pg_catalog.now()
+   where id = p_job_id
+     and status in ('submitted','needs_reconciliation')
+     and tx_signature = p_result->>'verifiedTxSignature'
+     and prepared_at is not null and broadcast_started_at is not null;
+  get diagnostics v_updated = row_count;
+  return v_updated = 1;
+end;
+$function$;
+revoke all on function public.qx_execution_job_reconcile(uuid,text,text,text,jsonb)
+  from public, anon, authenticated;
+grant execute on function public.qx_execution_job_reconcile(uuid,text,text,text,jsonb)
+  to service_role;
+
+commit;
+
      or p_signed_tx_ciphertext is null or pg_catalog.length(p_signed_tx_ciphertext) not between 1 and 200000
      or p_signed_tx_iv is null or p_signed_tx_auth_tag is null
      or p_signed_tx_key_version is null
@@ -304,7 +503,7 @@ set search_path = ''
 as $function$
 declare v_job private.qx_execution_jobs%rowtype;
 begin
-  if p_status not in ('submitted','confirmed','failed')
+  if p_status is null or p_status not in ('submitted','confirmed','failed')
      or p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
      or p_result is null or pg_catalog.jsonb_typeof(p_result) <> 'object' then
     raise exception 'INVALID_EXECUTION_JOB_RESULT';
@@ -411,7 +610,7 @@ declare v_job private.qx_execution_jobs%rowtype;
 begin
   if p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
      or p_resolution not in ('confirmed','failed')
-     or p_chain_confirmation_status not in ('confirmed','finalized','failed')
+     or p_chain_confirmation_status is null or p_chain_confirmation_status not in ('confirmed','finalized','failed')
      or p_result is null or pg_catalog.jsonb_typeof(p_result) <> 'object'
      or (p_result->>'chainVerified') is distinct from 'true'
      or (p_result->>'verifiedTxSignature') is null then
