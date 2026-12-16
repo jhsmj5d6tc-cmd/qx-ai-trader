@@ -9,7 +9,7 @@ function assertAddress(value, field) {
 }
 
 function assertAmount(value) {
-  if (typeof value !== 'string' || !/^\\d{1,30}$/.test(value) || BigInt(value) <= 0n) {
+  if (typeof value !== 'string' || !/^\d{1,30}$/.test(value) || BigInt(value) <= 0n) {
     throw new Error('INVALID_AMOUNT');
   }
 }
@@ -55,7 +55,7 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
       quoteData.outputMint !== input.outputMint ||
       String(quoteData.inputAmount) !== input.amount ||
       !Array.isArray(quoteData.routePlan) || quoteData.routePlan.length === 0 ||
-      !/^\\d+$/.test(String(quoteData.otherAmountThreshold || ''))) {
+      !/^\d+$/.test(String(quoteData.otherAmountThreshold || ''))) {
     throw new Error('RAYDIUM_QUOTE_INTENT_MISMATCH');
   }
 
