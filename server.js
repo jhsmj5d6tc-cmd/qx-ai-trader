@@ -473,6 +473,7 @@ async function managedSolanaExecutionReady() {
     process.env.QX_SOLANA_EXECUTION_ENABLED === 'true' &&
     process.env.SOLANA_QX_FEE_SETTLEMENT_READY === 'true' &&
     process.env.QX_MANAGED_PORTFOLIO_RISK_READY === 'true' &&
+    process.env.QX_MANAGED_DAILY_LOSS_READY === 'true' &&
     process.env.QX_MANAGED_STRATEGY_READY === 'true';
   if (!flagsReady) return false;
   try {
