@@ -29,7 +29,7 @@
  </section>
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
   <div class="panel-title">Trading Overview</div>
-  <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="1" step="1" placeholder="Enter amount" inputmode="decimal"></div>
+  <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="50" max="100000" step="1" placeholder="Minimum $50 · Maximum $100,000" inputmode="decimal" required></div>
   <div class="field"><label for="riskLevel">RISK LEVEL</label><select id="riskLevel"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
   <div class="stats">
    <div class="stat"><div class="stat-label">PROFIT / LOSS</div><div class="stat-value">—</div></div>
@@ -132,6 +132,182 @@ async function refreshAuthorizationStatus(){
 async function authorizeTrading(){
  const n=selectedNetwork(),w=connected[n],config=authorizationConfig();
  if(!w||!authTokens[n]){ $('authorizationMessage').textContent='Connect and authenticate the selected network first.';return }
+ if(!Number.isFinite(config.budgetUsd)||config.budgetUsd<50||config.budgetUsd>100000){$('authorizationMessage').textContent='Enter a trading capital amount between $50 and $100,000.';$('tradeCapital').focus();return}
+ const riskCap=Math.floor(config.budgetUsd*({low:0.02,medium:0.05,high:0.10}[config.riskProfile])*100)/100;
+ if(!Number.isFinite(config.maxTradeUsd)||config.maxTradeUsd<=0||config.maxTradeUsd>riskCap){$('authorizationMessage').textContent='Maximum trade must be positive and no more than 
+  $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
+  const challengeResponse=await fetch(apiUrl('/api/trading-authorization/challenge'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify(config)});
+  const challenge=await challengeResponse.json().catch(()=>({}));if(!challengeResponse.ok)throw Error(challenge.message||challenge.error||'Could not prepare authorization');
+  $('authorizationMessage').textContent='Review the wallet message carefully, then approve the authorization signature.';
+  let signature;
+  if(n==='solana'){
+   if(typeof w.provider.signMessage!=='function')throw Error('This Solana wallet does not support message signing.');
+   const signed=await w.provider.signMessage(new TextEncoder().encode(challenge.message));const raw=signed?.signature||signed;if(!raw)throw Error('Wallet did not return a signature');signature=btoa(String.fromCharCode(...new Uint8Array(raw)));
+  }else signature=await w.provider.request({method:'personal_sign',params:[challenge.message,w.address]});
+  const verifyResponse=await fetch(apiUrl('/api/trading-authorization/verify'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({challengeId:challenge.challengeId,signature})});
+  const result=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(result.message||result.error||'Authorization verification failed');
+  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Live execution is still disabled.';
+  $('revokeBtn').disabled=false;
+ }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
+ finally{updateAuthorizationControls()}
+}
+async function revokeAuthorization(){
+ const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
+ try{$('revokeBtn').disabled=true;$('authorizationMessage').textContent='Revoking authorization…';
+  const r=await fetch(apiUrl('/api/trading-authorization/revoke'),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Revocation failed');
+  $('authorizationMessage').textContent='Authorization revoked. No further autonomous trading authorization is active.';
+ }catch(e){$('authorizationMessage').textContent=e.message;$('revokeBtn').disabled=false}
+}
+$('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);
+$('tradeCapital').addEventListener('input',()=>{const b=Number($('tradeCapital').value);const cap=b*({low:.02,medium:.05,high:.10}[$('riskLevel').value]||.05);if(Number.isFinite(cap)&&cap>0)$('maxTradeUsd').value=Math.max(.01,Math.floor(cap*100)/100).toFixed(2)});
+$('riskLevel').addEventListener('change',()=>{$('tradeCapital').dispatchEvent(new Event('input'))});
+
+async function refreshPaperAccount(){
+ const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
+ $('paperMessage').textContent='Syncing demo account…';
+ try{
+  const headers=authHeaders(n,{accept:'application/json'});
+  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxSlippageBps:50,maxOpenPositions:500,stopLossPct:5,takeProfitPct:3.5})});
+  const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
+  // One dashboard snapshot includes account + engine status; fetch it alongside order history.
+  const [latest,h]=await Promise.all([
+   fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store'}),
+   fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'})
+  ]);
+  const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
+  renderPaper(data);renderPaperEngine(data.engine||{});
+  if(h.ok){const history=await h.json().catch(()=>({}));renderPaperHistory(history.orders||[]);}
+ }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
+ const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled;
+}
+let paperLivePollBusy=false;
+let paperLiveLastOrdersAt=0;
+// Prevent an older account response from overwriting a newer dashboard snapshot.
+let paperRenderedVersion=-1;
+function renderPaperEngine(engine){
+ const running=Boolean(engine&&engine.running);
+ const toggle=$('paperToggleBtn');
+ if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
+ $('paperStatus').textContent=running?'RUNNING · PAPER':'READY · PAPER';
+ if(!running){$('paperMessage').textContent='Virtual account ready. Press START BOT to begin automated paper trading.';return;}
+ const action=String(engine&&engine.lastAction||'STARTING');
+ const error=String(engine&&engine.lastError||'');
+ $('paperMessage').textContent=error?'ENGINE ISSUE · '+error:'ENGINE · '+action+' · Simulated orders only.';
+}
+async function pollPaperLive(){
+ const n=selectedNetwork();
+ if(paperLivePollBusy||!connected[n]||!authTokens[n]||document.hidden)return;
+ paperLivePollBusy=true;
+ try{
+  const headers=authHeaders(n,{accept:'application/json'});
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6500);
+  let response;
+  try{response=await fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store',signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  if(response.ok){
+   const data=await response.json();
+   renderPaper(data);
+  }
+  if(Date.now()-paperLiveLastOrdersAt>=2000){
+   const historyController=new AbortController();
+   const historyTimeout=setTimeout(()=>historyController.abort(),5000);
+   try{
+    const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store',signal:historyController.signal});
+    if(historyResponse.ok){
+     const history=await historyResponse.json();
+     renderPaperHistory(history.orders||[]);
+     const liveTradeCount=Number(history.totalTradeCount);
+     if(Number.isFinite(liveTradeCount))$('paperTradeCount').textContent=String(liveTradeCount);
+     paperLiveLastOrdersAt=Date.now();
+    }
+   }finally{clearTimeout(historyTimeout)}
+  }
+ }catch(_){}
+ finally{paperLivePollBusy=false;}
+}
+let walletLiveLastAt=0;
+// Market scanning stays server-side; the website receives account and executed-order updates only.
+$('paperMessage').textContent='ACCOUNT LIVE · Bot updates enabled';
+setInterval(pollPaperLive,2000);
+setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]){walletLiveLastAt=Date.now();readBalance(n)}}},10000);
+setInterval(refreshAuthorizationStatus,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();const n=selectedNetwork();if(connected[n])readBalance(n)}});
+
+function renderPaper(d){
+ const version=Number(d&&d.version);
+ if(Number.isFinite(version)&&version>0){if(version<paperRenderedVersion)return;paperRenderedVersion=version;}
+ const count=Number(d&&d.totalTradeCount),equity=Number(d&&d.equityUsd),pnl=Number(d&&d.totalPnlUsd),cash=Number(d&&d.cashUsd);
+ if(Number.isFinite(count))$('paperTradeCount').textContent=String(count);
+ if(Number.isFinite(equity))$('paperEquity').textContent='$'+equity.toFixed(2);
+ if(Number.isFinite(pnl)){
+  const pnlNode=$('paperPnl');
+  pnlNode.textContent=(pnl>0?'+':pnl<0?'-':'')+'$'+Math.abs(pnl).toFixed(2);
+  pnlNode.classList.toggle('positive',pnl>0);
+  pnlNode.classList.toggle('negative',pnl<0);
+ }
+ if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
+ $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
+ if(d&&d.engine)renderPaperEngine(d.engine);
+}
+function renderPaperHistory(orders){
+ const host=$('paperHistory');host.textContent='';
+ if(!Array.isArray(orders)||!orders.length){host.textContent='No paper orders yet.';return}
+ orders.forEach(o=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-bottom:1px solid var(--line)';row.textContent=(o.side||'').toUpperCase()+' '+String(o.asset||'').slice(0,8)+'… · $'+Number(o.notionalUsd||0).toFixed(2)+' · '+(o.status||'PAPER');host.appendChild(row)});
+}
+async function submitPaperOrder(){
+ const n=selectedNetwork(),asset=$('paperAsset').value.trim(),side=$('paperSide').value,notionalUsd=Number($('paperNotional').value);
+ if(!asset||!Number.isFinite(notionalUsd)||notionalUsd<=0){$('paperMessage').textContent='Enter a token address and valid USD order size.';return}
+ $('paperOrderBtn').disabled=true;$('paperMessage').textContent='Fetching verified market quote and simulating fill…';
+ try{
+  const r=await fetch(apiUrl('/api/paper/order'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({asset,side,notionalUsd,idempotencyKey:crypto.randomUUID()})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper order failed');
+  $('paperMessage').textContent='PAPER FILL ONLY · '+side.toUpperCase()+' · quote $'+Number(j.quote.priceUsd).toFixed(8)+' · no funds moved.';await refreshPaperAccount();
+ }catch(e){$('paperMessage').textContent=e.message||'Paper order failed'}finally{$('paperOrderBtn').disabled=!authTokens[n]}
+}
+async function paperControl(action){
+ const n=selectedNetwork();
+ try{
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),30000);
+  let r;
+  try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');
+  renderPaper(j);
+  $('paperMessage').textContent=j.message||('Paper trading '+action+' complete.');
+  return true;
+ }catch(e){
+  $('paperMessage').textContent=e.name==='AbortError'?'Stop request timed out. The engine was halted locally; check status after reconnecting.':(e.message||'Paper account update failed');
+  return false;
+ }
+}
+$('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);
+$('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
+$('paperToggleBtn').addEventListener('click',async()=>{
+ const toggle=$('paperToggleBtn'),action=toggle.dataset.action||'start';
+ toggle.disabled=true;
+ if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
+ else $('paperMessage').textContent='Starting paper engine…';
+ const ok=await paperControl(action);
+ // Release the main control as soon as the start/stop API confirms its action.
+ // Dashboard refresh is background work and must never keep START/STOP disabled.
+ toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
+ if(ok)refreshPaperAccount().catch(()=>{});
+});
+async function checkBackend(){
+ const state=$('systemState');
+ try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
+ catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
+}
+checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
+$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshPaperAccount()});
+discover();
+})();
+</script>
+</body></html>
++riskCap.toFixed(2)+' for the selected budget and risk level.';$('maxTradeUsd').focus();return}
  try{
   $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
   const challengeResponse=await fetch(apiUrl('/api/trading-authorization/challenge'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify(config)});
