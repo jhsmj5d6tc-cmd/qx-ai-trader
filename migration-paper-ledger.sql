@@ -24,6 +24,95 @@ create table if not exists private.qx_paper_accounts (
   )
 );
 
+
+create table if not exists private.qx_paper_engine_leases (
+  network text not null check (network in ('solana','bsc')),
+  wallet text not null check (length(wallet) between 20 and 64),
+  owner_id uuid not null,
+  lease_expires_at timestamptz not null,
+  updated_at timestamptz not null default now(),
+  primary key (network,wallet)
+);
+
+alter table private.qx_paper_engine_leases enable row level security;
+revoke all on table private.qx_paper_engine_leases
+  from public, anon, authenticated, service_role;
+
+-- One server process owns a wallet's PAPER engine lease at a time.
+create or replace function public.qx_paper_engine_acquire(
+  p_network text,p_wallet text,p_owner_id uuid,p_ttl_seconds integer
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_acquired boolean := false;
+begin
+  if p_network is null or p_network not in ('solana','bsc')
+     or p_wallet is null or pg_catalog.length(p_wallet) not between 20 and 64
+     or p_owner_id is null
+     or p_ttl_seconds is null or p_ttl_seconds not between 15 and 300 then
+    raise exception 'INVALID_PAPER_ENGINE_LEASE';
+  end if;
+
+  insert into private.qx_paper_engine_leases(network,wallet,owner_id,lease_expires_at)
+  values(p_network,p_wallet,p_owner_id,pg_catalog.now()+pg_catalog.make_interval(secs=>p_ttl_seconds))
+  on conflict(network,wallet) do update
+    set owner_id=excluded.owner_id,
+        lease_expires_at=excluded.lease_expires_at,
+        updated_at=pg_catalog.now()
+    where private.qx_paper_engine_leases.lease_expires_at<=pg_catalog.now()
+       or private.qx_paper_engine_leases.owner_id=excluded.owner_id
+  returning true into v_acquired;
+
+  return coalesce(v_acquired,false);
+end;
+$function$;
+
+create or replace function public.qx_paper_engine_release(
+  p_network text,p_wallet text,p_owner_id uuid
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_released boolean := false;
+begin
+  if p_network is null or p_network not in ('solana','bsc')
+     or p_wallet is null or pg_catalog.length(p_wallet) not between 20 and 64
+     or p_owner_id is null then
+    raise exception 'INVALID_PAPER_ENGINE_LEASE';
+  end if;
+  delete from private.qx_paper_engine_leases
+   where network=p_network and wallet=p_wallet and owner_id=p_owner_id;
+  get diagnostics v_released = row_count;
+  return v_released;
+end;
+$function$;
+
+create or replace function public.qx_paper_enabled_accounts()
+returns jsonb
+language sql stable security definer set search_path=''
+as $function$
+  select coalesce(
+    pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('network',network,'wallet',wallet)),
+    '[]'::jsonb
+  )
+  from private.qx_paper_accounts
+  where state->>'mode'='PAPER'
+    and state->>'status'='active'
+    and state->>'botEnabled'='true';
+$function$;
+
+revoke all on function public.qx_paper_engine_acquire(text,text,uuid,integer)
+  from public,anon,authenticated;
+revoke all on function public.qx_paper_engine_release(text,text,uuid)
+  from public,anon,authenticated;
+revoke all on function public.qx_paper_enabled_accounts()
+  from public,anon,authenticated;
+grant execute on function public.qx_paper_engine_acquire(text,text,uuid,integer)
+  to service_role;
+grant execute on function public.qx_paper_engine_release(text,text,uuid)
+  to service_role;
+grant execute on function public.qx_paper_enabled_accounts()
+  to service_role;
+
 alter table private.qx_paper_accounts enable row level security;
 
 -- No direct table access for API/browser roles. The SECURITY DEFINER RPC
