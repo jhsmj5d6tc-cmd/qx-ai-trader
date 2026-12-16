@@ -129,6 +129,14 @@ function placeOrder(account, input, now = new Date()) {
     const fillPriceUsd = round(referencePriceUsd * (side === 'buy' ? 1 + slippageBps / 10000 : 1 - slippageBps / 10000));
   let quantity = notionalUsd / fillPriceUsd;
   const existing = account.positions[asset];
+  // Quarantine implausible sell quotes before calculating proceeds. A provider
+  // outlier must never mint virtual cash by valuing a holding at an absurd price.
+  if (side === 'sell' && existing) {
+    const entryPrice = Number(existing.averageEntryPriceUsd);
+    if (!Number.isFinite(entryPrice) || entryPrice <= 0 || referencePriceUsd > entryPrice * 5) {
+      fail('PRICE_OUTLIER', 'Sell quote exceeds the 5x entry-price safety bound.');
+    }
+  }
   if (closingPosition) {
     if (!existing || existing.quantity <= 0) fail('NO_PAPER_POSITION', 'No open paper position exists for this asset.');
     quantity = existing.quantity;
