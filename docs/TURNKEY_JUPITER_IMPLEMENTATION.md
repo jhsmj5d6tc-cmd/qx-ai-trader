@@ -265,7 +265,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 ## Remaining portfolio-risk work before any live activation
 
 - The authorization `budget_usd` is enforced through per-generation reservations and actual-notional settlement. `max_trade_usd` and `max_slippage_bps` are enforced per job.
-- `max_open_positions` now counts tracked non-zero token positions plus pending buys, using token balance deltas from finalized QX trades. External token transfers into the managed wallet are not yet synchronized into this ledger; cost basis, realized/unrealized P&L, and `max_daily_loss_usd` enforcement are still required before enabling live trading.
+- `max_open_positions` now counts tracked non-zero token positions plus pending buys, using token balance deltas from finalized QX trades. External token transfers into the managed wallet are not yet synchronized into this ledger; cost basis, realized/unrealized P&L, and `max_daily_loss_usd` enforcement are still required before enabling live trading. The configured daily-loss limit is signed and stored, but it is not yet enforced by the execution queue; the website labels this limitation explicitly.
 - No strategy loop is yet allowed to create jobs autonomously. The website enqueue API is a gated server-side entry point; it is not the AI strategy or a production worker.
 
 - Queue v3 returns the job's token mint, side, and raw amount to the reconciler. The Solana adapter verifies the owner's pre/post token balances from the finalized transaction, and the database updates the position ledger only when the token delta matches the expected buy/sell direction and amount.
