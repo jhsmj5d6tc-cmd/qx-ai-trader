@@ -464,8 +464,9 @@ app.get('/api/managed-wallet/current', requireWalletSession, async (req, res) =>
   }
 });
 
-function managedSolanaExecutionReady() {
-  return process.env.QX_MANAGED_EXECUTION_SCHEMA_READY === 'true' &&
+async function managedSolanaExecutionReady() {
+  const flagsReady =
+    process.env.QX_MANAGED_EXECUTION_SCHEMA_READY === 'true' &&
     process.env.QX_MANAGED_EXECUTION_WORKER_READY === 'true' &&
     process.env.QX_MANAGED_TRADING_CONTROL_ENABLED === 'true' &&
     process.env.QX_MANAGED_TRADE_ENQUEUE_ENABLED === 'true' &&
@@ -473,6 +474,14 @@ function managedSolanaExecutionReady() {
     process.env.SOLANA_QX_FEE_SETTLEMENT_READY === 'true' &&
     process.env.QX_MANAGED_PORTFOLIO_RISK_READY === 'true' &&
     process.env.QX_MANAGED_STRATEGY_READY === 'true';
+  if (!flagsReady) return false;
+  try {
+    const health = await supabaseRpc('qx_execution_worker_health', {});
+    return Boolean(health && health.ready === true);
+  } catch (error) {
+    console.error('[QX managed trading] worker health unavailable:', error.code || error.message);
+    return false;
+  }
 }
 
 // Website-only START/STOP control for the managed Solana execution queue.
@@ -485,7 +494,7 @@ app.get('/api/managed-trading/status', requireWalletSession, async (req, res) =>
     const state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
       p_owner_wallet: req.walletSession.address
     });
-    const controlReady = managedSolanaExecutionReady();
+    const controlReady = await managedSolanaExecutionReady();
     return res.json({
       ...(state || { state: 'stopped' }),
       canStart: controlReady,
@@ -505,7 +514,7 @@ app.post('/api/managed-trading/control', requireWalletSession, async (req, res) 
   if (!['running','stopped'].includes(state)) {
     return res.status(400).json({ error: 'INVALID_MANAGED_TRADING_STATE' });
   }
-  if (state === 'running' && !managedSolanaExecutionReady()) {
+  if (state === 'running' && !(await managedSolanaExecutionReady())) {
     return res.status(503).json({ error: 'MANAGED_EXECUTION_NOT_READY' });
   }
   try {
@@ -721,7 +730,7 @@ app.post('/api/managed-trading/jobs', requireWalletSession, async (req, res) => 
   if (req.walletSession.network !== 'solana') {
     return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
   }
-  if (!managedSolanaExecutionReady()) {
+  if (!(await managedSolanaExecutionReady())) {
     return res.status(503).json({ error: 'MANAGED_TRADE_ENQUEUE_DISABLED' });
   }
   const allowedMints = new Set(
