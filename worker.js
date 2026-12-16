@@ -318,6 +318,12 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         const feeSettlement = confirmation.feeSettlement;
         const prepared = safeJson(job.prepareMetadata || job.prepare_metadata);
         const positionChange = confirmation.positionChange;
+        const positionJob = {
+          ...job,
+          tokenMint: job.tokenMint || prepared.tokenMint,
+          side: job.side || prepared.side,
+          amountRaw: job.amountRaw || prepared.amountRaw
+        };
         if (resolution === 'confirmed' && job.executionMode === 'managed_wallet' && !(
           feeSettlement && feeSettlement.settled === true &&
           feeSettlement.feeBps === 50 &&
@@ -325,7 +331,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
           feeSettlement.feeAccount === prepared.feeWallet &&
           feeSettlement.feePayer === prepared.feePayer &&
           feeSettlement.feeMint === 'So11111111111111111111111111111111111111112' &&
-          validManagedPositionChange(positionChange, job)
+          validManagedPositionChange(positionChange, positionJob)
         )) continue;
         const result = await rpc.call('qx_execution_job_reconcile', {
           p_job_id: job.id,
