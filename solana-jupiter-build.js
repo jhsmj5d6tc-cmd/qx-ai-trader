@@ -99,8 +99,7 @@ async function makeLookupTables(value, connection) {
     }
     const actualAddresses = table.state.addresses;
     if (!Array.isArray(actualAddresses) ||
-        actualAddresses.length !== expectedAddresses.length ||
-        actualAddresses.some((item, index) => !item.equals(expectedAddresses[index]))) {
+        expectedAddresses.some(expected => !actualAddresses.some(actual => actual.equals(expected)))) {
       fail('JUPITER_BUILD_LOOKUP_TABLE_CONTENT_MISMATCH');
     }
     return table;
