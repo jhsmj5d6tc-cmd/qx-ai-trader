@@ -54,7 +54,7 @@ Do not start this phase until Phase 1 acceptance checks pass. It requires pinned
 - `migration-foundation.sql` is a review-only proposal for API budget/authorization/dry-run RPCs, not a demo portfolio ledger.
 - `migration-paper-ledger.sql` is a review-only proposal; it must be reviewed and applied before paper API endpoints can operate.
 - `migration-reconciliation.sql` assumes execution queue/session tables already exist.
-- No live Solana or BNB adapters are present. The execution worker remains fail-closed.
+- A Solana managed-wallet adapter module and mocked fee-settlement tests are present on this review branch, but it has not passed a real devnet integration run or independent security review. The BNB adapter is absent. The execution worker remains fail-closed unless every server-side readiness gate is explicitly approved and enabled.
 - Neither SQL proposal has been applied or validated against the live Supabase project.
 
 ## Environment prerequisites to verify (do not paste secrets into chat or Git)
