@@ -124,3 +124,12 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added `test-turnkey-solana-signer.js` and included it in `npm run check` and `npm test`.
 - This helper is not yet wired into the execution worker or a live Jupiter adapter. No API credentials have been placed in Render, no Turnkey policy has been created, and no live transaction can be signed through QX at this stage.
 - Before worker integration: verify the service user's API key file field names and encoding locally without sharing its contents; create and review the exact narrow Solana signing policy; then add an adapter that validates Jupiter instructions and fee settlement before invoking this signer. Keep the worker idle unless all required adapters and readiness checks pass.
+
+
+## Repository inspection and wallet registry proposal (2026-12-16)
+
+- Added `migration-qx-managed-wallets.sql` as a **proposal only**. It creates a server-only `private.qx_managed_wallets` registry with one Solana wallet per authenticated QX user, Turnkey wallet/account references, public address, and lifecycle status. It stores no private key or API credential; browser roles receive no table access. This migration has not been applied.
+- Inspection confirms there is currently no `adapters/solana.js` or `adapters/bsc.js` in this branch. The existing generic worker therefore has no executable chain adapter to load. It also still decrypts legacy session secrets; that legacy flow must not be reused for managed wallets.
+- The Turnkey signer helper is a building block only. It does not yet implement the full transaction policy checks (programs, mints, source/destination accounts, amounts, fee recipient and fee amount), wallet provisioning, user-to-wallet binding, or the Jupiter execution adapter.
+- The existing company wallet shown in the Turnkey dashboard is not yet verified as a per-user managed wallet and must not be assigned to users until its wallet/account identifiers and signer policy are verified.
+- Tests and CI have not yet been run for the latest signer and migration commits. No Render settings, production database, or live trading flags have been changed.
