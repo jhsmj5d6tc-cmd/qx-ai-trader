@@ -189,6 +189,8 @@ function createSolanaManagedAdapter({
       metadata: {
         feeBps: 50,
         actualNotionalUsd: notionalProof.actualNotionalUsd,
+        maxTradeUsd: String(job.maxTradeUsd),
+        budgetUsd: String(job.budgetUsd),
         priceProof: notionalProof,
         ownerWallet: job.ownerWallet,
         walletAddress: taker,
