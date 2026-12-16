@@ -258,7 +258,7 @@ async function provisionManagedWallet(){
   if(!r.ok)throw Error(j.message||j.error||'QX trading wallet creation failed');
   if(j.status!=='active'||!j.address)throw Error('QX wallet response was incomplete');
   managedWallet={address:j.address};$('managedWalletAddress').textContent=short(j.address);
-  await refreshManagedWalletBalance();
+  await refreshManagedWalletBalance();await refreshManagedTradingStatus();
  }catch(e){message.textContent=e.message}
  finally{button.disabled=!(connected.solana&&authTokens.solana);button.textContent=managedWallet?'REFRESH QX WALLET BALANCE':'CREATE QX TRADING WALLET'}
 }
