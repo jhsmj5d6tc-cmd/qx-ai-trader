@@ -238,7 +238,73 @@ async function main() {
     'Never mark uncertain broadcast as failed'
   );
 
-  // 7. Confirmed reconciliation must match exact signature
+  // 7. Managed-wallet jobs resolve the wallet by trusted user ID and never load legacy secrets.
+  const managedCalls = [];
+  let managedSignerPassed = false;
+  const managedRpc = {
+    call: async (name, args) => {
+      managedCalls.push({ name, args });
+      if (name === 'qx_execution_job_prepare' || name === 'qx_execution_job_mark_broadcast' ||
+          name === 'qx_execution_job_finish') return true;
+      if (name === 'qx_execution_session_get_secret') {
+        throw new Error('Managed-wallet job must not load a legacy session secret');
+      }
+      throw new Error(`Unexpected managed-wallet RPC: ${name}`);
+    }
+  };
+  const managedWallet = {
+    userId: 'user-managed-001',
+    network: 'solana',
+    provider: 'turnkey',
+    walletId: 'turnkey-wallet-001',
+    accountId: 'turnkey-account-001',
+    address: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+    signer: {
+      walletAddress: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+      async signVersionedTransaction(tx) { return tx; }
+    }
+  };
+  const managedAdapter = makeAdapter({
+    prepareAndSign: async ({ job, managedWallet: resolved, signer }) => {
+      managedSignerPassed = job.userId === resolved.userId &&
+        signer === resolved.signer && signer.walletAddress === resolved.address;
+      return {
+        serializedTransaction: 'managed-signed-transaction-bytes',
+        txSignature: 'managed-signature-1234567890'
+      };
+    },
+    broadcast: async () => ({ signature: 'managed-signature-1234567890' }),
+    confirm: async signature => ({
+      verified: true, signature, status: 'finalized', receipt: { managed: true }
+    })
+  });
+  const managedWorker = createWorker({
+    rpc: managedRpc,
+    adapters: { solana: managedAdapter },
+    managedWalletResolver: {
+      resolveForJob: async job => {
+        assert.equal(job.userId, 'user-managed-001');
+        return managedWallet;
+      }
+    },
+    encryptionKeys: {},
+    txEncryptionKey: key,
+    workerId: 'qx-worker-managed',
+    logger: { error() {} }
+  });
+  const managedResult = await managedWorker.processJob({
+    id: 'job-managed',
+    userId: 'user-managed-001',
+    executionMode: 'managed_wallet',
+    network: 'solana',
+    platformFeeBps: 50
+  });
+  test(managedResult === true, 'Managed-wallet transaction completes through the durable worker path');
+  test(managedSignerPassed, 'Managed-wallet signer is passed to the Solana adapter');
+  test(!managedCalls.some(call => call.name === 'qx_execution_session_get_secret'),
+    'Managed-wallet execution never decrypts or fetches legacy session secrets');
+
+  // 8. Confirmed reconciliation must match exact signature
   const reconciliationCalls = [];
 
   const reconciliationRpc = {
