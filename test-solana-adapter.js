@@ -35,6 +35,26 @@ class FakeTransaction {
   static from() { throw new Error('not legacy'); }
 }
 
+class FakeLegacyTransaction {
+  static from() {
+    return {
+      feePayer: { toBase58: () => wallet },
+      signature: null,
+      signatures: [{ signature: null }],
+      serialize() { return Buffer.from('signed-legacy-transaction'); }
+    };
+  }
+}
+class FakeLegacySigner {
+  constructor(config) { this.config = config; }
+  async signTransaction(transaction, address) {
+    assert.equal(address, wallet);
+    transaction.signatures[0].signature = signatureBytes;
+    transaction.signature = signatureBytes;
+    return transaction;
+  }
+}
+
 async function main() {
   assert.equal(encodeBase58(Buffer.alloc(32)), '1'.repeat(32));
   assert.equal(encodeBase58(signatureBytes), signature);
@@ -62,6 +82,23 @@ async function main() {
   });
   assert.equal(prepared.txSignature, signature);
   assert.equal(prepared.serializedTransaction, Buffer.from('signed-tx').toString('base64'));
+
+  const legacyAdapter = createSolanaAdapter({
+    env,
+    Turnkey: FakeTurnkey,
+    TurnkeySigner: FakeLegacySigner,
+    Connection: FakeConnection,
+    VersionedTransaction: FakeVersionedTransaction,
+    Transaction: FakeLegacyTransaction,
+    connection
+  });
+  const legacyPrepared = await legacyAdapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('legacy transaction fixture bytes').toString('base64') },
+    session: { wallet_address: wallet }
+  });
+  assert.equal(legacyPrepared.txSignature, signature);
+  assert.equal(legacyPrepared.serializedTransaction, Buffer.from('signed-legacy-transaction').toString('base64'));
+
   const sent = await adapter.broadcast(prepared.serializedTransaction);
   assert.equal(sent.signature, signature);
   const confirmed = await adapter.confirm(signature);
@@ -75,7 +112,7 @@ async function main() {
 
   assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
 
-  console.log('QX Solana adapter tests: 8 passed');
+  console.log('QX Solana adapter tests: 10 passed');
 }
 
 main().catch(error => {
