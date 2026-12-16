@@ -148,21 +148,14 @@ assert.ok(paperSql.includes('lease_expires_at<=pg_catalog.now()'), 'expired leas
 assert.ok(paperSql.includes('private.qx_paper_engine_leases.owner_id=excluded.owner_id'), 'only the current owner can renew a live lease');
 assert.ok(paperSql.includes("state->>'botEnabled'='true'"), 'startup recovery restores only explicitly enabled paper accounts');
 assert.ok(paperSql.includes('to service_role;'), 'paper engine RPCs are service-role only');
+const compactPaperSql = paperSql.replace(/\s+/g, '');
 for (const signature of [
   'qx_paper_engine_acquire(text,text,uuid,integer)',
   'qx_paper_engine_release(text,text,uuid)',
   'qx_paper_enabled_accounts()'
 ]) {
-  const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\for (const signature of [
-  'qx_paper_engine_acquire(text,text,uuid,integer)',
-  'qx_paper_engine_release(text,text,uuid)',
-  'qx_paper_enabled_accounts()'
-]) {
-  assert.ok(paperSql.includes('revoke all on function public.' + signature + '\n  from public,anon,authenticated;'), 'browser roles cannot call ' + signature);
-  assert.ok(paperSql.includes('grant execute on function public.' + signature + '\n  to service_role;'), 'only service_role can call ' + signature);
-}');
-  assert.match(paperSql, new RegExp('revoke\\s+all\\s+on\\s+function\\s+public\\.' + escaped + '\\s+from\\s+public\\s*,\\s*anon\\s*,\\s*authenticated\\s*;'), 'browser roles cannot call ' + signature);
-  assert.match(paperSql, new RegExp('grant\\s+execute\\s+on\\s+function\\s+public\\.' + escaped + '\\s+to\\s+service_role\\s*;'), 'only service_role can call ' + signature);
+  assert.ok(compactPaperSql.includes('revokeallonfunctionpublic.' + signature + 'frompublic,anon,authenticated;'), 'browser roles cannot call ' + signature);
+  assert.ok(compactPaperSql.includes('grantexecuteonfunctionpublic.' + signature + 'toservice_role;'), 'only service_role can call ' + signature);
 }
 
 passed++;
