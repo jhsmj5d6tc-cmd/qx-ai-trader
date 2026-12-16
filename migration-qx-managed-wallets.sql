@@ -43,3 +43,41 @@ create index if not exists qx_managed_wallets_user_status_idx
   on private.qx_managed_wallets(user_id, status);
 
 commit;
+
+-- Worker-only lookup. The caller supplies the authenticated user ID from the
+-- claimed execution job; the registry row is never selected by a client address.
+create or replace function public.qx_managed_wallet_get_for_execution(
+  p_user_id uuid, p_network text default 'solana'
+) returns setof jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if p_user_id is null or p_network is distinct from 'solana' then
+    raise exception 'INVALID_MANAGED_WALLET_LOOKUP';
+  end if;
+
+  return query
+  select pg_catalog.jsonb_build_object(
+    'user_id', w.user_id,
+    'network', w.network,
+    'signer_provider', w.signer_provider,
+    'turnkey_wallet_id', w.turnkey_wallet_id,
+    'turnkey_account_id', w.turnkey_account_id,
+    'public_address', w.public_address,
+    'status', w.status
+  )
+  from private.qx_managed_wallets w
+  where w.user_id = p_user_id
+    and w.network = p_network
+    and w.status = 'active'
+  limit 2;
+end;
+$function$;
+
+revoke all on function public.qx_managed_wallet_get_for_execution(uuid,text)
+  from public, anon, authenticated;
+grant execute on function public.qx_managed_wallet_get_for_execution(uuid,text)
+  to service_role;
+
