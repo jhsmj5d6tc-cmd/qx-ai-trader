@@ -150,6 +150,49 @@ $function$;
 revoke all on function public.qx_managed_wallet_trading_set_state(text,text) from public,anon,authenticated;
 grant execute on function public.qx_managed_wallet_trading_set_state(text,text) to service_role;
 
+-- Revoking the signed Solana authorization also stops the managed bot.
+create or replace function public.qx_revoke_trading_authorization(p_network text,p_wallet text)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare v_row private.qx_trading_authorizations%rowtype;
+begin
+  if p_network is null or p_network not in ('solana','bsc')
+     or p_wallet is null or pg_catalog.length(pg_catalog.btrim(p_wallet)) not between 32 and 64 then
+    raise exception 'INVALID_TRADING_AUTHORIZATION_REVOCATION';
+  end if;
+  update private.qx_trading_authorizations
+     set status='revoked',revoked_at=pg_catalog.now(),updated_at=pg_catalog.now()
+   where network=p_network and wallet=p_wallet
+   returning * into v_row;
+  if not found then
+    return pg_catalog.jsonb_build_object('revoked',false,'status','none');
+  end if;
+  if p_network='solana' then
+    update private.qx_managed_wallet_trading_controls
+       set state='stopped',stopped_at=pg_catalog.now(),updated_at=pg_catalog.now()
+     where owner_wallet=p_wallet;
+    update private.qx_execution_jobs
+       set status='failed',failure_code='AUTHORIZATION_REVOKED_BEFORE_BROADCAST',
+           result=pg_catalog.jsonb_build_object('authorizationRevoked',true),
+           signed_tx_ciphertext=null,signed_tx_iv=null,signed_tx_auth_tag=null,
+           signed_tx_key_version=null,updated_at=pg_catalog.now()
+     where owner_wallet=p_wallet
+       and (status='queued' or (status='processing' and broadcast_started_at is null));
+    update private.qx_execution_budget_reservations r
+       set status='released',updated_at=pg_catalog.now()
+      from private.qx_execution_jobs j
+     where r.job_id=j.id and j.owner_wallet=p_wallet
+       and j.failure_code='AUTHORIZATION_REVOKED_BEFORE_BROADCAST'
+       and r.status='reserved';
+  end if;
+  return pg_catalog.jsonb_build_object('revoked',true,'id',v_row.id,
+    'network',v_row.network,'wallet',v_row.wallet,'status',v_row.status,
+    'revokedAt',v_row.revoked_at);
+end;
+$function$;
+revoke all on function public.qx_revoke_trading_authorization(text,text) from public,anon,authenticated;
+grant execute on function public.qx_revoke_trading_authorization(text,text) to service_role;
+
 create or replace function public.qx_execution_job_enqueue_managed(
   p_owner_wallet text,p_token_mint text,p_side text,p_amount_raw text,
   p_notional_usd numeric,p_slippage_bps integer,p_idempotency_key text
