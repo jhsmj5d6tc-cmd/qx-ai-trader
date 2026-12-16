@@ -28,6 +28,8 @@ function main() {
   assert.ok(sql.includes("'USER_STOPPED_BEFORE_BROADCAST'"));
   assert.ok(sql.includes('qx_managed_wallet_trading_set_state'));
   assert.ok(sql.includes('qx_managed_wallet_trading_get_state'));
+  assert.ok(sql.includes('qx_revoke_trading_authorization'));
+  assert.ok(sql.includes('AUTHORIZATION_REVOKED_BEFORE_BROADCAST'));
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
   assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
