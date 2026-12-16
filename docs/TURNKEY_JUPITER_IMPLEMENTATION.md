@@ -148,3 +148,10 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - A source review found that `getTurnkeyConfig` already accepted a wallet-address override, but `createTurnkeySolanaSigner` did not forward a `walletAddress` argument. This meant the per-user signer test path would still fall back to the global environment address.
 - Updated `createTurnkeySolanaSigner({ env, walletAddress, ... })` to pass the explicit address into configuration. The address is documented as server-side registry data only, never a request-body value.
 - The existing test includes a second-wallet signer scenario. The code change is committed, but the test has **not** been executed in a Node environment yet; do not treat this as a passing test.
+
+## Dependency audit remediation (2026-12-16)
+
+- GitHub Actions initially stopped at `npm audit` before running tests: the old `@turnkey/sdk-server@1.5.x` dependency tree included vulnerable `elliptic` and `next/postcss` packages.
+- Updated the direct SDK dependency range to `@turnkey/sdk-server@^8.11.0`, which is the current maintained SDK line documented by Turnkey and no longer in the affected old 1.x/3.3.1 range.
+- A fresh CI run is required to verify the resolved tree and then execute `npm test` and `npm run check`. Do not interpret the earlier CI failures as test failures: those steps were skipped because the audit step failed first.
+- The Turnkey SDK's documented Solana signing call passes the wallet address to `signTransaction(transaction, solanaAddress)`; the integration retains per-user address selection.
