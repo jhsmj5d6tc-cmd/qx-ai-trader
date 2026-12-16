@@ -72,6 +72,8 @@ In particular, keep `QX_MANAGED_STRATEGY_READY=false` until an autonomous strate
 
 The worker loads the Solana adapter only when `QX_SOLANA_EXECUTION_ENABLED=true`. The adapter independently requires `SOLANA_QX_FEE_SETTLEMENT_READY=true` and Turnkey credentials. Do not enable these flags merely to make the worker claim jobs.
 
+After a valid Solana adapter loads, the worker publishes a database heartbeat every 15 seconds. The website requires a heartbeat fresher than 60 seconds before enabling managed START or trade enqueue. `QX_MANAGED_EXECUTION_WORKER_READY=true` is an additional manual gate, not a substitute for the live heartbeat.
+
 ## Safety invariants
 
 1. Never request, import, or store a user's Phantom seed phrase or private key. Phantom is the identity/funding wallet; the separate QX-managed Turnkey wallet is the trading wallet.
