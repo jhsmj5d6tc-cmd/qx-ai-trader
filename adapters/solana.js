@@ -45,7 +45,7 @@ function createSolanaAdapter(options = {}) {
   let VersionedTransaction = options.VersionedTransaction;
   let Transaction = options.Transaction;
   let PublicKey = options.PublicKey;
-  if (!Turnkey || !TurnkeySigner || !Connection || !VersionedTransaction || !Transaction || !PublicKey) {
+  if (!Turnkey || !TurnkeySigner || !Connection || !VersionedTransaction || !Transaction) {
     ({ Turnkey } = require('@turnkey/sdk-server'));
     ({ TurnkeySigner } = require('@turnkey/solana'));
     ({ Connection, VersionedTransaction, Transaction, PublicKey } = require('@solana/web3.js'));
@@ -114,6 +114,7 @@ function createSolanaAdapter(options = {}) {
     if (lookups.length > 8) throw new Error('SOLANA_TOO_MANY_ADDRESS_LOOKUP_TABLES');
     for (const lookup of lookups) {
       if (!lookup || !lookup.accountKey) throw new Error('SOLANA_INVALID_ADDRESS_LOOKUP_REFERENCE');
+      if (!PublicKey) ({ PublicKey } = require('@solana/web3.js'));
       const address = typeof lookup.accountKey.toBase58 === 'function'
         ? lookup.accountKey : new PublicKey(lookup.accountKey);
       const response = await connection.getAddressLookupTable(address, { commitment });
@@ -128,7 +129,9 @@ function createSolanaAdapter(options = {}) {
       accountKeys = message.staticAccountKeys || [];
       if (lookups.length) throw new Error('SOLANA_ADDRESS_LOOKUP_RESOLUTION_UNSUPPORTED');
     }
-    const keys = Array.from(accountKeys, key => {
+    const keyCount = Number(accountKeys.length || 0);
+    const keys = Array.from({ length: keyCount }, (_, index) => {
+      const key = typeof accountKeys.get === 'function' ? accountKeys.get(index) : accountKeys[index];
       if (!key || typeof key.toBase58 !== 'function') throw new Error('SOLANA_INVALID_RESOLVED_ACCOUNT_KEY');
       return key.toBase58();
     });
