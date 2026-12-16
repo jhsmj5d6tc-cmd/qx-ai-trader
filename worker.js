@@ -162,6 +162,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       }
 
       const encryptedTx = encryptAesGcm(prepared.serializedTransaction, txEncryptionKey, '1');
+      const prepareMetadata = safeJson(prepared.metadata);
       const stored = await rpc.call('qx_execution_job_prepare', {
         p_job_id: job.id,
         p_worker_id: workerId,
@@ -169,7 +170,8 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         p_signed_tx_ciphertext: encryptedTx.ciphertext,
         p_signed_tx_iv: encryptedTx.iv,
         p_signed_tx_auth_tag: encryptedTx.authTag,
-        p_signed_tx_key_version: encryptedTx.keyVersion
+        p_signed_tx_key_version: encryptedTx.keyVersion,
+        p_prepare_metadata: prepareMetadata
       });
       if (stored !== true) throw new Error('JOB_PREPARE_REJECTED');
 
@@ -190,7 +192,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         throw new Error('BROADCAST_SIGNATURE_MISMATCH_REQUIRES_RECONCILIATION');
       }
 
-      const confirmation = await adapter.confirm(prepared.txSignature);
+      const confirmation = await adapter.confirm(prepared.txSignature, { ...job, prepareMetadata });
       if (confirmation && confirmation.verified === true &&
           confirmation.signature === prepared.txSignature &&
           ['confirmed', 'finalized'].includes(confirmation.status)) {
@@ -205,7 +207,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             confirmationStatus: confirmation.status,
             network,
             feeBps: platformFeeBps,
-            adapterReceipt: safeJson(confirmation.receipt)
+            adapterReceipt: safeJson(confirmation.receipt), prepareMetadata
           }
         });
       }
@@ -247,11 +249,12 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     const readyNetworks = NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (readyNetworks.length !== NETWORKS.length) return { status: 'idle_waiting_for_both_chain_adapters' };
+    if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
 
     const claimed = await rpc.call('qx_execution_job_claim', {
       p_worker_id: workerId,
-      p_lease_seconds: LEASE_SECONDS
+      p_lease_seconds: LEASE_SECONDS,
+      p_networks: readyNetworks
     });
     const jobs = Array.isArray(claimed) ? claimed : claimed ? [claimed] : [];
     if (!jobs.length) return { status: 'idle' };
@@ -265,18 +268,20 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   }
 
   async function reconcileOnce() {
-    const ready = NETWORKS.every(network => {
+    const readyNetworks = NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (!ready) return { status: 'idle_waiting_for_both_chain_adapters' };
-    const rows = await rpc.call('qx_execution_job_list_reconciliation', { p_limit: 25 });
+    if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
+    const rows = await rpc.call('qx_execution_job_list_reconciliation', {
+      p_limit: 25, p_networks: readyNetworks
+    });
     const jobs = Array.isArray(rows) ? rows : rows ? [rows] : [];
     let reconciled = 0;
     for (const job of jobs) {
       const network = String(job.network || '').toLowerCase();
       if (!NETWORKS.includes(network)) continue;
       try {
-        const confirmation = await adapters[network].confirm(job.txSignature);
+        const confirmation = await adapters[network].confirm(job.txSignature, job);
         if (!confirmation || confirmation.verified !== true || confirmation.signature !== job.txSignature) continue;
         if (!['confirmed', 'finalized', 'failed'].includes(confirmation.status)) continue;
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
