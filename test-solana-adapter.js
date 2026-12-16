@@ -58,6 +58,7 @@ class FakeLegacyTransaction {
   static from() {
     return {
       feePayer: { toBase58: () => wallet },
+      instructions: [],
       signature: null,
       signatures: [{ signature: null }],
       serialize() { return Buffer.from('signed-legacy-transaction'); }
