@@ -95,7 +95,7 @@ function assertAdapter(adapter, network) {
   }
 }
 
-function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, workerId = WORKER_ID, logger = console }) {
+function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, managedWalletResolver = null, workerId = WORKER_ID, logger = console }) {
   let stopping = false;
 
   function keyForSession(session) {
@@ -123,17 +123,38 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
 
     let broadcastMarkerWritten = false;
     try {
-      const secretRows = await rpc.call('qx_execution_session_get_secret', { p_session_id: job.sessionId });
-      const session = Array.isArray(secretRows) ? secretRows[0] : secretRows;
-      if (!session || session.status !== 'active') throw new Error('SESSION_NOT_ACTIVE');
-      if (session.network !== network) throw new Error('SESSION_NETWORK_MISMATCH');
-
-      const sessionSecret = decryptAesGcm(session, keyForSession(session));
+      let session = null;
+      let platformFeeBps = Number(job.platformFeeBps || 50);
       let prepared;
-      try {
-        prepared = await adapter.prepareAndSign({ job, session, sessionSecret });
-      } finally {
-        // Best-effort memory hygiene. JS strings cannot be reliably zeroized.
+
+      if (job.executionMode === 'managed_wallet') {
+        if (network !== 'solana' || !managedWalletResolver ||
+            typeof managedWalletResolver.resolveForJob !== 'function') {
+          throw new Error('MANAGED_WALLET_EXECUTION_NOT_CONFIGURED');
+        }
+        const managedWallet = await managedWalletResolver.resolveForJob(job);
+        if (!managedWallet || managedWallet.userId !== job.userId ||
+            managedWallet.network !== network || managedWallet.provider !== 'turnkey' ||
+            !managedWallet.signer || managedWallet.signer.walletAddress !== managedWallet.address) {
+          throw new Error('MANAGED_WALLET_RESOLUTION_INVALID');
+        }
+        prepared = await adapter.prepareAndSign({ job, managedWallet, signer: managedWallet.signer });
+      } else {
+        const secretRows = await rpc.call('qx_execution_session_get_secret', { p_session_id: job.sessionId });
+        session = Array.isArray(secretRows) ? secretRows[0] : secretRows;
+        if (!session || session.status !== 'active') throw new Error('SESSION_NOT_ACTIVE');
+        if (session.network !== network) throw new Error('SESSION_NETWORK_MISMATCH');
+
+        platformFeeBps = Number(session.platform_fee_bps || 50);
+        const sessionSecret = decryptAesGcm(session, keyForSession(session));
+        try {
+          prepared = await adapter.prepareAndSign({ job, session, sessionSecret });
+        } finally {
+          // Best-effort memory hygiene. JS strings cannot be reliably zeroized.
+        }
+      }
+      if (!Number.isInteger(platformFeeBps) || platformFeeBps < 0 || platformFeeBps > 1000) {
+        throw new Error('INVALID_PLATFORM_FEE_BPS');
       }
       if (!prepared || typeof prepared.serializedTransaction !== 'string' || !prepared.serializedTransaction ||
           typeof prepared.txSignature !== 'string' || prepared.txSignature.length < 16) {
@@ -183,7 +204,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             verifiedTxSignature: confirmation.signature,
             confirmationStatus: confirmation.status,
             network,
-            feeBps: Number(session.platform_fee_bps || 50),
+            feeBps: platformFeeBps,
             adapterReceipt: safeJson(confirmation.receipt)
           }
         });
