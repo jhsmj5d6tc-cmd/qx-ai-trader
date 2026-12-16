@@ -253,7 +253,7 @@ async function main() {
     }
   };
   const managedWallet = {
-    userId: 'user-managed-001',
+    ownerWallet: '11111111111111111111111111111112',
     network: 'solana',
     provider: 'turnkey',
     walletId: 'turnkey-wallet-001',
@@ -266,7 +266,7 @@ async function main() {
   };
   const managedAdapter = makeAdapter({
     prepareAndSign: async ({ job, managedWallet: resolved, signer }) => {
-      managedSignerPassed = job.userId === resolved.userId &&
+      managedSignerPassed = job.ownerWallet === resolved.ownerWallet &&
         signer === resolved.signer && signer.walletAddress === resolved.address;
       return {
         serializedTransaction: 'managed-signed-transaction-bytes',
@@ -294,7 +294,7 @@ async function main() {
   });
   const managedResult = await managedWorker.processJob({
     id: 'job-managed',
-    userId: 'user-managed-001',
+    ownerWallet: '11111111111111111111111111111112',
     executionMode: 'managed_wallet',
     network: 'solana',
     platformFeeBps: 50
