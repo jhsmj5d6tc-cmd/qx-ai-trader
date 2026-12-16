@@ -29,9 +29,8 @@ function main() {
   assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
   assert.ok((sql.match(/MANAGED_TRADE_FEE_OR_NOTIONAL_PROOF_REQUIRED/g) || []).length >= 2);
-  assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
-  assert.ok(sql.includes("maxTradeUsd')::numeric"));
-  assert.ok(sql.includes("budgetUsd')::numeric"));
+  assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'maxTradeUsd')::numeric"));
+  assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes("'executionMode',j.execution_mode"));
   assert.ok(sql.includes("feeSettlement'->>'feeBps') is distinct from '50'"));
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeAmount') is distinct from v_job.prepare_metadata->>'feeAmountLamports'"));
