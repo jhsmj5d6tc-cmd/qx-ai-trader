@@ -98,7 +98,7 @@ async function main() {
   const noAdapterResult = await noAdapterWorker.runOnce();
 
   test(
-    noAdapterResult.status === 'idle_waiting_for_both_chain_adapters',
+    noAdapterResult.status === 'idle_waiting_for_chain_adapter',
     'No adapters must keep worker idle'
   );
 
@@ -119,8 +119,14 @@ async function main() {
   const partialResult = await partialWorker.runOnce();
 
   test(
-    partialResult.status === 'idle_waiting_for_both_chain_adapters',
-    'One adapter must not enable execution'
+    partialResult.status === 'idle',
+    'One ready adapter may claim only its network'
+  );
+  test(
+    calls.at(-1).name === 'qx_execution_job_claim' &&
+    calls.at(-1).args.p_networks.length === 1 &&
+    calls.at(-1).args.p_networks[0] === 'solana',
+    'Worker claim is scoped to the configured adapter network'
   );
 
   // 5. Rejected broadcast marker: broadcast must never happen
