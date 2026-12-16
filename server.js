@@ -440,6 +440,70 @@ app.post('/api/auth/logout', requireWalletSession, (req, res) => {
   return res.json({ ok: true, revoked: true });
 });
 
+// Provision one QX-managed Solana wallet for the currently authenticated Phantom owner.
+// The request body is deliberately ignored: owner identity comes only from the verified session.
+app.post('/api/managed-wallet/provision', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return res.status(503).json({ error: 'MANAGED_WALLET_DATABASE_NOT_CONFIGURED' });
+  }
+  const organizationId = process.env.TURNKEY_ORGANIZATION_ID || '';
+  const apiPublicKey = process.env.TURNKEY_API_PUBLIC_KEY || '';
+  const apiPrivateKey = process.env.TURNKEY_API_PRIVATE_KEY || '';
+  if (!organizationId || !apiPublicKey || !apiPrivateKey) {
+    return res.status(503).json({ error: 'TURNKEY_PROVISIONING_NOT_CONFIGURED' });
+  }
+  if (!/^[0-9a-f]+$/i.test(apiPublicKey) || !/^[0-9a-f]+$/i.test(apiPrivateKey)) {
+    return res.status(503).json({ error: 'TURNKEY_API_KEY_FORMAT_INVALID' });
+  }
+
+  try {
+    const { Turnkey } = await import('@turnkey/sdk-server');
+    if (typeof Turnkey !== 'function') throw new Error('TURNKEY_SDK_EXPORTS_UNAVAILABLE');
+    const turnkey = new Turnkey({
+      apiBaseUrl: 'https://api.turnkey.com',
+      apiPublicKey,
+      apiPrivateKey,
+      defaultOrganizationId: organizationId
+    });
+    const { createManagedWalletProvisioner } = require('./managed-wallet-provisioner');
+    const provisioner = createManagedWalletProvisioner({
+      rpc: { call: supabaseRpc },
+      organizationId,
+      createWallet: params => turnkey.apiClient().createWallet(params)
+    });
+    const result = await provisioner.provision(req.walletSession.address);
+    if (result.status === 'active') {
+      return res.status(result.existing ? 200 : 201).json({
+        status: 'active',
+        network: 'solana',
+        address: result.address,
+        existing: result.existing
+      });
+    }
+    if (result.status === 'in_progress') {
+      return res.status(202).json({ status: 'provisioning' });
+    }
+    if (result.status === 'reconciliation_required') {
+      return res.status(409).json({
+        error: 'MANAGED_WALLET_RECONCILIATION_REQUIRED',
+        message: 'Wallet creation needs reconciliation before another create attempt.'
+      });
+    }
+    return res.status(503).json({ error: 'MANAGED_WALLET_PROVISIONING_UNAVAILABLE' });
+  } catch (error) {
+    console.error('[QX managed wallet] provisioning failed:', error.code || error.message);
+    const message = error && error.message;
+    if (message === 'TURNKEY_WALLET_CREATE_OUTCOME_UNCERTAIN' ||
+        message === 'MANAGED_WALLET_CREATED_REGISTRATION_UNCERTAIN') {
+      return res.status(503).json({ error: message });
+    }
+    return res.status(503).json({ error: 'MANAGED_WALLET_PROVISIONING_FAILED' });
+  }
+});
+
 
 // A separate, explicit wallet signature authorizes bounded autonomous trading.
 // It is deliberately distinct from the dashboard-login signature above.
