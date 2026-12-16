@@ -703,6 +703,78 @@ app.post('/api/managed-wallet/funding/confirm', requireWalletSession, async (req
   }
 });
 
+// Authenticated producer for managed Solana execution jobs.
+// Owner identity is taken only from the verified wallet session. Token mints
+// must be explicitly allowlisted by the operator; an empty list keeps enqueue closed.
+app.post('/api/managed-trading/jobs', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (process.env.QX_MANAGED_TRADE_ENQUEUE_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'MANAGED_TRADE_ENQUEUE_DISABLED' });
+  }
+  const allowedMints = new Set(
+    String(process.env.QX_SOLANA_ALLOWED_TOKEN_MINTS || '')
+      .split(',').map(value => value.trim()).filter(Boolean)
+  );
+  const body = req.body || {};
+  const tokenMint = body.tokenMint;
+  const side = body.side;
+  const amountRaw = body.amountRaw;
+  const slippageBps = Number(body.slippageBps);
+  const idempotencyKey = body.idempotencyKey;
+  let notionalUsd;
+  try {
+    if (!validSolanaAddress(tokenMint) || !allowedMints.has(tokenMint)) {
+      throw Object.assign(new Error('TOKEN_MINT_NOT_ALLOWLISTED'), { code: 'TOKEN_MINT_NOT_ALLOWLISTED' });
+    }
+    if (!['buy', 'sell'].includes(side)) {
+      throw Object.assign(new Error('INVALID_TRADE_SIDE'), { code: 'INVALID_TRADE_SIDE' });
+    }
+    if (typeof amountRaw !== 'string' || !/^[1-9][0-9]{0,19}$/.test(amountRaw) ||
+        BigInt(amountRaw) > 18446744073709551615n) {
+      throw Object.assign(new Error('INVALID_TRADE_AMOUNT'), { code: 'INVALID_TRADE_AMOUNT' });
+    }
+    if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 100) {
+      throw Object.assign(new Error('INVALID_TRADE_SLIPPAGE'), { code: 'INVALID_TRADE_SLIPPAGE' });
+    }
+    if (typeof idempotencyKey !== 'string' ||
+        !/^[A-Za-z0-9:_-]{16,128}$/.test(idempotencyKey)) {
+      throw Object.assign(new Error('INVALID_TRADE_IDEMPOTENCY_KEY'), { code: 'INVALID_TRADE_IDEMPOTENCY_KEY' });
+    }
+    notionalUsd = parsePositiveMoney(body.notionalUsd, 'notionalUsd');
+    const rows = await supabaseRpc('qx_managed_wallet_get_for_execution', {
+      p_owner_wallet: req.walletSession.address,
+      p_network: 'solana'
+    });
+    const managed = Array.isArray(rows) ? rows[0] : rows;
+    if (!managed || managed.status !== 'active' || !validSolanaAddress(managed.public_address)) {
+      return res.status(409).json({ error: 'MANAGED_WALLET_NOT_ACTIVE' });
+    }
+    const result = await supabaseRpc('qx_execution_job_enqueue_managed', {
+      p_owner_wallet: req.walletSession.address,
+      p_token_mint: tokenMint,
+      p_side: side,
+      p_amount_raw: amountRaw,
+      p_notional_usd: notionalUsd,
+      p_slippage_bps: slippageBps,
+      p_idempotency_key: idempotencyKey
+    });
+    return res.status(202).json({ ...result, accepted: true, executionMode: 'managed_wallet' });
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_TRADE_ENQUEUE_FAILED';
+    const clientErrors = new Set([
+      'TOKEN_MINT_NOT_ALLOWLISTED', 'INVALID_TRADE_SIDE', 'INVALID_TRADE_AMOUNT',
+      'INVALID_TRADE_SLIPPAGE', 'INVALID_TRADE_IDEMPOTENCY_KEY',
+      'MANAGED_TRADING_STOPPED', 'TRADING_AUTHORIZATION_MISSING_OR_EXPIRED',
+      'MANAGED_EXECUTION_LIMIT_EXCEEDED', 'MANAGED_EXECUTION_OPEN_JOB_LIMIT_REACHED',
+      'MANAGED_EXECUTION_IDEMPOTENCY_CONFLICT', 'MANAGED_WALLET_NOT_ACTIVE'
+    ]);
+    console.error('[QX managed trading] enqueue failed:', code);
+    return res.status(clientErrors.has(code) ? 409 : 503).json({ error: code });
+  }
+});
+
 // A separate, explicit wallet signature authorizes bounded autonomous trading.
 // It is deliberately distinct from the dashboard-login signature above.
 const tradingAuthorizationChallenges = new Map();
