@@ -8,6 +8,10 @@ const {
 process.env.SOLANA_RPC_URL = 'http://127.0.0.1:8899';
 process.env.JUPITER_API_KEY = 'test-jupiter-key';
 process.env.QX_FEE_WALLET_SOLANA = '11111111111111111111111111111113';
+process.env.SOLANA_QX_FEE_SETTLEMENT_READY = 'true';
+process.env.TURNKEY_ORGANIZATION_ID = 'ee917997-ee56-437c-9e95-b670541ae573';
+process.env.TURNKEY_API_PUBLIC_KEY = 'ab'.repeat(32);
+process.env.TURNKEY_API_PRIVATE_KEY = 'cd'.repeat(32);
 
 const {
   createSolanaManagedAdapter
