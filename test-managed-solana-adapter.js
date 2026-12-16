@@ -175,7 +175,7 @@ async function main() {
     job: {
       ownerWallet, network: 'solana', executionMode: 'managed_wallet',
       platformFeeBps: 50, side: 'buy', tokenMint, amountRaw: amount, slippageBps: 50,
-      maxTradeUsd: '100', budgetUsd: '500'
+      notionalUsd: '1', maxTradeUsd: '100', budgetUsd: '500'
     },
     managedWallet: { ownerWallet, address: managedAddress },
     signer
