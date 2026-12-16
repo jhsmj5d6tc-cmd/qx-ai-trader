@@ -260,7 +260,18 @@ async function runManagedAiDryRun(){
   }else if(j.status==='network_not_ready'){
    message.textContent='No Solana candidate passed the AI assessment. No intent or transaction created.';
   }else if(j.status==='dry_run'){
-   message.textContent='DRY-RUN INTENT SAVED · '+(j.tradeId||'')+' · Estimated 
+   message.textContent='DRY-RUN INTENT SAVED · '+(j.tradeId||'')+' · Estimated $'+Number(j.estimatedNotionalUsd||0).toFixed(2)+'. No signing, broadcast, or funds moved.';
+  }else{
+   message.textContent='AI dry-run completed. No funds moved.';
+  }
+ }catch(error){
+  message.textContent=String(error&&error.message||'AI dry-run failed');
+ }finally{
+  managedAiDryRunInFlight=false;
+  updateManagedWalletPanel();
+ }
+}
+async function loadManagedWallet(){
  if(!connected.solana||!authTokens.solana)return;
  try{
   const r=await fetch(apiUrl('/api/managed-wallet/current'),{
