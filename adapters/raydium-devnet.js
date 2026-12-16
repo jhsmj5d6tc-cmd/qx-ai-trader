@@ -14,6 +14,31 @@ function assertAmount(value) {
   }
 }
 
+function validateRoutePlan(routePlan, inputMint, outputMint) {
+  if (!Array.isArray(routePlan) || routePlan.length === 0 || routePlan.length > 8) {
+    throw new Error('RAYDIUM_ROUTE_PLAN_INVALID');
+  }
+  let expectedInput = inputMint;
+  for (const step of routePlan) {
+    if (!step || typeof step !== 'object' ||
+        typeof step.poolId !== 'string' ||
+        !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(step.poolId) ||
+        typeof step.inputMint !== 'string' ||
+        typeof step.outputMint !== 'string' ||
+        !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(step.inputMint) ||
+        !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(step.outputMint) ||
+        step.inputMint !== expectedInput || step.inputMint === step.outputMint ||
+        typeof step.feeMint !== 'string' ||
+        ![step.inputMint, step.outputMint].includes(step.feeMint) ||
+        typeof step.feeAmount !== 'string' || !/^\d{1,30}$/.test(step.feeAmount) ||
+        !Number.isFinite(Number(step.feeRate)) || Number(step.feeRate) < 0) {
+      throw new Error('RAYDIUM_ROUTE_PLAN_INVALID');
+    }
+    expectedInput = step.outputMint;
+  }
+  if (expectedInput !== outputMint) throw new Error('RAYDIUM_ROUTE_PLAN_MINT_PATH_MISMATCH');
+}
+
 async function fetchJson(url, options, fetchImpl) {
   const response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(15000) });
   const payload = await response.json().catch(() => ({}));
@@ -58,7 +83,7 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
   if (!quoteData || quoteData.inputMint !== input.inputMint ||
       quoteData.outputMint !== input.outputMint ||
       String(quoteData.inputAmount) !== input.amount ||
-      !Array.isArray(quoteData.routePlan) || quoteData.routePlan.length === 0 ||
+      quoteData.swapType !== 'BaseIn' ||
       !/^\d+$/.test(outputAmount || '') || BigInt(outputAmount || '0') <= 0n ||
       !/^\d+$/.test(minimumOutputAmount || '') || BigInt(minimumOutputAmount || '0') <= 0n ||
       BigInt(minimumOutputAmount || '0') > BigInt(outputAmount || '0') ||
@@ -66,6 +91,7 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
       !Number.isFinite(priceImpactPct) || priceImpactPct < 0 || priceImpactPct > 100) {
     throw new Error('RAYDIUM_QUOTE_INTENT_MISMATCH');
   }
+  validateRoutePlan(quoteData.routePlan, input.inputMint, input.outputMint);
 
   const built = await fetchJson(`${DEVNET_HOST}/transaction/swap-base-in`, {
     method: 'POST',
