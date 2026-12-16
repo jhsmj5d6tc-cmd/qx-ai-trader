@@ -6,6 +6,7 @@ const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-mana
 const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 const server = fs.readFileSync(require('node:path').join(__dirname, 'server.js'), 'utf8');
 const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
+const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
 
 function main() {
   for (const name of [
@@ -24,6 +25,9 @@ function main() {
   assert.ok(foundation.includes("'expiresAt',v_row.updated_at+interval '120 minutes'"));
   assert.ok(foundation.includes("v_row.updated_at>pg_catalog.now()-interval '120 minutes'"));
   for (const flag of ['QX_MANAGED_EXECUTION_SCHEMA_READY','QX_MANAGED_EXECUTION_WORKER_READY','QX_MANAGED_TRADING_CONTROL_ENABLED','QX_MANAGED_TRADE_ENQUEUE_ENABLED','QX_SOLANA_EXECUTION_ENABLED','SOLANA_QX_FEE_SETTLEMENT_READY','QX_MANAGED_PORTFOLIO_RISK_READY','QX_MANAGED_DAILY_LOSS_READY','QX_MANAGED_STRATEGY_READY']) assert.ok(server.includes(flag), 'managed readiness requires ' + flag);
+  assert.ok(server.includes('async function managedSolanaExecutionReadiness()'), 'server computes granular execution readiness');
+  assert.ok(server.includes('readiness: readiness.missing'), 'status and enqueue APIs expose missing readiness gates');
+  assert.ok(html.includes("blockers.join(' · ')"), 'website displays exact reasons START is unavailable');
   const dryRunStart = server.indexOf("app.post('/api/ai/internal-dry-run'");
   const dryRunEnd = server.indexOf("app.get('/api/wallet/solana/:address'", dryRunStart);
   const dryRunRoute = server.slice(dryRunStart, dryRunEnd);
