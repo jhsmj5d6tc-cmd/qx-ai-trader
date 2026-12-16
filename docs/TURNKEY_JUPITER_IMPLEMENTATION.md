@@ -217,3 +217,11 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The UI can ask to re-check a pending confirmation without sending another transfer. Changing the connected Phantom owner clears the displayed wallet and pending browser state.
 - This path is SOL-only. Phantom pays the Solana network fee; QX does not charge a deposit fee. The 0.50% platform trading fee is separate and applies only to completed trades.
 - The Turnkey service-user API key must be configured server-side in Render for provisioning, and that service user needs an explicit Turnkey policy permitting wallet creation. No transaction-signing policy is granted by this provisioning route.
+
+## Managed Solana execution queue proposal
+
+- Added `migration-managed-wallet-execution-queue.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
+- Queue creation requires an active QX managed wallet and a signed Solana trading authorization created within the preceding 120 minutes. The QX trading fee is fixed at 50 bps in the database; clients cannot set it.
+- The worker now claims only networks for which an adapter is loaded, and the managed queue poll is explicitly restricted to Solana. It persists adapter-provided fee metadata with the prepared transaction and passes that metadata to both immediate confirmation and later reconciliation.
+- The queue migration is a proposal and is not applied. The existing worker still has no Solana adapter module or deployed background-worker service, and there is not yet an authenticated producer route/AI strategy that enqueues live jobs. Therefore this work does not start trading.
+- The current `max_open_positions` value is used only as a conservative cap on outstanding queue jobs in this first schema; it is not yet a verified count of on-chain token positions. A proper position ledger and risk reconciliation must be added before relying on that setting as a position limit.
