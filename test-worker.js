@@ -110,6 +110,33 @@ async function main() {
 
   test(calls.length === 0, 'No job claim without adapters');
 
+  // 4. A production worker must publish health before claiming jobs.
+  const heartbeatCalls = [];
+  const heartbeatRpc = {
+    call: async (name, args) => {
+      heartbeatCalls.push({ name, args });
+      if (name === 'qx_execution_worker_heartbeat') return true;
+      if (name === 'qx_execution_job_claim') return [];
+      throw new Error('Unexpected heartbeat RPC: ' + name);
+    }
+  };
+  const heartbeatWorker = createWorker({
+    rpc: heartbeatRpc,
+    adapters: { solana: makeAdapter() },
+    encryptionKeys: { '1': key },
+    txEncryptionKey: key,
+    workerId: 'qx-worker-test-heartbeat',
+    workerHeartbeatEnabled: true,
+    logger: { error() {} }
+  });
+  const heartbeatResult = await heartbeatWorker.runOnce();
+  test(heartbeatResult.status === 'idle', 'Heartbeat-enabled worker can run an empty queue');
+  test(
+    heartbeatCalls[0]?.name === 'qx_execution_worker_heartbeat' &&
+    heartbeatCalls[1]?.name === 'qx_execution_job_claim',
+    'Worker health is published before queue claims'
+  );
+
   // 4. One adapter only: worker claims only that configured network
   const partialWorker = createWorker({
     rpc: idleRpc,
