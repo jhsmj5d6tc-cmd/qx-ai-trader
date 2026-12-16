@@ -195,3 +195,10 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The worker now expects `ownerWallet` on a claimed managed-wallet job, and the resolver calls the service-role RPC with `p_owner_wallet`. The Turnkey-managed address remains a separate address and is the one used for signing.
 - The proposed migration validates both addresses as Solana base58 public keys and maintains one managed Solana wallet per verified owner address.
 - No Phantom private key or seed phrase is used or stored.
+
+## Turnkey Solana wallet creation contract
+
+- The official Turnkey `createWallet` activity returns a `walletId` and derived `addresses`; the SDK method is `turnkey.apiClient().createWallet(...)`.
+- The Solana account parameters are `curve: CURVE_ED25519`, `pathFormat: PATH_FORMAT_BIP32`, derivation path `m/44'/501'/0'/0'`, and `addressFormat: ADDRESS_FORMAT_SOLANA`.
+- The proposed registry now exposes `qx_managed_wallet_register`, callable only by `service_role`. It maps the verified Phantom owner address to one unique Turnkey wallet ID and Solana address, and refuses attempts to rebind an owner to a different wallet. Registrations are serialized per owner.
+- The next provisioner step must call Turnkey, verify a completed activity and a valid Solana address, then call this RPC. A repeated create call must not blindly create a second wallet after an ambiguous Turnkey timeout; recovery/idempotency must be designed before wiring automatic provisioning.
