@@ -119,7 +119,10 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     const network = String(job.network || '').toLowerCase();
     if (!NETWORKS.includes(network)) return finishFailure(job, 'UNSUPPORTED_NETWORK');
     const adapter = adapters[network];
-    assertAdapter(adapter, network);
+    if (!adapter) return finishFailure(job, 'CHAIN_ADAPTER_NOT_CONFIGURED');
+    try { assertAdapter(adapter, network); } catch (error) {
+      return finishFailure(job, error.message || 'CHAIN_ADAPTER_NOT_READY');
+    }
 
     let broadcastMarkerWritten = false;
     try {
@@ -226,11 +229,12 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     const readyNetworks = NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (readyNetworks.length !== NETWORKS.length) return { status: 'idle_waiting_for_both_chain_adapters' };
+    if (readyNetworks.length === 0) return { status: 'idle_waiting_for_chain_adapter' };
 
     const claimed = await rpc.call('qx_execution_job_claim', {
       p_worker_id: workerId,
-      p_lease_seconds: LEASE_SECONDS
+      p_lease_seconds: LEASE_SECONDS,
+      p_networks: readyNetworks
     });
     const jobs = Array.isArray(claimed) ? claimed : claimed ? [claimed] : [];
     if (!jobs.length) return { status: 'idle' };
@@ -244,16 +248,16 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   }
 
   async function reconcileOnce() {
-    const ready = NETWORKS.every(network => {
+    const readyNetworks = NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (!ready) return { status: 'idle_waiting_for_both_chain_adapters' };
+    if (readyNetworks.length === 0) return { status: 'idle_waiting_for_chain_adapter' };
     const rows = await rpc.call('qx_execution_job_list_reconciliation', { p_limit: 25 });
     const jobs = Array.isArray(rows) ? rows : rows ? [rows] : [];
     let reconciled = 0;
     for (const job of jobs) {
       const network = String(job.network || '').toLowerCase();
-      if (!NETWORKS.includes(network)) continue;
+      if (!readyNetworks.includes(network)) continue;
       try {
         const confirmation = await adapters[network].confirm(job.txSignature);
         if (!confirmation || confirmation.verified !== true || confirmation.signature !== job.txSignature) continue;
