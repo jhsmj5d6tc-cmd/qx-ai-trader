@@ -23,24 +23,28 @@ function buildSolanaWalletCreateParams(ownerWallet) {
   const ownerTag = crypto.createHash('sha256').update(ownerWallet).digest('hex').slice(0, 16);
   return Object.freeze({
     walletName: 'QX-SOL-' + ownerTag,
-    accounts: [SOLANA_ACCOUNT],
-    mnemonicLength: 12
+    accounts: [SOLANA_ACCOUNT]
   });
 }
 
 function extractSolanaWalletCreateResult(response, expectedOrganizationId) {
-  const outer = response && response.activity;
-  const activity = outer && outer.result && outer.result.activity
-    ? outer.result.activity
-    : outer;
-  if (!activity || activity.status !== 'ACTIVITY_STATUS_COMPLETED' ||
-      activity.type !== 'ACTIVITY_TYPE_CREATE_WALLET') {
-    fail('TURNKEY_WALLET_CREATE_NOT_COMPLETED');
+  // @turnkey/sdk-server normalizes the completed activity to { walletId, addresses }.
+  // The lower-level Turnkey HTTP client returns { activity: { result: ... } }.
+  const activity = response && response.activity;
+  if (activity) {
+    if (activity.status !== 'ACTIVITY_STATUS_COMPLETED' ||
+        activity.type !== 'ACTIVITY_TYPE_CREATE_WALLET') {
+      fail('TURNKEY_WALLET_CREATE_NOT_COMPLETED');
+    }
+    if (expectedOrganizationId && activity.organizationId &&
+        activity.organizationId !== expectedOrganizationId) {
+      fail('TURNKEY_WALLET_CREATE_ORGANIZATION_MISMATCH');
+    }
   }
-  if (expectedOrganizationId && activity.organizationId !== expectedOrganizationId) {
-    fail('TURNKEY_WALLET_CREATE_ORGANIZATION_MISMATCH');
-  }
-  const result = activity.result && activity.result.createWalletResult;
+
+  const result = activity
+    ? activity.result && activity.result.createWalletResult
+    : response;
   if (!result || typeof result.walletId !== 'string' || !result.walletId.trim() ||
       !Array.isArray(result.addresses) || result.addresses.length !== 1 ||
       typeof result.addresses[0] !== 'string') {
@@ -51,8 +55,8 @@ function extractSolanaWalletCreateResult(response, expectedOrganizationId) {
     walletId: result.walletId,
     address: result.addresses[0],
     accountId: null,
-    activityId: typeof activity.id === 'string' ? activity.id : null,
-    organizationId: activity.organizationId
+    activityId: activity && typeof activity.id === 'string' ? activity.id : null,
+    organizationId: activity && activity.organizationId ? activity.organizationId : expectedOrganizationId || null
   });
 }
 
