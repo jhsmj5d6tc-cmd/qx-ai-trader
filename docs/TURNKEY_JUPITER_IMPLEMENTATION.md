@@ -161,6 +161,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - GitHub Actions run `49689851062` completed successfully on commit `7fd43cd3de08405ffe506672f693bf123938a4b5`.
 - Dependency installation passed.
 - `npm audit --audit-level=moderate` passed.
+- GitHub Actions run `49694485549` also passed on commit `36ce4df40f71e36eeb9aee82d914f93329c9e2a0`, including the trusted-notional tests and syntax checks.
 - `npm test` passed, including the Turnkey signer tests.
 - `npm run check` passed.
 - This verifies the repository checks for this commit; it does not by itself verify a live Turnkey organization, wallet policy, funding flow, or on-chain swap.
