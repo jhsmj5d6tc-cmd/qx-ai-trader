@@ -8,7 +8,7 @@ function fail(code) {
   throw error;
 }
 
-function normalizeManagedWalletRow(row, expectedUserId, expectedNetwork = 'solana') {
+function normalizeManagedWalletRow(row, expectedOwnerWallet, expectedNetwork = 'solana') {
   if (!row || typeof row !== 'object' || Array.isArray(row)) fail('MANAGED_WALLET_NOT_FOUND');
   if (typeof expectedUserId !== 'string' || !expectedUserId.trim() ||
       row.user_id !== expectedUserId || row.network !== expectedNetwork ||
@@ -25,7 +25,7 @@ function normalizeManagedWalletRow(row, expectedUserId, expectedNetwork = 'solan
   try { new PublicKey(row.public_address); } catch (_) { fail('MANAGED_WALLET_ADDRESS_INVALID'); }
 
   return Object.freeze({
-    userId: row.user_id,
+    ownerWallet: row.owner_wallet,
     network: row.network,
     provider: row.signer_provider,
     walletId: row.turnkey_wallet_id,
@@ -41,8 +41,8 @@ function createManagedWalletResolver({ rpc, createSigner }) {
 
   return Object.freeze({
     async resolveForJob(job) {
-      if (!job || typeof job.userId !== 'string' || !job.userId.trim()) {
-        fail('MANAGED_WALLET_JOB_USER_REQUIRED');
+      if (!job || typeof job.ownerWallet !== 'string' || !job.userId.trim()) {
+        fail('MANAGED_WALLET_JOB_OWNER_REQUIRED');
       }
       const network = String(job.network || '').toLowerCase();
       if (network !== 'solana') fail('MANAGED_WALLET_NETWORK_UNSUPPORTED');
