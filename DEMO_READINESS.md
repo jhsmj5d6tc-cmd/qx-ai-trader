@@ -49,7 +49,7 @@ Do not start this phase until Phase 1 acceptance checks pass. It requires pinned
 
 ## Current repository blockers
 
-- The existing AI-driven dry-run endpoint still records a dry-run intent only. The new paper ledger is a separate user-directed paper-order flow; AI auto-entry into the paper ledger is not connected yet. The website now exposes a one-shot Solana AI dry-run control with explicit no-signing/no-broadcast feedback; it does not create an execution-queue job.
+- The existing AI-driven dry-run endpoint still records a dry-run intent only. The paper engine can optionally filter automated simulated entries through the internal AI decision (`QX_PAPER_AI_FILTER_ENABLED=true`): only a matching Solana candidate with confidence at least 75 and non-HIGH risk may be paper-bought. This is simulation-only and does not create an execution-queue job. The website also exposes a one-shot Solana AI dry-run control with explicit no-signing/no-broadcast feedback.
 - Current market scanner and AI analysis are advisory/discovery components. The internal analysis intentionally hides token identity from the browser.
 - `migration-foundation.sql` is a review-only proposal for API budget/authorization/dry-run RPCs, not a demo portfolio ledger.
 - `migration-paper-ledger.sql` is a review-only proposal; it must be reviewed and applied before paper API endpoints can operate.
