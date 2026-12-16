@@ -180,3 +180,10 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Worker startup now initializes the resolver only when the Turnkey service-user API credentials are configured. The session encryption key is optional for managed-only execution; transaction-at-rest encryption remains required.
 - Added tests for registry ownership/status/provider/address checks and the managed worker path. The CI workflow was updated to include the new registry tests.
 - **Queue integration still required:** the execution-queue migration is not present in this branch. Its claim RPC must return trusted `userId`, `executionMode`, and `network` fields, and the server-side job creator must choose `managed_wallet` only after the user has an active registry row. The queue must not accept these fields from an untrusted browser payload. The migration and job-creation RPC must be reviewed together before this path can process a real job.
+
+## Managed-wallet path CI verification (2026-12-16)
+
+- GitHub Actions run `49690333948` completed successfully on commit `1dc30432b177f368dcb1822ae3f801cb4cdbb216`.
+- `npm install`, `npm audit --audit-level=moderate`, `npm test`, and `npm run check` all passed.
+- This includes the new managed-wallet registry tests and the worker test proving managed-wallet jobs do not call the legacy session-secret RPC.
+- The verification is code/test-level. The registry migration is still a proposal and the execution-queue schema/job producer must be implemented and reviewed before jobs can be claimed from the database.
