@@ -464,6 +464,44 @@ app.get('/api/managed-wallet/current', requireWalletSession, async (req, res) =>
   }
 });
 
+// Website-only START/STOP control for the managed Solana execution queue.
+// STOP cancels queued jobs and the DB broadcast gate blocks claimed-but-not-broadcast jobs.
+app.get('/api/managed-trading/status', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  try {
+    const state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
+      p_owner_wallet: req.walletSession.address
+    });
+    return res.json(state || { state: 'stopped' });
+  } catch (error) {
+    console.error('[QX managed trading] status failed:', error.code || error.message);
+    return res.status(503).json({ error: 'MANAGED_TRADING_STATUS_UNAVAILABLE' });
+  }
+});
+
+app.post('/api/managed-trading/control', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const state = req.body && req.body.state;
+  if (!['running','stopped'].includes(state)) {
+    return res.status(400).json({ error: 'INVALID_MANAGED_TRADING_STATE' });
+  }
+  try {
+    const result = await supabaseRpc('qx_managed_wallet_trading_set_state', {
+      p_owner_wallet: req.walletSession.address,
+      p_state: state
+    });
+    return res.json(result);
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_TRADING_CONTROL_FAILED';
+    console.error('[QX managed trading] control failed:', code);
+    return res.status(409).json({ error: code });
+  }
+});
+
 // Provision one QX-managed Solana wallet for the currently authenticated Phantom owner.
 // The request body is deliberately ignored: owner identity comes only from the verified session.
 app.post('/api/managed-wallet/provision', requireWalletSession, async (req, res) => {
