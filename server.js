@@ -635,13 +635,14 @@ app.get('/api/execution/deposit', requireWalletSession, async (req, res) => {
 app.post('/api/execution/session', requireWalletSession, async (req, res) => {
   const external = req.walletSession;
   if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
-  if (process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true') {
-    return res.status(503).json({ error: 'SOLANA_EXECUTION_ADAPTER_DISABLED' });
+  // Wallet provisioning is deposit-only. It does not enable signing or trading.
+  if (!process.env.TURNKEY_API_PUBLIC_KEY || !process.env.TURNKEY_API_PRIVATE_KEY ||
+      !process.env.TURNKEY_ORGANIZATION_ID || !process.env.QX_SESSION_ENCRYPTION_KEY_V1) {
+    return res.status(503).json({ error: 'TURNKEY_WALLET_PROVISIONING_NOT_CONFIGURED' });
   }
   let createdWallet = null;
   try {
     const userId = executionUserId(external);
-    await requireActiveTradingAuthorization('solana', external.address);
     const existing = await supabaseRpc('qx_execution_session_get_for_user', {
       p_user_id: userId, p_network: 'solana'
     });
@@ -686,14 +687,14 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
       p_secret_auth_tag: encrypted.secret_auth_tag,
       p_encryption_key_version: 1,
       p_platform_fee_bps: PLATFORM_FEE_BPS,
-      p_expires_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+      p_expires_at: null
     });
     return res.status(201).json({
       ...session,
       createdWallet: true,
       executionEnabled: false,
       network: 'solana',
-      message: 'A dedicated Turnkey trading wallet is provisioned. Fund it only after reviewing the address; live execution remains disabled until transaction construction and Devnet buy/sell verification pass.'
+      message: 'A dedicated Turnkey deposit wallet is provisioned for this authenticated wallet owner. This does not authorize trading; a separate signed trading authorization and execution safety checks are still required.'
     });
   } catch (error) {
     console.error('Turnkey execution wallet provisioning failed:', error.message);
