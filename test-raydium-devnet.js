@@ -39,6 +39,13 @@ async function main() {
   assert.equal(result.cluster, 'devnet');
   assert.equal(result.provider, 'raydium');
   assert.equal(result.unsignedTransaction, transaction);
+  assert.equal(result.quoteMetadata.wallet, wallet);
+  assert.equal(result.quoteMetadata.inputMint, inputMint);
+  assert.equal(result.quoteMetadata.outputMint, outputMint);
+  assert.equal(result.quoteMetadata.inputAmount, '1000000');
+  assert.equal(result.quoteMetadata.minimumOutputAmount, '1980000');
+  assert.equal(result.quoteMetadata.routePlan[0].poolId, wallet);
+  assert.ok(Date.parse(result.quoteMetadata.expiresAt) > Date.now());
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call.url.startsWith(DEVNET_HOST)));
   assert.equal(JSON.parse(calls[1].options.body).wallet, wallet);
