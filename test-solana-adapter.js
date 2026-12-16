@@ -1,0 +1,85 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createSolanaAdapter, encodeBase58 } = require('./adapters/solana');
+
+const wallet = '11111111111111111111111111111111';
+const signatureBytes = Buffer.alloc(64, 7);
+const signature = encodeBase58(signatureBytes);
+
+class FakeTurnkey {
+  constructor(config) { this.config = config; }
+  apiClient() { return { fake: true }; }
+}
+class FakeTurnkeySigner {
+  constructor(config) { this.config = config; }
+  async signTransaction(transaction, address) {
+    assert.equal(address, wallet);
+    transaction.signatures = [signatureBytes];
+    return transaction;
+  }
+}
+class FakeConnection {
+  constructor(url, commitment) { this.url = url; this.commitment = commitment; this.sent = null; }
+  async sendRawTransaction(bytes) { this.sent = bytes; return signature; }
+  async confirmTransaction(sig) { assert.equal(sig, signature); return { value: { err: null } }; }
+  async getSignatureStatuses() { return { value: [{ err: null, confirmationStatus: 'finalized' }] }; }
+}
+class FakeVersionedTransaction {
+  static deserialize(bytes) {
+    if (bytes.toString() !== 'unsigned-tx') throw new Error('not versioned');
+    return { message: { staticAccountKeys: [{ toBase58: () => wallet }] }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
+  }
+}
+class FakeTransaction {
+  static from() { throw new Error('not legacy'); }
+}
+
+async function main() {
+  assert.equal(encodeBase58(Buffer.alloc(32)), '1'.repeat(32));
+  assert.equal(encodeBase58(signatureBytes), signature);
+
+  const env = {
+    TURNKEY_ORGANIZATION_ID: 'org-test',
+    TURNKEY_API_PUBLIC_KEY: 'public-test',
+    TURNKEY_API_PRIVATE_KEY: 'private-test',
+    QX_SOLANA_CLUSTER: 'devnet'
+  };
+  const connection = new FakeConnection('https://api.devnet.solana.com', 'confirmed');
+  const adapter = createSolanaAdapter({
+    env,
+    Turnkey: FakeTurnkey,
+    TurnkeySigner: FakeTurnkeySigner,
+    Connection: FakeConnection,
+    VersionedTransaction: FakeVersionedTransaction,
+    Transaction: FakeTransaction,
+    connection
+  });
+
+  const prepared = await adapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned-tx').toString('base64') },
+    session: { wallet_address: wallet }
+  });
+  assert.equal(prepared.txSignature, signature);
+  assert.equal(prepared.serializedTransaction, Buffer.from('signed-tx').toString('base64'));
+  const sent = await adapter.broadcast(prepared.serializedTransaction);
+  assert.equal(sent.signature, signature);
+  const confirmed = await adapter.confirm(signature);
+  assert.equal(confirmed.verified, true);
+  assert.equal(confirmed.status, 'finalized');
+
+  await assert.rejects(() => adapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned-tx').toString('base64') },
+    session: { wallet_address: 'wrong-wallet' }
+  }), /FEE_PAYER_SESSION_WALLET_MISMATCH/);
+
+  assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
+
+  console.log('QX Solana adapter tests: 8 passed');
+}
+
+main().catch(error => {
+  console.error('QX Solana adapter tests FAILED');
+  console.error(error);
+  process.exitCode = 1;
+});
