@@ -31,7 +31,7 @@ function main() {
   assert.equal((sql.match(/MANAGED_TRADE_FEE_SETTLEMENT_REQUIRED/g) || []).length, 2);
   assert.ok(sql.includes("'executionMode',j.execution_mode"));
   assert.ok(sql.includes("feeSettlement'->>'feeBps') is distinct from '50'"));
-  assert.ok(sql.includes("feeSettlement'->>'feeAmount','') !~ '^[1-9][0-9]{0,20}$'"));
+  assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeAmount') is distinct from v_job.prepare_metadata->>'feeAmountLamports'"));
   assert.ok(sql.includes('to service_role;'));
   assert.ok(!/grant\s+[^;]*\s+to\s+(public|anon|authenticated)/i.test(sql));
   assert.ok(!/updated_at timestamptz not null default now\(\),\s*\);/.test(sql));
