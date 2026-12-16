@@ -428,6 +428,7 @@ begin
   end if;
   return query select pg_catalog.jsonb_build_object(
     'id',j.id,'ownerWallet',j.owner_wallet,'network',j.network,
+    'executionMode',j.execution_mode,
     'txSignature',j.tx_signature,'status',j.status,'prepareMetadata',j.prepare_metadata,
     'createdAt',j.created_at,'broadcastStartedAt',j.broadcast_started_at
   ) from private.qx_execution_jobs j
