@@ -65,6 +65,17 @@ test(() => {
 }, 'stop blocks new orders and resume re-enables paper mode');
 
 test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50 }, now);
+  placeOrder(a, { asset:'TOKEN-OUTLIER', side:'buy', referencePriceUsd:10, notionalUsd:10,
+    slippageBps:0, idempotencyKey:key(18) }, now);
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-OUTLIER', side:'sell', referencePriceUsd:60,
+    notionalUsd:60, slippageBps:0, closePosition:true, idempotencyKey:key(19) }, now),
+    e => e.code === 'PRICE_OUTLIER');
+  assert.equal(a.orders.length, 1);
+  assert.equal(a.cashUsd, 89.95);
+}, 'extreme sell quotes cannot inflate virtual cash');
+
+test(() => {
   const a = createAccount(wallet, { startingBalanceUsd:1000, maxTradeUsd:1000 }, now);
   placeOrder(a, { asset:'TOKEN-FULL-EXIT', side:'buy', referencePriceUsd:0.00000123,
     notionalUsd:100, slippageBps:0, idempotencyKey:key(15) }, now);
