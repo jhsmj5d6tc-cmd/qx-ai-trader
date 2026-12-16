@@ -117,7 +117,7 @@ async function main() {
   await assert.rejects(() => adapter.prepareAndSign({
     job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
     session: { wallet_address: wallet },
-    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'different-wallet', walletAddress: wallet })
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: 'different-wallet-address' })
   }), /TURNKEY_SESSION_WALLET_IDENTITY_MISMATCH/);
 
   const disabledAdapter = createSolanaAdapter({
