@@ -155,3 +155,12 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Updated the direct SDK dependency range to `@turnkey/sdk-server@^8.11.0`, which is the current maintained SDK line documented by Turnkey and no longer in the affected old 1.x/3.3.1 range.
 - A fresh CI run is required to verify the resolved tree and then execute `npm test` and `npm run check`. Do not interpret the earlier CI failures as test failures: those steps were skipped because the audit step failed first.
 - The Turnkey SDK's documented Solana signing call passes the wallet address to `signTransaction(transaction, solanaAddress)`; the integration retains per-user address selection.
+
+## CI verification after SDK upgrade (2026-12-16)
+
+- GitHub Actions run `49689851062` completed successfully on commit `7fd43cd3de08405ffe506672f693bf123938a4b5`.
+- Dependency installation passed.
+- `npm audit --audit-level=moderate` passed.
+- `npm test` passed, including the Turnkey signer tests.
+- `npm run check` passed.
+- This verifies the repository checks for this commit; it does not by itself verify a live Turnkey organization, wallet policy, funding flow, or on-chain swap.
