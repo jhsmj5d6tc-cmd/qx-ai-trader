@@ -19,7 +19,9 @@ function getTurnkeyConfig(env = process.env, walletAddressOverride = null) {
   const organizationId = requiredEnv(env, 'TURNKEY_ORGANIZATION_ID');
   const apiPublicKey = requiredEnv(env, 'TURNKEY_API_PUBLIC_KEY');
   const apiPrivateKey = requiredEnv(env, 'TURNKEY_API_PRIVATE_KEY');
-  const walletAddress = typeof walletAddressOverride === 'string' && walletAddressOverride.trim()\n    ? walletAddressOverride.trim()\n    : requiredEnv(env, 'TURNKEY_SOLANA_WALLET_ADDRESS');
+  const walletAddress = typeof walletAddressOverride === 'string' && walletAddressOverride.trim()
+    ? walletAddressOverride.trim()
+    : requiredEnv(env, 'TURNKEY_SOLANA_WALLET_ADDRESS');
   const network = (env.TURNKEY_SOLANA_NETWORK || 'mainnet').trim().toLowerCase();
   if (!['mainnet', 'devnet'].includes(network)) {
     throw new Error('INVALID_TURNKEY_SOLANA_NETWORK');
