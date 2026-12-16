@@ -104,7 +104,7 @@ async function main() {
 
   test(calls.length === 0, 'No job claim without adapters');
 
-  // 4. One adapter only: worker must not claim jobs
+  // 4. One adapter only: worker claims only that configured network
   const partialWorker = createWorker({
     rpc: idleRpc,
     adapters: {
@@ -270,19 +270,22 @@ async function main() {
       async signVersionedTransaction(tx) { return tx; }
     }
   };
+  const managedConfirmContexts = [];
   const managedAdapter = makeAdapter({
     prepareAndSign: async ({ job, managedWallet: resolved, signer }) => {
       managedSignerPassed = job.ownerWallet === resolved.ownerWallet &&
         signer === resolved.signer && signer.walletAddress === resolved.address;
       return {
         serializedTransaction: 'managed-signed-transaction-bytes',
-        txSignature: 'managed-signature-1234567890'
+        txSignature: 'managed-signature-1234567890',
+        metadata: { feeBps: 50, feeAmountLamports: '5000' }
       };
     },
     broadcast: async () => ({ signature: 'managed-signature-1234567890' }),
-    confirm: async signature => ({
-      verified: true, signature, status: 'finalized', receipt: { managed: true }
-    })
+    confirm: async (signature, context) => {
+      managedConfirmContexts.push(context);
+      return { verified: true, signature, status: 'finalized', receipt: { managed: true } };
+    }
   });
   const managedWorker = createWorker({
     rpc: managedRpc,
@@ -307,6 +310,11 @@ async function main() {
   });
   test(managedResult === true, 'Managed-wallet transaction completes through the durable worker path');
   test(managedSignerPassed, 'Managed-wallet signer is passed to the Solana adapter');
+  test(
+    managedConfirmContexts[0].prepareMetadata.feeBps === 50 &&
+    managedConfirmContexts[0].prepareMetadata.feeAmountLamports === '5000',
+    'Prepared fee metadata is passed into immediate chain confirmation'
+  );
   test(!managedCalls.some(call => call.name === 'qx_execution_session_get_secret'),
     'Managed-wallet execution never decrypts or fetches legacy session secrets');
 
