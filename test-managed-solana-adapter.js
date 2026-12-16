@@ -206,6 +206,101 @@ async function main() {
   assert.equal(confirmation.feeSettlement.feeAmount, '5000');
   assert.equal(confirmation.feeSettlement.feeMint, wsolMint);
 
+  let sellSignature = null;
+  let sellTransaction = null;
+  let sellUrl = null;
+  const sellConnection = {
+    async getTokenAccountsByOwner(ownerAddress, filter) {
+      assert.equal(ownerAddress.toBase58(), managedAddress);
+      assert.equal(filter.mint.toBase58(), tokenMint);
+      return { value: [{ pubkey: tokenAta }] };
+    },
+    async getAccountInfo() { return { owner: new PublicKey(tokenProgram) }; },
+    async getSlot() { return 5000; },
+    async simulateTransaction() { return { value: { err: null, unitsConsumed: 120000 } }; },
+    async sendRawTransaction(bytes) { sellTransaction = Buffer.from(bytes); return sellSignature; },
+    async getSignatureStatuses() {
+      return { value: [{ confirmationStatus: 'finalized', confirmations: null, err: null, slot: 45 }] };
+    },
+    async getTransaction(signature) {
+      const tx = VersionedTransaction.deserialize(sellTransaction);
+      const keys = tx.message.staticAccountKeys.map(key => key.toBase58());
+      const index = keys.indexOf(feeWallet);
+      const preBalances = keys.map(() => 1000000);
+      const postBalances = [...preBalances];
+      postBalances[index] += 4500000;
+      return {
+        slot: 45,
+        transaction: { signatures: [signature], message: tx.message },
+        meta: { err: null, preBalances, postBalances, loadedAddresses: { writable: [], readonly: [] } }
+      };
+    }
+  };
+  const sellAdapter = createSolanaManagedAdapter({
+    rpcUrl: 'http://127.0.0.1:8899',
+    jupiterApiKey: 'test-jupiter-key',
+    feeWallet,
+    connection: sellConnection,
+    fetchImpl: async url => {
+      const requested = String(url);
+      if (requested.includes('/price/v3?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              [tokenMint]: {
+                usdPrice: 1, decimals: 6, blockId: 4990,
+                createdAt: new Date().toISOString()
+              }
+            };
+          }
+        };
+      }
+      sellUrl = requested;
+      return {
+        ok: true,
+        async json() {
+          return {
+            inputMint: tokenMint, outputMint: wsolMint,
+            inAmount: amount, outAmount: '1000000000',
+            otherAmountThreshold: '900000000',
+            blockhashWithMetadata: {
+              blockhash: Array.from(new PublicKey(blockhash).toBytes()),
+              lastValidBlockHeight: 123
+            },
+            addressesByLookupTableAddress: {},
+            computeBudgetInstructions: [], setupInstructions: [],
+            swapInstruction: {
+              programId: '11111111111111111111111111111112',
+              accounts: [], data: 'AA=='
+            },
+            cleanupInstruction: null, otherInstructions: [], tipInstruction: null
+          };
+        }
+      };
+    }
+  });
+  const preparedSell = await sellAdapter.prepareAndSign({
+    job: {
+      ownerWallet, network: 'solana', executionMode: 'managed_wallet',
+      platformFeeBps: 50, side: 'sell', tokenMint, amountRaw: amount, slippageBps: 50,
+      maxTradeUsd: '100', budgetUsd: '500'
+    },
+    managedWallet: { ownerWallet, address: managedAddress },
+    signer
+  });
+  sellSignature = preparedSell.txSignature;
+  assert.equal(preparedSell.metadata.feeBaseAmountLamports, '900000000');
+  assert.equal(preparedSell.metadata.feeAmountLamports, '4500000');
+  assert.equal(preparedSell.metadata.feeBasis, 'minimum_sol_output_after_slippage');
+  assert.ok(sellUrl.includes('nativeDestinationAccount=' + encodeURIComponent(managedAddress)));
+  await sellAdapter.broadcast(preparedSell.serializedTransaction);
+  const sellConfirmation = await sellAdapter.confirm(preparedSell.txSignature, {
+    ownerWallet, prepareMetadata: preparedSell.metadata
+  });
+  assert.equal(sellConfirmation.verified, true);
+  assert.equal(sellConfirmation.feeSettlement.feeAmount, '4500000');
+
   const existingWsol = createSolanaManagedAdapter({
     rpcUrl: 'http://127.0.0.1:8899',
     jupiterApiKey: 'test-jupiter-key',
