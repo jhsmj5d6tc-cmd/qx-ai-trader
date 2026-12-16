@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue.sql'), 'utf8');
+const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue-v2.sql'), 'utf8');
 
 function main() {
   for (const name of [
@@ -16,8 +16,8 @@ function main() {
   ]) {
     assert.ok(sql.includes('function public.' + name), 'queue migration defines ' + name);
   }
-  assert.ok(sql.includes("platform_fee_bps integer not null default 50 check (platform_fee_bps = 50)"));
-  assert.ok(sql.includes("a.created_at > pg_catalog.now() - interval '120 minutes'"));
+  assert.ok(/platform_fee_bps integer not null default 50 check \(platform_fee_bps\s*=\s*50\)/.test(sql));
+  assert.ok(/created_at\s*>\s*pg_catalog\.now\(\)\s*-\s*interval '120 minutes'/.test(sql));
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
@@ -28,7 +28,7 @@ function main() {
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
   assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
-  assert.ok((sql.match(/MANAGED_TRADE_FEE_SETTLEMENT_OR_NOTIONAL_REQUIRED/g) || []).length >= 2);
+  assert.ok((sql.match(/MANAGED_TRADE_FEE_OR_NOTIONAL_PROOF_REQUIRED/g) || []).length >= 2);
   assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
   assert.ok(sql.includes("maxTradeUsd')::numeric"));
   assert.ok(sql.includes("budgetUsd')::numeric"));
@@ -41,6 +41,12 @@ function main() {
   assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
   assert.ok(sql.includes("maxTradeUsd')::numeric"));
   assert.ok(sql.includes("budgetUsd')::numeric"));
+  assert.ok(sql.includes('qx_execution_budget_reservations'));
+  assert.ok(sql.includes('MANAGED_EXECUTION_BUDGET_RESERVED'));
+  assert.ok(sql.includes("status='settled'"));
+  assert.ok(sql.includes("status='released'"));
+  assert.ok(sql.includes('actual_usd=v_actual'));
+  assert.ok(sql.includes('v_actual<=reserved_usd'));
   assert.ok(sql.includes('to service_role;'));
   assert.ok(!/grant\s+[^;]*\s+to\s+(public|anon|authenticated)/i.test(sql));
   assert.ok(!/updated_at timestamptz not null default now\(\),\s*\);/.test(sql));
