@@ -299,7 +299,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
         const feeSettlement = confirmation.feeSettlement;
         const prepared = safeJson(job.prepareMetadata || job.prepare_metadata);
-        if (resolution === 'confirmed' && !(
+        if (resolution === 'confirmed' && job.executionMode === 'managed_wallet' && !(
           feeSettlement && feeSettlement.settled === true &&
           feeSettlement.feeBps === 50 &&
           feeSettlement.feeAmount === prepared.feeAmountLamports &&
