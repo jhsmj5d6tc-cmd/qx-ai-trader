@@ -180,14 +180,14 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added a worker branch for `executionMode: 'managed_wallet'`. It passes the resolved Turnkey signer to the Solana adapter and does not call `qx_execution_session_get_secret` or decrypt a legacy session secret for that job. The existing durable prepare → broadcast-marker → broadcast → confirm/reconcile sequence is retained.
 - Worker startup now initializes the resolver only when the Turnkey service-user API credentials are configured. The session encryption key is optional for managed-only execution; transaction-at-rest encryption remains required.
 - Added tests for registry ownership/status/provider/address checks and the managed worker path. The CI workflow was updated to include the new registry tests.
-- **Queue integration still required:** the execution-queue migration is not present in this branch. Its claim RPC must return trusted `userId`, `executionMode`, and `network` fields, and the server-side job creator must choose `managed_wallet` only after the user has an active registry row. The queue must not accept these fields from an untrusted browser payload. The migration and job-creation RPC must be reviewed together before this path can process a real job.
+- Queue integration was subsequently added through `migration-managed-wallet-execution-queue-v2.sql`, `POST /api/managed-trading/jobs`, and `adapters/solana.js`. The producer takes the owner from the verified wallet session and requires an allowlisted mint. The automated AI strategy is not yet connected to this queue; a live portfolio/position ledger and signal-to-job bridge remain outstanding.
 
 ## Managed-wallet path CI verification (2026-12-16)
 
 - GitHub Actions run `49690333948` completed successfully on commit `1dc30432b177f368dcb1822ae3f801cb4cdbb216`.
 - `npm install`, `npm audit --audit-level=moderate`, `npm test`, and `npm run check` all passed.
 - This includes the new managed-wallet registry tests and the worker test proving managed-wallet jobs do not call the legacy session-secret RPC.
-- The verification is code/test-level. The registry migration is still a proposal and the execution-queue schema/job producer must be implemented and reviewed before jobs can be claimed from the database.
+- The verification is code/test-level. The registry and queue-v2 migrations remain unapplied; no deployed worker is consuming jobs and no live trades have been processed.
 
 ## Owner identity alignment with the current website authentication (2026-12-16)
 
@@ -224,7 +224,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added `migration-managed-wallet-execution-queue-v2.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
 - Queue creation requires an active QX managed wallet and a signed Solana trading authorization created within the preceding 120 minutes. The QX trading fee is fixed at 50 bps in the database; clients cannot set it.
 - The worker now claims only networks for which an adapter is loaded, and the managed queue poll is explicitly restricted to Solana. It persists adapter-provided fee metadata with the prepared transaction and passes that metadata to both immediate confirmation and later reconciliation.
-- The queue migration is a proposal and is not applied. The existing worker still has no Solana adapter module or deployed background-worker service, and there is not yet an authenticated producer route/AI strategy that enqueues live jobs. Therefore this work does not start trading.
+- The queue migration is still an unapplied proposal. The managed Solana adapter and authenticated enqueue route are now present, but the automatic AI strategy is not yet wired to create managed buy/sell jobs. No background worker is deployed, so this work does not start trading.
 - The current `max_open_positions` value is used only as a conservative cap on outstanding queue jobs in this schema; it is not yet a verified count of on-chain token positions. A proper position ledger and risk reconciliation must be added before relying on that setting as a position limit.
 
 ## Website bot controls and STOP semantics
@@ -242,7 +242,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - SELL requires the input token account to exist and routes native SOL output directly to the QX wallet. Arbitrary setup, cleanup, tip, and other instructions remain rejected. Only legacy SPL Token and Token-2022 mint programs are accepted.
 - The 0.50% buy fee is calculated on exact SOL input. The 0.50% sell fee is calculated on the guaranteed minimum SOL output after slippage, not the optimistic quote, to avoid charging more than realized proceeds; this can be slightly below 0.50% of the final output if execution beats the minimum.
 - The adapter returns a structured fee-settlement proof. The worker requires the fee proof to match the prepared fee amount, recipient, payer, and native SOL mint before marking a trade confirmed. The database finish/reconciliation RPCs independently compare the proof to the metadata stored with the signed transaction.
-- Adapter loading requires `SOLANA_QX_FEE_SETTLEMENT_READY=true` and the Turnkey service-user environment credentials. The website START and enqueue flags remain false by default. No Render worker has been created or deployed, and neither SQL proposal has been applied.
+- Adapter loading requires `SOLANA_QX_FEE_SETTLEMENT_READY=true` and the Turnkey service-user environment credentials. The website START and enqueue flags remain false by default. No Render worker has been created or deployed, and the managed-wallet and queue-v2 SQL migrations have not been applied to Supabase.
 - GitHub Actions run `49694298980` passed dependency audit, all tests (including managed Jupiter setup, managed adapter, funding, registry, and queue checks), and `npm run check`.
 
 - The manually created dashboard wallet `QX Trading Wallet` (address beginning `EqSZ…`) is not used as a shared trading wallet for all customers. The website provisioner creates one distinct Turnkey wallet for each authenticated Phantom owner and records the owner-to-wallet mapping; the dashboard wallet remains separate unless explicitly assigned through a reviewed migration.
