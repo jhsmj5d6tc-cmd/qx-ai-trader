@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createAccount, snapshot, updateMarks, placeOrder, stopAccount, resumeAccount, listOrders } = require('./paper-trading');
 let passed = 0;
 function test(fn, label) { fn(); passed++; console.log('PASS', label); }
@@ -135,5 +137,18 @@ test(() => {
   assert.equal(exit.created, true);
   assert.equal(exit.account.positions.length, 0);
 }, 'losses never halt buys or sells');
+
+
+const paperSql = fs.readFileSync(path.join(__dirname, 'migration-paper-ledger.sql'), 'utf8');
+for (const rpc of ['qx_paper_engine_acquire','qx_paper_engine_release','qx_paper_enabled_accounts']) {
+  assert.ok(paperSql.includes('function public.' + rpc), 'paper ledger migration defines ' + rpc);
+}
+assert.ok(paperSql.includes('create table if not exists private.qx_paper_engine_leases'));
+assert.ok(paperSql.includes('lease_expires_at<=pg_catalog.now()'), 'expired leases can be taken over');
+assert.ok(paperSql.includes('private.qx_paper_engine_leases.owner_id=excluded.owner_id'), 'only the current owner can renew a live lease');
+assert.ok(paperSql.includes("state->>'botEnabled'='true'"), 'startup recovery restores only explicitly enabled paper accounts');
+assert.ok(paperSql.includes('to service_role;'), 'paper engine RPCs are service-role only');
+passed++;
+console.log('PASS paper engine lease and recovery SQL contract');
 
 console.log('QX paper trading tests:', passed, 'passed');
