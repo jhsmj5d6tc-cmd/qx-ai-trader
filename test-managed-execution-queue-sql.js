@@ -21,7 +21,9 @@ function main() {
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
-  assert.ok(sql.includes("status = 'needs_reconciliation'"));
+  assert.ok(sql.includes("'needs_reconciliation'"));
+  assert.ok(sql.includes("'USER_STOPPED_BEFORE_CLAIM'"));
+  assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
   assert.ok(sql.includes('to service_role;'));
   assert.ok(!/grant\s+[^;]*\s+to\s+(public|anon|authenticated)/i.test(sql));
