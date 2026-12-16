@@ -297,6 +297,15 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         if (!confirmation || confirmation.verified !== true || confirmation.signature !== job.txSignature) continue;
         if (!['confirmed', 'finalized', 'failed'].includes(confirmation.status)) continue;
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
+        const feeSettlement = confirmation.feeSettlement;
+        if (resolution === 'confirmed' && !(
+          feeSettlement && feeSettlement.settled === true &&
+          feeSettlement.feeBps === 50 &&
+          typeof feeSettlement.feeAmount === 'string' &&
+          /^[1-9][0-9]*$/.test(feeSettlement.feeAmount) &&
+          typeof feeSettlement.feeAccount === 'string' &&
+          typeof feeSettlement.feeMint === 'string'
+        )) continue;
         const result = await rpc.call('qx_execution_job_reconcile', {
           p_job_id: job.id,
           p_worker_id: workerId,
@@ -307,6 +316,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             verifiedTxSignature: confirmation.signature,
             confirmationStatus: confirmation.status,
             network,
+            ...(resolution === 'confirmed' ? { feeSettlement } : {}),
             adapterReceipt: safeJson(confirmation.receipt)
           }
         });
