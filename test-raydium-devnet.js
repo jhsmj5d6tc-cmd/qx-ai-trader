@@ -22,10 +22,10 @@ async function main() {
       return { ok: true, json: async () => ({
         success: true,
         data: {
-          inputMint, outputMint, inputAmount: '1000000',
+          swapType: 'BaseIn', inputMint, outputMint, inputAmount: '1000000',
           outputAmount: '2000000', otherAmountThreshold: '1980000',
           slippageBps: 100, priceImpactPct: 0.001,
-          routePlan: [{ poolId: 'pool', inputMint, outputMint }]
+          routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000', feeRate: 2500 }]
         }
       }) };
     }
@@ -54,10 +54,10 @@ async function main() {
   const badQuoteFetch = async (url, options) => {
     if (url.includes('/compute/')) return { ok: true, json: async () => ({
       success: true, data: {
-        inputMint, outputMint, inputAmount: '1000000',
+        swapType: 'BaseIn', inputMint, outputMint, inputAmount: '1000000',
         outputAmount: '2000000', otherAmountThreshold: '2500000',
         slippageBps: 100, priceImpactPct: 0.001,
-        routePlan: [{ poolId: 'pool', inputMint, outputMint }]
+        routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000', feeRate: 2500 }]
       }
     }) };
     return fetch(url, options);
@@ -66,6 +66,23 @@ async function main() {
     wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
   }, { fetch: badQuoteFetch, VersionedTransaction: FakeVersionedTransaction }),
   /RAYDIUM_QUOTE_INTENT_MISMATCH/);
+
+  const brokenRouteFetch = async (url, options) => {
+    if (url.includes('/compute/')) return { ok: true, json: async () => ({
+      success: true, data: {
+        swapType: 'BaseIn', inputMint, outputMint, inputAmount: '1000000',
+        outputAmount: '2000000', otherAmountThreshold: '1980000',
+        slippageBps: 100, priceImpactPct: 0.001,
+        routePlan: [{ poolId: wallet, inputMint: outputMint, outputMint: inputMint,
+          feeMint: outputMint, feeAmount: '1000', feeRate: 2500 }]
+      }
+    }) };
+    return fetch(url, options);
+  };
+  await assert.rejects(() => buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
+  }, { fetch: brokenRouteFetch, VersionedTransaction: FakeVersionedTransaction }),
+  /RAYDIUM_ROUTE_PLAN_INVALID|RAYDIUM_ROUTE_PLAN_MINT_PATH_MISMATCH/);
 
   const badFeePayer = class {
     static deserialize() {
@@ -76,7 +93,7 @@ async function main() {
     wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
   }, { fetch, VersionedTransaction: badFeePayer }), /RAYDIUM_FEE_PAYER_MISMATCH/);
 
-  console.log('Raydium Devnet builder tests: 4 passed');
+  console.log('Raydium Devnet builder tests: 5 passed');
 }
 
 main().catch(error => {
