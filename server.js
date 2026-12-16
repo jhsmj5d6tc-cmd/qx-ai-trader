@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
 const paperTrading = require('./paper-trading');
+const { startWorker } = require('./worker');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -2836,4 +2837,22 @@ app.listen(PORT, () => {
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
   console.log('BNB live swaps are disabled.');
   console.log('Server-side signing, broadcasting, and live swaps are disabled.');
+  // Keep the execution poller inside the existing free web service; no paid
+  // Render Background Worker is required. It remains opt-in and fails closed
+  // when encryption keys or the Turnkey adapter are not configured.
+  if (process.env.QX_EMBEDDED_WORKER_ENABLED === 'true') {
+    try {
+      const executionWorker = startWorker();
+      process.once('SIGTERM', () => executionWorker.stop().catch(error =>
+        console.error('[QX worker] shutdown error:', error.message)));
+      process.once('SIGINT', () => executionWorker.stop().catch(error =>
+        console.error('[QX worker] shutdown error:', error.message)));
+      console.log('[QX worker] embedded execution poller enabled.');
+    } catch (error) {
+      console.error('[QX worker] embedded poller not started:', error.message);
+      console.log('[QX worker] live execution remains disabled; configure required encryption keys first.');
+    }
+  } else {
+    console.log('[QX worker] embedded execution poller is disabled by configuration.');
+  }
 });
