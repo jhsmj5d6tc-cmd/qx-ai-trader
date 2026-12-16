@@ -38,7 +38,10 @@ async function verifyJobNotional({
       !Number.isSafeInteger(maxPriceAgeMs) || maxPriceAgeMs < 1) fail('SOLANA_NOTIONAL_INPUT_INVALID');
   const maxTradeUsd = decimalToScaled(job.maxTradeUsd);
   const budgetUsd = decimalToScaled(job.budgetUsd);
-  if (maxTradeUsd <= 0n || budgetUsd <= 0n) fail('SOLANA_NOTIONAL_LIMITS_MISSING');
+  const declaredNotionalUsd = decimalToScaled(job.notionalUsd);
+  if (maxTradeUsd <= 0n || budgetUsd <= 0n || declaredNotionalUsd <= 0n) {
+    fail('SOLANA_NOTIONAL_LIMITS_MISSING');
+  }
   let response;
   try {
     const url = 'https://api.jup.ag/price/v3?ids=' + encodeURIComponent(inputMint);
@@ -71,6 +74,9 @@ async function verifyJobNotional({
   const actualUsdScaled = (rawValue + divisor - 1n) / divisor;
   if (actualUsdScaled > maxTradeUsd || actualUsdScaled > budgetUsd) {
     fail('SOLANA_NOTIONAL_EXCEEDS_AUTHORIZED_LIMIT');
+  }
+  if (actualUsdScaled > declaredNotionalUsd) {
+    fail('SOLANA_NOTIONAL_EXCEEDS_REQUESTED_NOTIONAL');
   }
   return Object.freeze({
     actualNotionalUsd: formatScaled(actualUsdScaled),
