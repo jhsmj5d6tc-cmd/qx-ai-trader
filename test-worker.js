@@ -284,7 +284,14 @@ async function main() {
     broadcast: async () => ({ signature: 'managed-signature-1234567890' }),
     confirm: async (signature, context) => {
       managedConfirmContexts.push(context);
-      return { verified: true, signature, status: 'finalized', receipt: { managed: true } };
+      return {
+        verified: true, signature, status: 'finalized', receipt: { managed: true },
+        feeSettlement: {
+          settled: true, feeBps: 50, feeAmount: '5000',
+          feeAccount: '11111111111111111111111111111112',
+          feeMint: 'So11111111111111111111111111111111111111112'
+        }
+      };
     }
   });
   const managedWorker = createWorker({
