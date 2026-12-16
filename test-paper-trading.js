@@ -139,6 +139,22 @@ test(() => {
 }, 'losses never halt buys or sells');
 
 
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:2 }, now);
+  placeOrder(a, { asset:'TOKEN-DAILY-LOSS', side:'buy', referencePriceUsd:10,
+    notionalUsd:10, slippageBps:0, idempotencyKey:key(18) }, now);
+  const marked = updateMarks(a, { 'TOKEN-DAILY-LOSS':7.9 }, now);
+  assert.ok(marked.dailyPnlUsd <= -2);
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-NEW-AFTER-LOSS', side:'buy',
+    referencePriceUsd:1, notionalUsd:5, slippageBps:0, idempotencyKey:key(19) }, now),
+    e => e.code === 'DAILY_LOSS_LIMIT_REACHED');
+  const exit = placeOrder(a, { asset:'TOKEN-DAILY-LOSS', side:'sell',
+    referencePriceUsd:7.9, notionalUsd:1, slippageBps:0,
+    closePosition:true, idempotencyKey:key(20) }, now);
+  assert.equal(exit.created, true);
+  assert.equal(exit.account.positions.length, 0);
+}, 'daily loss limit blocks new paper exposure but permits full exits');
+
 const paperSql = fs.readFileSync(path.join(__dirname, 'migration-paper-ledger.sql'), 'utf8');
 for (const rpc of ['qx_paper_engine_acquire','qx_paper_engine_release','qx_paper_enabled_accounts']) {
   assert.ok(paperSql.includes('function public.' + rpc), 'paper ledger migration defines ' + rpc);
