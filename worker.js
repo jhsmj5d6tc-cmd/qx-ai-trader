@@ -44,6 +44,21 @@ function decryptAesGcm(bundle, key) {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
+function validManagedPositionChange(change, job) {
+  if (!change || typeof change !== 'object' ||
+      change.tokenMint !== job.tokenMint || change.side !== job.side ||
+      !/^[0-9]{1,40}$/.test(String(change.preBalanceRaw || '')) ||
+      !/^[0-9]{1,40}$/.test(String(change.balanceRaw || '')) ||
+      !/^-?[1-9][0-9]{0,40}$/.test(String(change.deltaRaw || ''))) return false;
+  const pre = BigInt(change.preBalanceRaw);
+  const delta = BigInt(change.deltaRaw);
+  const balance = BigInt(change.balanceRaw);
+  if (pre + delta !== balance || balance < 0n) return false;
+  if (job.side === 'buy') return delta > 0n;
+  if (job.side === 'sell') return delta < 0n && -delta === BigInt(job.amountRaw);
+  return false;
+}
+
 function safeJson(value) {
   if (value && typeof value === 'object') return value;
   if (typeof value === 'string') {
@@ -203,10 +218,13 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         feeSettlement.feePayer === prepareMetadata.feePayer &&
         feeSettlement.feeMint === 'So11111111111111111111111111111111111111112'
       );
+      const positionChange = confirmation && confirmation.positionChange;
+      const managedPositionVerified = job.executionMode !== 'managed_wallet' ||
+        validManagedPositionChange(positionChange, job);
       if (confirmation && confirmation.verified === true &&
           confirmation.signature === prepared.txSignature &&
           ['confirmed', 'finalized'].includes(confirmation.status) &&
-          managedFeeVerified) {
+          managedFeeVerified && managedPositionVerified) {
         return rpc.call('qx_execution_job_finish', {
           p_job_id: job.id,
           p_worker_id: workerId,
@@ -218,7 +236,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             confirmationStatus: confirmation.status,
             network,
             feeBps: platformFeeBps,
-            ...(job.executionMode === 'managed_wallet' ? { feeSettlement } : {}),
+            ...(job.executionMode === 'managed_wallet' ? { feeSettlement, positionChange } : {}),
             adapterReceipt: safeJson(confirmation.receipt), prepareMetadata
           }
         });
@@ -299,13 +317,15 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
         const feeSettlement = confirmation.feeSettlement;
         const prepared = safeJson(job.prepareMetadata || job.prepare_metadata);
+        const positionChange = confirmation.positionChange;
         if (resolution === 'confirmed' && job.executionMode === 'managed_wallet' && !(
           feeSettlement && feeSettlement.settled === true &&
           feeSettlement.feeBps === 50 &&
           feeSettlement.feeAmount === prepared.feeAmountLamports &&
           feeSettlement.feeAccount === prepared.feeWallet &&
           feeSettlement.feePayer === prepared.feePayer &&
-          feeSettlement.feeMint === 'So11111111111111111111111111111111111111112'
+          feeSettlement.feeMint === 'So11111111111111111111111111111111111111112' &&
+          validManagedPositionChange(positionChange, job)
         )) continue;
         const result = await rpc.call('qx_execution_job_reconcile', {
           p_job_id: job.id,
@@ -317,7 +337,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             verifiedTxSignature: confirmation.signature,
             confirmationStatus: confirmation.status,
             network,
-            ...(resolution === 'confirmed' ? { feeSettlement } : {}),
+            ...(resolution === 'confirmed' ? { feeSettlement, ...(job.executionMode === 'managed_wallet' ? { positionChange } : {}) } : {}),
             adapterReceipt: safeJson(confirmation.receipt)
           }
         });
