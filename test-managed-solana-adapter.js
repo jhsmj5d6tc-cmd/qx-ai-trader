@@ -13,6 +13,7 @@ process.env.TURNKEY_ORGANIZATION_ID = 'ee917997-ee56-437c-9e95-b670541ae573';
 process.env.TURNKEY_API_PUBLIC_KEY = 'ab'.repeat(32);
 process.env.TURNKEY_API_PRIVATE_KEY = 'cd'.repeat(32);
 
+const { JUPITER_V6_PROGRAM_ID } = require('./solana-jupiter-build');
 const {
   createSolanaManagedAdapter
 } = require('./adapters/solana');
@@ -92,7 +93,7 @@ function buildResponse() {
       raw(syncNative())
     ],
     swapInstruction: {
-      programId: '11111111111111111111111111111112',
+      programId: JUPITER_V6_PROGRAM_ID,
       accounts: [],
       data: 'AA=='
     },
@@ -279,7 +280,7 @@ async function main() {
             addressesByLookupTableAddress: {},
             computeBudgetInstructions: [], setupInstructions: [],
             swapInstruction: {
-              programId: '11111111111111111111111111111112',
+              programId: JUPITER_V6_PROGRAM_ID,
               accounts: [], data: 'AA=='
             },
             cleanupInstruction: null, otherInstructions: [], tipInstruction: null
