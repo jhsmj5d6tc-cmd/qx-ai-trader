@@ -187,3 +187,11 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - `npm install`, `npm audit --audit-level=moderate`, `npm test`, and `npm run check` all passed.
 - This includes the new managed-wallet registry tests and the worker test proving managed-wallet jobs do not call the legacy session-secret RPC.
 - The verification is code/test-level. The registry migration is still a proposal and the execution-queue schema/job producer must be implemented and reviewed before jobs can be claimed from the database.
+
+## Owner identity alignment with the current website authentication (2026-12-16)
+
+- Reviewed `server.js`: the current website authenticates a connected Phantom wallet through a signed challenge and keeps the verified public address in `req.walletSession.address`; the current request flow does not establish a Supabase `auth.users.id`.
+- Corrected the managed-wallet registry identity from a Supabase user UUID to the verified Phantom owner address. This makes the mapping consistent with the authentication mechanism already present in the app.
+- The worker now expects `ownerWallet` on a claimed managed-wallet job, and the resolver calls the service-role RPC with `p_owner_wallet`. The Turnkey-managed address remains a separate address and is the one used for signing.
+- The proposed migration validates both addresses as Solana base58 public keys and maintains one managed Solana wallet per verified owner address.
+- No Phantom private key or seed phrase is used or stored.
