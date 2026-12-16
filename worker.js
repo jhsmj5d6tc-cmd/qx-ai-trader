@@ -194,9 +194,19 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       }
 
       const confirmation = await adapter.confirm(prepared.txSignature, { ...job, prepareMetadata });
+      const feeSettlement = confirmation && confirmation.feeSettlement;
+      const managedFeeVerified = job.executionMode !== 'managed_wallet' || Boolean(
+        feeSettlement && feeSettlement.settled === true &&
+        feeSettlement.feeBps === 50 &&
+        typeof feeSettlement.feeAmount === 'string' &&
+        /^[1-9][0-9]*$/.test(feeSettlement.feeAmount) &&
+        typeof feeSettlement.feeAccount === 'string' &&
+        typeof feeSettlement.feeMint === 'string'
+      );
       if (confirmation && confirmation.verified === true &&
           confirmation.signature === prepared.txSignature &&
-          ['confirmed', 'finalized'].includes(confirmation.status)) {
+          ['confirmed', 'finalized'].includes(confirmation.status) &&
+          managedFeeVerified) {
         return rpc.call('qx_execution_job_finish', {
           p_job_id: job.id,
           p_worker_id: workerId,
@@ -208,6 +218,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             confirmationStatus: confirmation.status,
             network,
             feeBps: platformFeeBps,
+            ...(job.executionMode === 'managed_wallet' ? { feeSettlement } : {}),
             adapterReceipt: safeJson(confirmation.receipt), prepareMetadata
           }
         });
