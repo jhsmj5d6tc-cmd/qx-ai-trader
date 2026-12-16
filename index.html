@@ -55,6 +55,7 @@
   </div>
   <div class="wallet-summary"><span>OPEN POSITIONS</span><strong>—</strong></div>
   <div class="field"><label for="maxTradeUsd">MAXIMUM TRADE (USD)</label><input id="maxTradeUsd" type="number" min="1" step="0.01" value="2.50" inputmode="decimal"></div>
+   <div class="field"><label for="maxDailyLossUsd">MAXIMUM DAILY LOSS (USD)</label><input id="maxDailyLossUsd" type="number" min="1" step="0.01" value="10" inputmode="decimal"></div>
   <div class="grid">
    <div class="field"><label for="maxSlippageBps">MAX SLIPPAGE (BPS)</label><select id="maxSlippageBps"><option value="10">0.10%</option><option value="25">0.25%</option><option value="50" selected>0.50%</option><option value="75">0.75%</option><option value="100">1.00%</option></select></div>
    <div class="field"><label for="stopLossPct">STOP LOSS (%)</label><input id="stopLossPct" type="number" min="0.5" max="50" step="0.5" value="5"></div>
@@ -332,7 +333,7 @@ function selectedNetwork(){return $('qxNetwork').value}
 function authorizationConfig(){
  const budgetUsd=Number($('tradeCapital').value),riskProfile=$('riskLevel').value;
  const maxTradeUsd=Number($('maxTradeUsd').value);
- return {budgetUsd,maxTradeUsd,riskProfile,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
+ return {budgetUsd,maxTradeUsd,maxDailyLossUsd:Number($('maxDailyLossUsd').value),riskProfile,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
 }
 function updateAuthorizationControls(){
  const n=selectedNetwork(),connectedWallet=connected[n],authorized=Boolean(authTokens[n]&&connectedWallet);
