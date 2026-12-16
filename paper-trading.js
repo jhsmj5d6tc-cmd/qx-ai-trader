@@ -122,6 +122,11 @@ function placeOrder(account, input, now = new Date()) {
   // Hard per-order ceiling: 10% of current marked portfolio equity.
   // Full-position exits are exempt so the bot can close an existing holding.
   const currentEquityUsd = equity(account);
+  const dailyPnlUsd = round(currentEquityUsd - account.dayStartEquityUsd);
+  if (side === 'buy' && account.maxDailyLossUsd > 0 &&
+      dailyPnlUsd <= -account.maxDailyLossUsd) {
+    fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. New exposure is paused; existing positions may still be sold.');
+  }
   const perTradeCapUsd = round(currentEquityUsd * 0.10);
   if (!closingPosition && notionalUsd > perTradeCapUsd) {
     fail('TRADE_EXCEEDS_10_PERCENT_CAP', 'Each order is limited to 10% of current portfolio value.');
