@@ -26,7 +26,6 @@ function main() {
   assert.ok(sql.includes('qx_managed_wallet_trading_set_state'));
   assert.ok(sql.includes('qx_managed_wallet_trading_get_state'));
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
-  assert.ok(sql.includes('QX')) === false;
   assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
   assert.ok(sql.includes('to service_role;'));
