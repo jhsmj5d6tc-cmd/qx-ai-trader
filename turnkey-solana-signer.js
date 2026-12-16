@@ -89,7 +89,7 @@ async function createTurnkeySolanaSigner({
     caip2: config.caip2,
     async signVersionedTransaction(transaction) {
       assertExpectedUnsignedTransaction(transaction, config.walletAddress);
-      const signed = await signer.signTransaction(transaction, config.walletAddress, config.organizationId);
+      const signed = await signer.signTransaction(transaction, config.walletAddress);
       if (!(signed instanceof VersionedTransaction) ||
           signed.message.staticAccountKeys[0].toBase58() !== config.walletAddress ||
           signed.signatures.length !== 1 ||
