@@ -293,6 +293,13 @@ function loadAdapters({ env = process.env, requireImpl = require, logger = conso
   for (const network of NETWORKS) {
     const enabled = env[`QX_${network.toUpperCase()}_EXECUTION_ENABLED`] === 'true';
     if (!enabled) continue;
+    // Solana worker must not claim queued jobs while the independent Turnkey
+    // signing gate is off. This prevents jobs being consumed and failed before
+    // the transaction-policy audit and end-to-end Devnet checks are complete.
+    if (network === 'solana' && env.QX_TURNKEY_SIGNING_ENABLED !== 'true') {
+      logger.log?.('[QX worker] solana adapter held: Turnkey signing gate is disabled');
+      continue;
+    }
     try {
       // Load and instantiate the audited chain adapter. A module export alone
       // is not an executable adapter and must never pass the worker readiness check.
