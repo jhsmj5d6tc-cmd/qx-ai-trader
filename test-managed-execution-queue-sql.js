@@ -17,7 +17,7 @@ function main() {
     assert.ok(sql.includes('function public.' + name), 'queue migration defines ' + name);
   }
   assert.ok(/platform_fee_bps integer not null default 50 check \(platform_fee_bps\s*=\s*50\)/.test(sql));
-  assert.ok(/created_at\s*>\s*pg_catalog\.now\(\)\s*-\s*interval '120 minutes'/.test(sql));
+  assert.ok(/updated_at\s*>\s*pg_catalog\.now\(\)\s*-\s*interval '120 minutes'/.test(sql));
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
