@@ -12,6 +12,12 @@ const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const WRAPPED_SOL_MINT = 'So11111111111111111111111111111111111111112';
 const JUPITER_V6_PROGRAM_ID = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
+const JUPITER_EXACT_IN_ROUTE_DISCRIMINATORS = new Set([
+  'e517cb977ae3ad2a', // route
+  '96564774a75d0e68', // route_with_token_ledger
+  'c1209b3341d69c81', // shared_accounts_route
+  'e6798f50779f6aaa'  // shared_accounts_route_with_token_ledger
+]);
 const U64_MAX = 18446744073709551615n;
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 function toInstruction(value) {
@@ -192,9 +198,18 @@ function validateManagedWalletSetup(build, taker, options) {
 }
 
 function assertManagedSwapProgram(build) {
-  if (!build || !build.swapInstruction ||
-      build.swapInstruction.programId !== JUPITER_V6_PROGRAM_ID) {
+  const instruction = build && build.swapInstruction;
+  if (!instruction || instruction.programId !== JUPITER_V6_PROGRAM_ID) {
     fail('JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED');
+  }
+  if (typeof instruction.data !== 'string' ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(instruction.data)) {
+    fail('JUPITER_MANAGED_SWAP_INSTRUCTION_NOT_ALLOWED');
+  }
+  const data = Buffer.from(instruction.data, 'base64');
+  if (data.length < 8 ||
+      !JUPITER_EXACT_IN_ROUTE_DISCRIMINATORS.has(data.subarray(0, 8).toString('hex'))) {
+    fail('JUPITER_MANAGED_SWAP_INSTRUCTION_NOT_ALLOWED');
   }
 }
 
