@@ -22,7 +22,7 @@ function main() {
   assert.ok(/updated_at\s*>\s*pg_catalog\.now\(\)\s*-\s*interval '120 minutes'/.test(sql));
   assert.ok(foundation.includes("'expiresAt',v_row.updated_at+interval '120 minutes'"));
   assert.ok(foundation.includes("v_row.updated_at>pg_catalog.now()-interval '120 minutes'"));
-  for (const flag of ['QX_MANAGED_EXECUTION_SCHEMA_READY','QX_MANAGED_EXECUTION_WORKER_READY','QX_MANAGED_TRADING_CONTROL_ENABLED','QX_MANAGED_TRADE_ENQUEUE_ENABLED','QX_SOLANA_EXECUTION_ENABLED','SOLANA_QX_FEE_SETTLEMENT_READY']) assert.ok(server.includes(flag), 'managed readiness requires ' + flag);
+  for (const flag of ['QX_MANAGED_EXECUTION_SCHEMA_READY','QX_MANAGED_EXECUTION_WORKER_READY','QX_MANAGED_TRADING_CONTROL_ENABLED','QX_MANAGED_TRADE_ENQUEUE_ENABLED','QX_SOLANA_EXECUTION_ENABLED','SOLANA_QX_FEE_SETTLEMENT_READY','QX_MANAGED_PORTFOLIO_RISK_READY','QX_MANAGED_STRATEGY_READY']) assert.ok(server.includes(flag), 'managed readiness requires ' + flag);
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
