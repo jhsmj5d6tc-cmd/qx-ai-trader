@@ -474,7 +474,12 @@ app.get('/api/managed-trading/status', requireWalletSession, async (req, res) =>
     const state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
       p_owner_wallet: req.walletSession.address
     });
-    return res.json(state || { state: 'stopped' });
+    const controlReady = process.env.QX_MANAGED_TRADING_CONTROL_ENABLED === 'true';
+    return res.json({
+      ...(state || { state: 'stopped' }),
+      canStart: controlReady,
+      reason: controlReady ? null : 'MANAGED_EXECUTION_NOT_READY'
+    });
   } catch (error) {
     console.error('[QX managed trading] status failed:', error.code || error.message);
     return res.status(503).json({ error: 'MANAGED_TRADING_STATUS_UNAVAILABLE' });
@@ -488,6 +493,9 @@ app.post('/api/managed-trading/control', requireWalletSession, async (req, res) 
   const state = req.body && req.body.state;
   if (!['running','stopped'].includes(state)) {
     return res.status(400).json({ error: 'INVALID_MANAGED_TRADING_STATE' });
+  }
+  if (state === 'running' && process.env.QX_MANAGED_TRADING_CONTROL_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'MANAGED_EXECUTION_NOT_READY' });
   }
   try {
     const result = await supabaseRpc('qx_managed_wallet_trading_set_state', {
