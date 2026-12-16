@@ -41,21 +41,25 @@ Do not start this phase until Phase 1 acceptance checks pass. It requires pinned
 
 ## Implemented on the review branch
 
-- Deterministic paper engine module with virtual balance, simulated buy/sell fills, slippage, virtual fees, idempotency, positions, realized/unrealized P&L, risk caps, stop/resume, stop-loss/take-profit signals, and daily-loss halt.
-- Authenticated API endpoints for paper account, market quote, simulated order, order history, stop, and resume.
-- Supabase ledger migration using versioned compare-and-swap writes to protect concurrent updates.
-- Separate demo-only dashboard panel; live authorization controls are hidden during the demo phase.
-- Unit tests cover the paper engine. GitHub Actions has reported successful worker and paper-engine tests on an earlier engine commit; the latest revisions are being rechecked.
+- Deterministic PAPER engine with virtual balances, simulated buy/sell fills, slippage, virtual fees, idempotency, positions, realized/unrealized P&L, risk caps, stop/resume, stop-loss/take-profit signals, and daily-loss halt.
+- PAPER API and ledger migration are separate from the live execution queue. The paper ledger migration is review-only and has not been applied to Supabase.
+- Optional AI filter for automated PAPER entries. It accepts only a matching Solana candidate with confidence at least 75 and non-HIGH risk when `QX_PAPER_AI_FILTER_ENABLED=true`. It never creates a live execution job.
+- Website includes a one-shot Solana AI dry-run control. It stores a simulated intent only and explicitly reports that no signing, broadcast, or funds movement occurs.
+- Per-user QX-managed Turnkey wallet provisioning, managed-wallet registry, website authorization/START/STOP controls, and a gated Solana job-enqueue API.
+- Managed Solana adapter uses Jupiter Swap V2 `/build`, Turnkey remote signing, simulation, a 0.50% native-SOL QX fee, finalized transaction confirmation, and token-balance-delta proof. The Jupiter program and exact-in route discriminators are allowlisted; lookup tables are fetched from confirmed chain state before compiling.
+- Queue v3 adds per-generation budget reservations, per-trade and slippage caps, maximum open positions, tracked-position sell limits, exact finalized position deltas, authorization-generation binding, stop/revocation gates, durable broadcast markers, reconciliation, and a live-worker heartbeat.
+- CI has passed for multiple individual review-branch commits, including worker, paper, managed Solana adapter, queue, and lookup-table tests. Always check the latest branch run before treating the branch as green.
 
 ## Current repository blockers
 
-- The existing AI-driven dry-run endpoint still records a dry-run intent only. The paper engine can optionally filter automated simulated entries through the internal AI decision (`QX_PAPER_AI_FILTER_ENABLED=true`): only a matching Solana candidate with confidence at least 75 and non-HIGH risk may be paper-bought. This is simulation-only and does not create an execution-queue job. The website also exposes a one-shot Solana AI dry-run control with explicit no-signing/no-broadcast feedback.
-- Current market scanner and AI analysis are advisory/discovery components. The internal analysis intentionally hides token identity from the browser.
-- `migration-foundation.sql` is a review-only proposal for API budget/authorization/dry-run RPCs, not a demo portfolio ledger.
-- `migration-paper-ledger.sql` is a review-only proposal; it must be reviewed and applied before paper API endpoints can operate.
-- `migration-reconciliation.sql` assumes execution queue/session tables already exist.
-- A Solana managed-wallet adapter module and mocked fee-settlement tests are present on this review branch, but it has not passed a real devnet integration run or independent security review. The BNB adapter is absent. The execution worker remains fail-closed unless every server-side readiness gate is explicitly approved and enabled.
-- Neither SQL proposal has been applied or validated against the live Supabase project.
+- The autonomous live strategy loop is not connected to the managed job queue. The website enqueue API is only a gated server-side entry point, not an autonomous buy/sell strategy.
+- The configured daily-loss, stop-loss, and take-profit values are signed and stored, but live P&L/cost-basis and automatic-exit enforcement are not complete. The website readiness gate keeps live START disabled until these protections are implemented and verified.
+- The position ledger tracks QX-confirmed buys/sells only. External token deposits into a managed wallet are not synchronized and cannot be sold by the bot until a verified position-sync process exists.
+- Jupiter route account metas and the upgradeable Jupiter program still require independent policy/security review. Adapter tests use mocked RPC/Jupiter responses; there has been no real Devnet integration or live-chain acceptance test.
+- There is no BNB execution adapter.
+- `migration-foundation.sql`, `migration-qx-managed-wallets.sql`, `migration-managed-wallet-execution-queue-v3.sql`, and `migration-paper-ledger.sql` are review-branch proposals. They have not been applied or validated against the live Supabase project.
+- No Render background worker has been deployed for this queue. The API checks a database-backed heartbeat and will not enable START without a fresh worker heartbeat and all readiness gates.
+- The review pull request remains draft. No production deploy, database migration, or real transaction has been performed.
 
 ## Environment prerequisites to verify (do not paste secrets into chat or Git)
 
