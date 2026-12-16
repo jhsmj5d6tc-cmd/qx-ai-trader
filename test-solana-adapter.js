@@ -107,7 +107,8 @@ async function main() {
     session: { wallet_address: wallet },
     sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   });
-  assert.equal(inspectedVersionedMessage.accountKeys[0], wallet);
+  assert.equal(inspectedVersionedMessage.accountKeys[0].address, wallet);
+  assert.equal(inspectedVersionedMessage.accountKeys[0].signer, true);
   assert.deepEqual(inspectedVersionedMessage.instructions, []);
   assert.equal(inspectedVersionedMessage.addressLookupTableCount, 0);
   assert.equal(prepared.txSignature, signature);
