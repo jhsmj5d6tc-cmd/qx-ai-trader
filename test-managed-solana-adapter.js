@@ -184,6 +184,9 @@ async function main() {
   assert.equal(confirmation.verified, true);
   assert.equal(confirmation.status, 'finalized');
   assert.equal(confirmation.receipt.feeSettled, true);
+  assert.equal(confirmation.feeSettlement.settled, true);
+  assert.equal(confirmation.feeSettlement.feeAmount, '5000');
+  assert.equal(confirmation.feeSettlement.feeMint, wsolMint);
 
   const existingWsol = createSolanaManagedAdapter({
     rpcUrl: 'http://127.0.0.1:8899',
