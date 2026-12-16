@@ -74,16 +74,61 @@ create table if not exists private.qx_execution_positions (
 create index if not exists qx_execution_positions_owner_open_idx
   on private.qx_execution_positions(owner_wallet,token_mint) where amount_raw>0;
 
+create table if not exists private.qx_execution_worker_heartbeats (
+  worker_id text primary key check (length(btrim(worker_id)) between 8 and 128),
+  networks text[] not null check (cardinality(networks)>0),
+  started_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
 alter table private.qx_execution_jobs enable row level security;
 alter table private.qx_execution_events enable row level security;
 alter table private.qx_managed_wallet_trading_controls enable row level security;
 alter table private.qx_execution_budget_reservations enable row level security;
 alter table private.qx_execution_positions enable row level security;
+alter table private.qx_execution_worker_heartbeats enable row level security;
 revoke all on table private.qx_execution_jobs from public,anon,authenticated,service_role;
 revoke all on table private.qx_execution_events from public,anon,authenticated,service_role;
 revoke all on table private.qx_managed_wallet_trading_controls from public,anon,authenticated,service_role;
 revoke all on table private.qx_execution_budget_reservations from public,anon,authenticated,service_role;
 revoke all on table private.qx_execution_positions from public,anon,authenticated,service_role;
+revoke all on table private.qx_execution_worker_heartbeats from public,anon,authenticated,service_role;
+
+
+create or replace function public.qx_execution_worker_heartbeat(
+  p_worker_id text,p_networks text[]
+) returns boolean language plpgsql security definer set search_path=''
+as $function$
+begin
+  if p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
+     or p_networks is null or pg_catalog.cardinality(p_networks)<1
+     or exists(select 1 from pg_catalog.unnest(p_networks) n where n<>'solana') then
+    raise exception 'INVALID_EXECUTION_WORKER_HEARTBEAT';
+  end if;
+  insert into private.qx_execution_worker_heartbeats(worker_id,networks,last_seen_at)
+  values(p_worker_id,p_networks,pg_catalog.now())
+  on conflict(worker_id) do update
+    set networks=excluded.networks,last_seen_at=pg_catalog.now();
+  return true;
+end;
+$function$;
+revoke all on function public.qx_execution_worker_heartbeat(text,text[]) from public,anon,authenticated;
+grant execute on function public.qx_execution_worker_heartbeat(text,text[]) to service_role;
+
+create or replace function public.qx_execution_worker_health()
+returns jsonb language sql stable security definer set search_path=''
+as $function$
+  select pg_catalog.jsonb_build_object(
+    'ready',exists(select 1 from private.qx_execution_worker_heartbeats h
+      where 'solana'=any(h.networks) and h.last_seen_at>pg_catalog.now()-interval '60 seconds'),
+    'lastSeenAt',(select pg_catalog.max(h.last_seen_at) from private.qx_execution_worker_heartbeats h
+      where 'solana'=any(h.networks)),
+    'workerCount',(select pg_catalog.count(*) from private.qx_execution_worker_heartbeats h
+      where 'solana'=any(h.networks) and h.last_seen_at>pg_catalog.now()-interval '60 seconds')
+  );
+$function$;
+revoke all on function public.qx_execution_worker_health() from public,anon,authenticated;
+grant execute on function public.qx_execution_worker_health() to service_role;
 
 create or replace function public.qx_managed_wallet_trading_get_state(p_owner_wallet text)
 returns jsonb language plpgsql security definer set search_path=''
