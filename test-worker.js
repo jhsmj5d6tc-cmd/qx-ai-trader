@@ -283,7 +283,7 @@ async function main() {
     adapters: { solana: managedAdapter },
     managedWalletResolver: {
       resolveForJob: async job => {
-        assert.equal(job.userId, 'user-managed-001');
+        assert.equal(job.ownerWallet, '11111111111111111111111111111112');
         return managedWallet;
       }
     },
