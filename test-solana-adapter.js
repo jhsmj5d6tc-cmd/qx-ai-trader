@@ -28,7 +28,7 @@ class FakeConnection {
 class FakeVersionedTransaction {
   static deserialize(bytes) {
     if (bytes.toString() !== 'unsigned transaction test data') throw new Error('not versioned');
-    return { message: { staticAccountKeys: [{ toBase58: () => wallet }] }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
+    return { message: { staticAccountKeys: [{ toBase58: () => wallet }, { toBase58: () => '11111111111111111111111111111111' }], compiledInstructions: [{ programIdIndex: 1, accountKeyIndexes: [], data: Buffer.alloc(0) }], isAccountSigner(index) { return index === 0; }, isAccountWritable(index) { return index === 0; } }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
   }
 }
 class FakeTransaction {
@@ -58,7 +58,7 @@ class FakeLegacyTransaction {
   static from() {
     return {
       feePayer: { toBase58: () => wallet },
-      instructions: [],
+      instructions: [{ programId: { toBase58: () => wallet }, keys: [], data: Buffer.alloc(0) }],
       signature: null,
       signatures: [{ signature: null }],
       serialize() { return Buffer.from('signed-legacy-transaction'); }
@@ -109,7 +109,8 @@ async function main() {
   });
   assert.equal(inspectedVersionedMessage.accountKeys[0].address, wallet);
   assert.equal(inspectedVersionedMessage.accountKeys[0].signer, true);
-  assert.deepEqual(inspectedVersionedMessage.instructions, []);
+  assert.equal(inspectedVersionedMessage.instructions.length, 1);
+  assert.equal(inspectedVersionedMessage.instructions[0].programId, wallet);
   assert.equal(inspectedVersionedMessage.addressLookupTableCount, 0);
   assert.equal(prepared.txSignature, signature);
   assert.equal(prepared.serializedTransaction, Buffer.from('signed-tx').toString('base64'));
