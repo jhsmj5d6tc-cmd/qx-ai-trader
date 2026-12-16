@@ -142,3 +142,9 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added a focused test case for selecting and signing with a second wallet address without changing global environment configuration.
 - This change only makes the signer helper multi-wallet capable. It does not provision wallets, verify Turnkey wallet ownership/policies, remove legacy session-secret decryption from worker.js, or implement Solana execution. It is not ready for deployment or live funds.
 - GitHub Actions returned no workflow runs for the latest commit; tests have not been executed in this environment.
+
+## Per-user signer regression fix (2026-12-16)
+
+- A source review found that `getTurnkeyConfig` already accepted a wallet-address override, but `createTurnkeySolanaSigner` did not forward a `walletAddress` argument. This meant the per-user signer test path would still fall back to the global environment address.
+- Updated `createTurnkeySolanaSigner({ env, walletAddress, ... })` to pass the explicit address into configuration. The address is documented as server-side registry data only, never a request-body value.
+- The existing test includes a second-wallet signer scenario. The code change is committed, but the test has **not** been executed in a Node environment yet; do not treat this as a passing test.
