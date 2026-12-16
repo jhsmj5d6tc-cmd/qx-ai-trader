@@ -79,10 +79,14 @@ async function main() {
   const loadedAdapters = loadAdapters({
     env: { QX_SOLANA_EXECUTION_ENABLED: 'true', QX_TURNKEY_SIGNING_ENABLED: 'true' },
     requireImpl: path => {
+      if (path === './adapters/raydium-policy') {
+        return { validateRaydiumDevnetTransaction: () => ({ allowed: true }) };
+      }
       assert.equal(path, './adapters/solana');
       return {
-        createSolanaAdapter: ({ env }) => {
-          factoryCalled = env.QX_SOLANA_EXECUTION_ENABLED === 'true';
+        createSolanaAdapter: ({ env, validateTransactionPolicy }) => {
+          factoryCalled = env.QX_SOLANA_EXECUTION_ENABLED === 'true' &&
+            typeof validateTransactionPolicy === 'function';
           return makeAdapter();
         }
       };
