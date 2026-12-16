@@ -72,7 +72,7 @@ create or replace function public.qx_paper_engine_release(
 ) returns boolean
 language plpgsql security definer set search_path=''
 as $function$
-declare v_released boolean := false;
+declare v_row_count integer := 0;
 begin
   if p_network is null or p_network not in ('solana','bsc')
      or p_wallet is null or pg_catalog.length(p_wallet) not between 20 and 64
@@ -81,8 +81,8 @@ begin
   end if;
   delete from private.qx_paper_engine_leases
    where network=p_network and wallet=p_wallet and owner_id=p_owner_id;
-  get diagnostics v_released = row_count;
-  return v_released;
+  get diagnostics v_row_count = row_count;
+  return v_row_count > 0;
 end;
 $function$;
 
