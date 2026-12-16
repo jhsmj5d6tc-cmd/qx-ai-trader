@@ -1,9 +1,9 @@
 'use strict';
 
 // QX AI TRADER API
-// Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
-// This server NEVER stores wallet private keys, signs transactions, broadcasts
-// swaps, or transfers platform fees. The connected wallet must review and sign.
+// Wallet authentication, isolated Turnkey execution sessions, quote construction,
+// and guarded Devnet queueing. The worker owns signing and broadcast behind
+// separate kill-switches and strict transaction-policy validation.
 
 const express = require('express');
 const path = require('path');
@@ -709,6 +709,95 @@ app.post('/api/execution/solana/devnet/build', requireWalletSession, async (req,
     const status = error.message === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? 403 : (known.has(error.message) ? 400 : 502);
     console.error('Raydium Devnet build failed:', error.message);
     return res.status(status).json({ error: error.message || 'RAYDIUM_DEVNET_BUILD_FAILED' });
+  }
+});
+
+// Atomically builds and queues a fresh single-hop Raydium CPMM swap on Devnet.
+// It is deliberately unavailable until both API and worker signing kill-switches
+// are explicitly enabled after Devnet policy verification.
+app.post('/api/execution/solana/devnet/queue', requireWalletSession, async (req, res) => {
+  const external = req.walletSession;
+  if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  if (process.env.QX_SOLANA_CLUSTER !== 'devnet' ||
+      process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true' ||
+      process.env.QX_TURNKEY_SIGNING_ENABLED !== 'true') {
+    return res.status(503).json({
+      error: 'DEVNET_SIGNING_KILL_SWITCH_ACTIVE',
+      message: 'Queueing remains disabled until the Devnet signing and worker checks are explicitly enabled.'
+    });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const side = body.side;
+  const tokenMint = body.tokenMint;
+  const inputMint = body.inputMint;
+  const outputMint = body.outputMint;
+  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  if (!['buy', 'sell'].includes(side) || !isSolanaAddress(tokenMint) ||
+      !isSolanaAddress(inputMint) || !isSolanaAddress(outputMint) ||
+      inputMint === outputMint ||
+      (side === 'buy' && outputMint !== tokenMint) ||
+      (side === 'sell' && inputMint !== tokenMint) ||
+      !/^[A-Za-z0-9:_-]{16,128}$/.test(idempotencyKey)) {
+    return res.status(400).json({ error: 'INVALID_DEVNET_TRADE_INTENT' });
+  }
+
+  try {
+    const userId = executionUserId(external);
+    await requireActiveTradingAuthorization('solana', external.address);
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (!session || session.active !== true || !session.sessionId ||
+        !isSolanaAddress(session.walletAddress)) {
+      return res.status(409).json({ error: 'ACTIVE_TURNKEY_EXECUTION_WALLET_REQUIRED' });
+    }
+
+    const built = await buildRaydiumDevnetSwap({
+      wallet: session.walletAddress,
+      inputMint,
+      outputMint,
+      amount: body.amount,
+      slippageBps: body.slippageBps
+    });
+    if (!built.quoteMetadata || built.quoteMetadata.routePlan.length !== 1) {
+      return res.status(422).json({ error: 'DEVNET_POLICY_REQUIRES_SINGLE_HOP_CPMM' });
+    }
+
+    const queued = await supabaseRpc('qx_execution_job_enqueue_devnet', {
+      p_session_id: session.sessionId,
+      p_user_id: userId,
+      p_side: side,
+      p_token_mint: tokenMint,
+      p_unsigned_transaction: built.unsignedTransaction,
+      p_idempotency_key: idempotencyKey,
+      p_quote_metadata: built.quoteMetadata
+    });
+    return res.status(queued && queued.created ? 202 : 200).json({
+      ...queued,
+      network: 'solana',
+      cluster: 'devnet',
+      provider: 'raydium',
+      quote: built.quote,
+      executionMode: 'devnet',
+      message: queued && queued.created
+        ? 'Devnet job queued with a fresh server-built quote. The worker will re-check the transaction policy before signing.'
+        : 'This idempotent Devnet request was already queued.'
+    });
+  } catch (error) {
+    const code = String(error.message || 'DEVNET_QUEUE_FAILED');
+    const known = new Set([
+      'ACTIVE_TRADING_AUTHORIZATION_REQUIRED',
+      'INVALID_AMOUNT', 'INVALID_SLIPPAGE', 'INVALID_INPUT_MINT',
+      'INVALID_OUTPUT_MINT', 'IDENTICAL_SWAP_MINTS',
+      'RAYDIUM_QUOTE_INTENT_MISMATCH', 'RAYDIUM_ROUTE_PLAN_INVALID',
+      'RAYDIUM_ROUTE_PLAN_MINT_PATH_MISMATCH',
+      'RAYDIUM_TRANSACTION_COUNT_UNSUPPORTED',
+      'INVALID_RAYDIUM_TRANSACTION', 'RAYDIUM_FEE_PAYER_MISMATCH'
+    ]);
+    const status = code === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? 403 :
+      (known.has(code) ? 400 : 503);
+    console.error('Devnet execution queue failed:', code);
+    return res.status(status).json({ error: known.has(code) ? code : 'DEVNET_QUEUE_UNAVAILABLE' });
   }
 });
 
