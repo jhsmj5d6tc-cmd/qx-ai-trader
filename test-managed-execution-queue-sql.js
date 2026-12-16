@@ -40,6 +40,8 @@ function main() {
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'maxTradeUsd')::numeric"));
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
+  assert.ok(sql.includes('authorization_updated_at=v_auth.updated_at'));
+  assert.ok(sql.includes('authorization_updated_at timestamptz not null'));
   assert.ok(sql.includes('MANAGED_EXECUTION_BUDGET_RESERVED'));
   assert.ok(sql.includes("status='settled'"));
   assert.ok(sql.includes("status='released'"));
