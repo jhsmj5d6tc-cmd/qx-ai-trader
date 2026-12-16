@@ -2,11 +2,12 @@ QX AI TRADER - EXECUTION WORKER
 
 STATUS
 This is a safety-first queue worker and reconciliation loop. It is NOT a live trading adapter.
-It will not claim jobs unless BOTH audited chain adapters are loaded and enabled.
-The adapters are intentionally absent until the Solana/BNB session authorization and transaction validation are implemented and tested.
+It claims only jobs for networks whose adapter is loaded and enabled. A Turnkey-backed Solana adapter is now present, but it is DEVNET ONLY and is not production-ready: the execution queue/session RPC schema, trusted swap builder, and full instruction-policy validation are still required. BNB remains disabled.
 
 FILES
 - worker.js: Supabase queue consumer, AES-256-GCM secret/transaction encryption, durable broadcast boundary, no-blind-retry behavior, chain reconciliation.
+- adapters/solana.js: TurnkeySigner-backed Solana transaction signer and RPC broadcaster, hard-limited to Devnet.
+- test-solana-adapter.js: mocked signing, broadcast, confirmation, and wallet-mismatch tests.
 - test-worker.js: local safety tests using mock RPC/adapters.
 - package.json: API/worker scripts and declared runtime dependencies. Run `npm install` before starting the API; the worker's core loop uses Node built-ins.
 
@@ -19,7 +20,12 @@ QX_WORKER_ID                  (optional)
 QX_WORKER_POLL_MS             (optional; default 1200)
 QX_WORKER_LEASE_SECONDS       (optional; default 120)
 QX_RPC_TIMEOUT_MS             (optional; default 12000)
-QX_SOLANA_EXECUTION_ENABLED=true only after audited Solana adapter is installed
+TURNKEY_ORGANIZATION_ID
+TURNKEY_API_PUBLIC_KEY
+TURNKEY_API_PRIVATE_KEY
+QX_SOLANA_CLUSTER=devnet (mainnet is hard-disabled in the adapter)
+SOLANA_RPC_URL (optional; defaults to Solana Devnet)
+QX_SOLANA_EXECUTION_ENABLED=true only after the queue RPCs, session records, trusted swap builder, and instruction-policy validation are installed and tested
 QX_BSC_EXECUTION_ENABLED=true only after audited BNB adapter is installed
 
 IMPORTANT
@@ -42,7 +48,7 @@ npm run check
 RUN LOCALLY
 npm start
 
-The worker currently waits without claiming jobs because no chain adapter modules are included. This is intentional and fail-closed.
+The worker currently remains disabled unless QX_SOLANA_EXECUTION_ENABLED=true and Turnkey credentials are present. The live Supabase project still has no qx_execution_* session/job tables or RPCs, so do not create or start a Render Background Worker yet.
 
 SESSION RPC VERIFICATION CONTRACT
 - qx_execution_session_activate now requires p_chain_verification JSON with chainVerified=true, verifiedTxSignature matching the authorization transaction, network matching the session, and confirmed/finalized status. For BNB, chainId must be "56".
