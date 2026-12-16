@@ -35,6 +35,25 @@ class FakeTransaction {
   static from() { throw new Error('not legacy'); }
 }
 
+class FakeMissingLookupConnection extends FakeConnection {
+  async getAddressLookupTable() { return { value: null }; }
+}
+class FakePublicKey {
+  constructor(value) { this.value = value; }
+}
+class FakeLookupVersionedTransaction {
+  static deserialize() {
+    return {
+      message: {
+        staticAccountKeys: [{ toBase58: () => wallet }],
+        addressTableLookups: [{ accountKey: 'lookup-table-address' }]
+      },
+      signatures: [],
+      serialize() { return Buffer.from('signed-tx'); }
+    };
+  }
+}
+
 class FakeLegacyTransaction {
   static from() {
     return {
@@ -117,6 +136,24 @@ async function main() {
     Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction,
     Transaction: FakeTransaction, connection
   }), /SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE/);
+
+
+  const lookupAdapter = createSolanaAdapter({
+    env,
+    Turnkey: FakeTurnkey,
+    TurnkeySigner: FakeTurnkeySigner,
+    Connection: FakeMissingLookupConnection,
+    VersionedTransaction: FakeLookupVersionedTransaction,
+    Transaction: FakeTransaction,
+    PublicKey: FakePublicKey,
+    connection: new FakeMissingLookupConnection('https://api.devnet.solana.com', 'confirmed'),
+    validateTransactionPolicy: async () => ({ allowed: true })
+  });
+  await assert.rejects(() => lookupAdapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
+  }), /SOLANA_ADDRESS_LOOKUP_TABLE_UNAVAILABLE/);
 
   const sent = await adapter.broadcast(prepared.serializedTransaction);
   assert.equal(sent.signature, signature);
