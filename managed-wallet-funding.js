@@ -30,6 +30,7 @@ function buildManagedWalletFundingTransaction({
   if (sender.equals(recipient)) fail('MANAGED_FUNDING_SELF_TRANSFER');
   if (typeof recentBlockhash !== 'string' || !Number.isSafeInteger(lastValidBlockHeight) ||
       lastValidBlockHeight < 1) fail('MANAGED_FUNDING_BLOCKHASH_INVALID');
+  try { new PublicKey(recentBlockhash); } catch (_) { fail('MANAGED_FUNDING_BLOCKHASH_INVALID'); }
 
   const validated = validateFundingAmount({
     amountSol,
