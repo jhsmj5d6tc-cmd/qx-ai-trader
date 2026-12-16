@@ -250,7 +250,10 @@ begin
   update private.qx_execution_jobs
      set status=case when attempts >= max_attempts then 'failed' else 'queued' end,
          worker_id=null,locked_until=null,
-         failure_code=case when attempts >= max_attempts then 'PRE_BROADCAST_RETRY_LIMIT_REACHED' else failure_code end,
+         failure_code=case when attempts >= max_attempts then 'PRE_BROADCAST_RETRY_LIMIT_REACHED' else null end,
+         tx_signature=null,signed_tx_ciphertext=null,signed_tx_iv=null,
+         signed_tx_auth_tag=null,signed_tx_key_version=null,
+         prepare_metadata='{}'::jsonb,prepared_at=null,
          updated_at=pg_catalog.now()
    where status='processing' and locked_until <= pg_catalog.now()
      and broadcast_started_at is null;
