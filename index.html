@@ -36,6 +36,12 @@
   <div class="field"><label for="managedFundingAmount">ADD SOL FROM PHANTOM</label><input id="managedFundingAmount" type="text" inputmode="decimal" value="0.1" autocomplete="off" spellcheck="false"></div>
   <button class="btn muted-btn" id="managedFundingBtn" type="button" disabled>ADD SOL FROM PHANTOM</button>
   <div class="message" id="managedFundingMessage" aria-live="polite">After creating your QX wallet, choose an amount and approve the transfer in Phantom. QX does not display a manual deposit address.</div>
+  <div class="wallet-summary"><span>BOT STATUS</span><strong id="managedTradingStatus">STOPPED</strong></div>
+  <div class="grid" style="margin-top:12px">
+   <button class="btn primary" id="managedTradingStartBtn" type="button" disabled>START BOT</button>
+   <button class="btn muted-btn" id="managedTradingStopBtn" type="button" disabled>STOP BOT</button>
+  </div>
+  <div class="message" id="managedTradingMessage" aria-live="polite">Authorize your trading limits first. STOP prevents new trades; it does not liquidate existing positions.</div>
  </section>
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
   <div class="panel-title">Trading Overview</div>
@@ -97,7 +103,7 @@
 <script>
 
 (()=>{'use strict';
-const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;let managedWallet=null;let managedFundingPending=null;
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;let managedWallet=null;let managedFundingPending=null;let managedTradingState='stopped';let managedTradingCanStart=false;let tradingAuthorized=false;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
@@ -188,6 +194,38 @@ async function refreshManagedWalletBalance(){
   message.textContent='Your separate QX Solana trading wallet is ready.';
  }catch(e){$('managedWalletBalance').textContent='Balance unavailable';message.textContent=e.message}
 }
+async function refreshManagedTradingStatus(){
+ if(!connected.solana||!authTokens.solana)return;
+ try{
+  const r=await fetch(apiUrl('/api/managed-trading/status'),{
+   cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})
+  });
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Managed trading status unavailable');
+  managedTradingState=j.state==='running'?'running':'stopped';
+  managedTradingCanStart=j.canStart===true;
+  if(!managedTradingCanStart)$('managedTradingMessage').textContent='Execution worker setup is not complete. The bot cannot start yet.';
+  updateManagedWalletPanel();
+ }catch(e){managedTradingCanStart=false;$('managedTradingMessage').textContent=e.message;updateManagedWalletPanel()}
+}
+async function setManagedTradingState(state){
+ const message=$('managedTradingMessage');
+ if(!connected.solana||!authTokens.solana||!managedWallet){message.textContent='Connect Phantom and create your QX trading wallet first.';return}
+ if(state==='running'&&!tradingAuthorized){message.textContent='Authorize your trading limits first.';return}
+ const button=state==='running'?$ ('managedTradingStartBtn'):$('managedTradingStopBtn');
+ button.disabled=true;message.textContent=state==='running'?'Checking trading authorization and execution readiness…':'Stopping new trades…';
+ try{
+  const r=await fetch(apiUrl('/api/managed-trading/control'),{
+   method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({state})
+  });
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Could not update bot status');
+  managedTradingState=j.state==='running'?'running':'stopped';
+  message.textContent=managedTradingState==='running'?'BOT STARTED · New managed trades may be queued.':'BOT STOPPED · No new trades will be started. Existing positions are unchanged.';
+ }catch(e){message.textContent=e.message}
+ finally{updateManagedWalletPanel()}
+}
 async function loadManagedWallet(){
  if(!connected.solana||!authTokens.solana)return;
  try{
@@ -200,7 +238,7 @@ async function loadManagedWallet(){
   if(j.status!=='active'||!j.address)throw Error('QX wallet lookup response was incomplete');
   managedWallet={address:j.address};
   render();
-  await refreshManagedWalletBalance();
+  await refreshManagedWalletBalance();await refreshManagedTradingStatus();
  }catch(e){$('managedWalletMessage').textContent=e.message}
 }
 async function provisionManagedWallet(){
@@ -221,9 +259,16 @@ async function provisionManagedWallet(){
 }
 async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;render()}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
 function updateManagedWalletPanel(){
- const visible=Boolean(connected.solana&&authTokens.solana);
+ const visible=Boolean(connected.solana&&authTokens.solana),walletReady=Boolean(visible&&managedWallet);
  $('managedWalletPanel').classList.toggle('hidden',!visible);
- $('managedWalletBtn').disabled=!visible;$('managedFundingBtn').disabled=!(visible&&managedWallet);
+ $('managedWalletBtn').disabled=!visible;$('managedFundingBtn').disabled=!walletReady;
+ const tradingPanel=$('liveAuthorizationPanel');
+ tradingPanel.classList.toggle('hidden',!walletReady);
+ tradingPanel.style.display=walletReady?'block':'none';
+ $('managedTradingStatus').textContent=managedTradingState.toUpperCase();
+ $('managedTradingStartBtn').disabled=!(walletReady&&tradingAuthorized&&managedTradingCanStart&&managedTradingState!=='running');
+ $('managedTradingStopBtn').disabled=!(walletReady&&managedTradingState==='running');
+ if(!managedTradingCanStart)$('managedTradingMessage').textContent='The managed execution worker has not passed its final checks yet. START will become available after that setup is complete. STOP prevents new trades and does not liquidate positions.';
  if(managedWallet){$('managedWalletAddress').textContent=short(managedWallet.address);$('managedWalletBtn').textContent='REFRESH QX WALLET BALANCE'}
  else {$('managedWalletAddress').textContent='NOT CREATED';$('managedWalletBalance').textContent='— SOL';$('managedWalletBtn').textContent='CREATE QX TRADING WALLET'}
  $('managedFundingBtn').textContent=managedFundingPending?'VERIFY DEPOSIT':'ADD SOL FROM PHANTOM';
@@ -249,9 +294,10 @@ function updateAuthorizationControls(){
 async function refreshAuthorizationStatus(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n]){updateAuthorizationControls();return}
  try{const r=await fetch(apiUrl('/api/trading-authorization/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Authorization status unavailable');
-  $('authorizationMessage').textContent=j.authorized?('AUTHORIZED UNTIL '+new Date(j.expiresAt).toLocaleString()+' · Live execution remains disabled.'): 'No active delegated trading authorization.';
-  $('revokeBtn').disabled=!j.authorized;
- }catch(e){$('authorizationMessage').textContent=e.message}
+  tradingAuthorized=Boolean(j.authorized);
+  $('authorizationMessage').textContent=j.authorized?('AUTHORIZED UNTIL '+new Date(j.expiresAt).toLocaleString()+' · Execution start remains subject to worker readiness.'): 'No active delegated trading authorization.';
+  $('revokeBtn').disabled=!j.authorized;updateManagedWalletPanel();
+ }catch(e){tradingAuthorized=false;$('authorizationMessage').textContent=e.message;updateManagedWalletPanel()}
  updateAuthorizationControls();
 }
 async function authorizeTrading(){
@@ -281,7 +327,7 @@ async function revokeAuthorization(){
   $('authorizationMessage').textContent='Authorization revoked. No further autonomous trading authorization is active.';
  }catch(e){$('authorizationMessage').textContent=e.message;$('revokeBtn').disabled=false}
 }
-$('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);$('managedWalletBtn').addEventListener('click',provisionManagedWallet);$('managedFundingBtn').addEventListener('click',addManagedWalletFunds);
+$('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);$('managedTradingStartBtn').addEventListener('click',()=>setManagedTradingState('running'));$('managedTradingStopBtn').addEventListener('click',()=>setManagedTradingState('stopped'));$('managedWalletBtn').addEventListener('click',provisionManagedWallet);$('managedFundingBtn').addEventListener('click',addManagedWalletFunds);
 $('tradeCapital').addEventListener('input',()=>{const b=Number($('tradeCapital').value);const cap=b*({low:.02,medium:.05,high:.10}[$('riskLevel').value]||.05);if(Number.isFinite(cap)&&cap>0)$('maxTradeUsd').value=Math.max(.01,Math.floor(cap*100)/100).toFixed(2)});
 $('riskLevel').addEventListener('change',()=>{$('tradeCapital').dispatchEvent(new Event('input'))});
 
