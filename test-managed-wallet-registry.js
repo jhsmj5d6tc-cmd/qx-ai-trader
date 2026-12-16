@@ -30,7 +30,7 @@ async function main() {
     /MANAGED_WALLET_ADDRESS_INVALID/);
   assert.throws(() => normalizeManagedWalletRow({ ...row, signer_provider: 'local' }, ownerWallet),
     /MANAGED_WALLET_OWNERSHIP_OR_STATUS_INVALID/);
-  assert.throws(() => normalizeManagedWalletRow(row, 'not-a-wallet-address'),
+  assert.throws(() => normalizeManagedWalletRow({ ...row, owner_wallet: 'not-a-wallet-address' }, 'not-a-wallet-address'),
     /MANAGED_WALLET_OWNER_ADDRESS_INVALID/);
 
   const calls = [];
