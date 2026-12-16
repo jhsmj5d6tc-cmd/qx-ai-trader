@@ -238,7 +238,9 @@ async function main() {
       return {
         slot: 45,
         transaction: { signatures: [signature], message: tx.message },
-        meta: { err: null, preBalances, postBalances, loadedAddresses: { writable: [], readonly: [] } }
+        meta: { err: null, preBalances, postBalances, loadedAddresses: { writable: [], readonly: [] },
+          preTokenBalances: [{ owner: managedAddress, mint: tokenMint, uiTokenAmount: { amount } }],
+          postTokenBalances: [{ owner: managedAddress, mint: tokenMint, uiTokenAmount: { amount: '0' } }] }
       };
     }
   };
