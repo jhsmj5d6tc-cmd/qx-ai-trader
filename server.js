@@ -550,6 +550,111 @@ app.get('/api/trading-authorization/status', requireWalletSession, async (req, r
     return res.status(503).json({ error: 'TRADING_AUTHORIZATION_STATUS_UNAVAILABLE' });
   }
 });
+// Provision one isolated Turnkey Solana trading wallet for the authenticated
+// external wallet. The external wallet remains the identity/authorization key;
+// it is never imported and its private key is never requested or stored.
+function encryptExecutionSessionSecret(value) {
+  const raw = process.env.QX_SESSION_ENCRYPTION_KEY_V1 || '';
+  const key = Buffer.from(raw, 'base64');
+  if (key.length !== 32) throw new Error('EXECUTION_SESSION_ENCRYPTION_KEY_UNAVAILABLE');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(Buffer.from(value, 'utf8')), cipher.final()]);
+  return {
+    secret_ciphertext: ciphertext.toString('base64'),
+    secret_iv: iv.toString('base64'),
+    secret_auth_tag: cipher.getAuthTag().toString('base64')
+  };
+}
+function executionUserId(session) {
+  return `${session.network}:${session.address}`;
+}
+app.get('/api/execution/session', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  }
+  try {
+    const result = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: executionUserId(req.walletSession),
+      p_network: 'solana'
+    });
+    return res.json({ ...result, network: 'solana', executionEnabled: false });
+  } catch (error) {
+    console.error('Execution session status failed:', error.message);
+    return res.status(503).json({ error: 'EXECUTION_SESSION_STATUS_UNAVAILABLE' });
+  }
+});
+app.post('/api/execution/session', requireWalletSession, async (req, res) => {
+  const external = req.walletSession;
+  if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  if (process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'SOLANA_EXECUTION_ADAPTER_DISABLED' });
+  }
+  let createdWallet = null;
+  try {
+    const userId = executionUserId(external);
+    const existing = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (existing && existing.active === true) {
+      return res.json({ ...existing, created: false, executionEnabled: false });
+    }
+    const { Turnkey } = require('@turnkey/sdk-server');
+    const turnkey = new Turnkey({
+      apiBaseUrl: 'https://api.turnkey.com',
+      apiPublicKey: process.env.TURNKEY_API_PUBLIC_KEY,
+      apiPrivateKey: process.env.TURNKEY_API_PRIVATE_KEY,
+      defaultOrganizationId: process.env.TURNKEY_ORGANIZATION_ID
+    });
+    const walletName = `QX Trading ${external.address.slice(0, 6)}-${external.address.slice(-4)}`;
+    createdWallet = await turnkey.apiClient().createWallet({
+      walletName,
+      accounts: [{
+        curve: 'CURVE_ED25519',
+        pathFormat: 'PATH_FORMAT_BIP32',
+        path: "m/44'/501'/0'/0'",
+        addressFormat: 'ADDRESS_FORMAT_SOLANA'
+      }]
+    });
+    const walletAddress = Array.isArray(createdWallet && createdWallet.addresses)
+      ? createdWallet.addresses[0] : null;
+    if (!isSolanaAddress(walletAddress) || !createdWallet.walletId) {
+      throw new Error('TURNKEY_WALLET_CREATION_RETURNED_INVALID_ADDRESS');
+    }
+    const encrypted = encryptExecutionSessionSecret(JSON.stringify({
+      provider: 'turnkey',
+      walletId: createdWallet.walletId,
+      walletAddress
+    }));
+    const session = await supabaseRpc('qx_execution_session_create', {
+      p_user_id: userId,
+      p_authorization_network: 'solana',
+      p_authorization_wallet: external.address,
+      p_wallet_address: walletAddress,
+      p_provider: 'turnkey',
+      p_secret_ciphertext: encrypted.secret_ciphertext,
+      p_secret_iv: encrypted.secret_iv,
+      p_secret_auth_tag: encrypted.secret_auth_tag,
+      p_encryption_key_version: 1,
+      p_platform_fee_bps: PLATFORM_FEE_BPS,
+      p_expires_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+    });
+    return res.status(201).json({
+      ...session,
+      createdWallet: true,
+      executionEnabled: false,
+      network: 'solana',
+      message: 'A dedicated Turnkey trading wallet is provisioned. Fund it only after reviewing the address; live execution remains disabled until transaction construction and Devnet buy/sell verification pass.'
+    });
+  } catch (error) {
+    console.error('Turnkey execution wallet provisioning failed:', error.message);
+    return res.status(503).json({
+      error: 'EXECUTION_WALLET_PROVISIONING_FAILED',
+      message: 'No trading was started. Check Turnkey permissions and execution-session storage, then retry.'
+    });
+  }
+});
+
 app.post('/api/trading-authorization/revoke', requireWalletSession, async (req, res) => {
   try {
     const network = req.walletSession.network;
