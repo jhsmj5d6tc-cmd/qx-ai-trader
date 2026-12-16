@@ -180,7 +180,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added a worker branch for `executionMode: 'managed_wallet'`. It passes the resolved Turnkey signer to the Solana adapter and does not call `qx_execution_session_get_secret` or decrypt a legacy session secret for that job. The existing durable prepare → broadcast-marker → broadcast → confirm/reconcile sequence is retained.
 - Worker startup now initializes the resolver only when the Turnkey service-user API credentials are configured. The session encryption key is optional for managed-only execution; transaction-at-rest encryption remains required.
 - Added tests for registry ownership/status/provider/address checks and the managed worker path. The CI workflow was updated to include the new registry tests.
-- Queue integration was subsequently added through `migration-managed-wallet-execution-queue-v2.sql`, `POST /api/managed-trading/jobs`, and `adapters/solana.js`. The producer takes the owner from the verified wallet session and requires an allowlisted mint. The automated AI strategy is not yet connected to this queue; a live portfolio/position ledger and signal-to-job bridge remain outstanding.
+- Queue integration was subsequently added through `migration-managed-wallet-execution-queue-v3.sql`, `POST /api/managed-trading/jobs`, and `adapters/solana.js`. The producer takes the owner from the verified wallet session and requires an allowlisted mint. The automated AI strategy is not yet connected to this queue; a live portfolio/position ledger and signal-to-job bridge remain outstanding.
 
 ## Managed-wallet path CI verification (2026-12-16)
 
@@ -221,7 +221,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 
 ## Managed Solana execution queue proposal
 
-- Added `migration-managed-wallet-execution-queue-v2.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
+- Added `migration-managed-wallet-execution-queue-v3.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
 - Queue creation requires an active QX managed wallet and a signed Solana trading authorization last renewed within the preceding 120 minutes. The QX trading fee is fixed at 50 bps in the database; clients cannot set it.
 - The worker now claims only networks for which an adapter is loaded, and the managed queue poll is explicitly restricted to Solana. It persists adapter-provided fee metadata with the prepared transaction and passes that metadata to both immediate confirmation and later reconciliation.
 - The queue migration is still an unapplied proposal. The managed Solana adapter and authenticated enqueue route are now present, but the automatic AI strategy is not yet wired to create managed buy/sell jobs. No background worker is deployed, so this work does not start trading.
@@ -254,16 +254,18 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The website enqueue endpoint requires `QX_MANAGED_TRADE_ENQUEUE_ENABLED=true` and an explicit comma-separated `QX_SOLANA_ALLOWED_TOKEN_MINTS` allowlist. The default allowlist is empty. The database separately checks the active 120-minute authorization, max trade, budget, slippage, and outstanding-job cap.
 - These gates are still disabled in the current environment; they are implementation safeguards, not permission to start live trading.
 
-- Queue v2 adds an idempotent USD budget reservation ledger keyed to the signed authorization. Each queued job reserves its declared notional; actual notional is independently verified before signing and must not exceed the reservation, per-trade limit, or authorization budget. Confirmed trades settle the reservation to actual spend; failed or stopped unbroadcast jobs release it. Submitted or ambiguous jobs retain their reservation until chain reconciliation.
+- Queue v3 adds an idempotent USD budget reservation ledger keyed to the signed authorization. Each queued job reserves its declared notional; actual notional is independently verified before signing and must not exceed the reservation, per-trade limit, or authorization budget. Confirmed trades settle the reservation to actual spend; failed or stopped unbroadcast jobs release it. Submitted or ambiguous jobs retain their reservation until chain reconciliation.
 
 - Authorization expiry is measured from `updated_at`, which advances on each new signed authorization. Budget reservations are scoped to that authorization generation, so a renewal starts a fresh budget window. Unresolved jobs remain recorded against their original generation until reconciled.
 
-- The queue v2 migration also replaces the trading-authorization revoke RPC for Solana: revoking authorization changes the managed control state to STOPPED, cancels queued and unbroadcast jobs, and releases their budget reservations. A transaction already past the broadcast marker remains in reconciliation and is never silently retried.
+- The queue v3 migration also replaces the trading-authorization revoke RPC for Solana: revoking authorization changes the managed control state to STOPPED, cancels queued and unbroadcast jobs, and releases their budget reservations. A transaction already past the broadcast marker remains in reconciliation and is never silently retried.
 
 - Website START and trade enqueue now share a multi-flag readiness gate: `QX_MANAGED_EXECUTION_SCHEMA_READY`, `QX_MANAGED_EXECUTION_WORKER_READY`, `QX_MANAGED_TRADING_CONTROL_ENABLED`, `QX_MANAGED_TRADE_ENQUEUE_ENABLED`, `QX_SOLANA_EXECUTION_ENABLED`, and `SOLANA_QX_FEE_SETTLEMENT_READY`, `QX_MANAGED_PORTFOLIO_RISK_READY`, and `QX_MANAGED_STRATEGY_READY` must all be explicitly set to `true`. None are enabled by this code change. This prevents a partially configured API or worker from exposing a START control.
 
 ## Remaining portfolio-risk work before any live activation
 
 - The authorization `budget_usd` is enforced through per-generation reservations and actual-notional settlement. `max_trade_usd` and `max_slippage_bps` are enforced per job.
-- `max_open_positions` currently acts as a cap on outstanding queue jobs, not a verified count of token positions. A durable on-chain position/cost-basis ledger, realized/unrealized P&L calculation, and `max_daily_loss_usd` enforcement are still required before enabling live trading.
+- `max_open_positions` now counts tracked non-zero token positions plus pending buys, using token balance deltas from finalized QX trades. External token transfers into the managed wallet are not yet synchronized into this ledger; cost basis, realized/unrealized P&L, and `max_daily_loss_usd` enforcement are still required before enabling live trading.
 - No strategy loop is yet allowed to create jobs autonomously. The website enqueue API is a gated server-side entry point; it is not the AI strategy or a production worker.
+
+- Queue v3 returns the job's token mint, side, and raw amount to the reconciler. The Solana adapter verifies the owner's pre/post token balances from the finalized transaction, and the database updates the position ledger only when the token delta matches the expected buy/sell direction and amount.
