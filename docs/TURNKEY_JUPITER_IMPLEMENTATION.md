@@ -279,3 +279,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - START and enqueue additionally call the database worker-health RPC. The worker writes a heartbeat only after loading a valid Solana adapter and before claiming jobs; the heartbeat expires after 60 seconds. The worker reconciler handles one pending transaction per loop so a long reconciliation batch cannot starve health updates.
 
 - Added `docs/RENDER_WORKER_SETUP.md` with the dedicated worker command, required secret names, activation gates, and graceful-shutdown behavior. The `npm run worker` script is available for a separate Render Background Worker. The service has not been created or deployed.
+
+- The paper engine now enforces its configured daily-loss threshold against marked equity: it blocks new buys at or below the loss limit while still allowing sells and full exits. This is paper-only; it does not imply that live execution enforces the same rule.
