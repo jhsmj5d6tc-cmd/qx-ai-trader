@@ -386,8 +386,21 @@ async function main() {
       if (name === 'qx_execution_job_list_reconciliation') {
         return [{
           id: 'job-reconcile',
+          ownerWallet: '11111111111111111111111111111112',
           network: 'solana',
-          txSignature: 'abcdefghijklmnop1234'
+          executionMode: 'managed_wallet',
+          txSignature: 'abcdefghijklmnop1234',
+          prepareMetadata: {
+            feeBps: 50,
+            ownerWallet: '11111111111111111111111111111112',
+            walletAddress: '11111111111111111111111111111112',
+            feePayer: '11111111111111111111111111111112',
+            feeWallet: '11111111111111111111111111111113',
+            feeAmountLamports: '5000',
+            side: 'buy',
+            tokenMint: '11111111111111111111111111111114',
+            amountRaw: '1000'
+          }
         }];
       }
 
@@ -399,7 +412,27 @@ async function main() {
     }
   };
 
-  const reconciliationAdapter = makeAdapter();
+  const reconciliationAdapter = makeAdapter({
+    confirm: async signature => ({
+      verified: true,
+      signature,
+      status: 'finalized',
+      feeSettlement: {
+        settled: true, feeBps: 50, feeAmount: '5000',
+        feeAccount: '11111111111111111111111111111113',
+        feeMint: 'So11111111111111111111111111111111111111112',
+        feePayer: '11111111111111111111111111111112'
+      },
+      positionChange: {
+        tokenMint: '11111111111111111111111111111114',
+        side: 'buy',
+        preBalanceRaw: '0',
+        deltaRaw: '100',
+        balanceRaw: '100'
+      },
+      receipt: { test: true }
+    })
+  });
 
   const reconciliationWorker = createWorker({
     rpc: reconciliationRpc,
@@ -430,6 +463,10 @@ async function main() {
     reconcileCall.args.p_result.verifiedTxSignature ===
       'abcdefghijklmnop1234',
     'Reconciliation must carry exact verified signature'
+  );
+  test(
+    reconcileCall.args.p_result.positionChange.tokenMint === '11111111111111111111111111111114',
+    'Managed reconciliation derives token identity and amount from persisted prepare metadata'
   );
 
   // 8. STOP must prevent new job claims
