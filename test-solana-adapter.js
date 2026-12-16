@@ -21,6 +21,7 @@ class FakeTurnkeySigner {
 }
 class FakeConnection {
   constructor(url, commitment) { this.url = url; this.commitment = commitment; this.sent = null; }
+  async isBlockhashValid() { return { value: true }; }
   async sendRawTransaction(bytes) { this.sent = bytes; return signature; }
   async confirmTransaction(sig) { assert.equal(sig, signature); return { value: { err: null } }; }
   async getSignatureStatuses() { return { value: [{ err: null, confirmationStatus: 'finalized' }] }; }
@@ -28,7 +29,7 @@ class FakeConnection {
 class FakeVersionedTransaction {
   static deserialize(bytes) {
     if (bytes.toString() !== 'unsigned transaction test data') throw new Error('not versioned');
-    return { message: { staticAccountKeys: [{ toBase58: () => wallet }, { toBase58: () => '11111111111111111111111111111111' }], compiledInstructions: [{ programIdIndex: 1, accountKeyIndexes: [], data: Buffer.alloc(0) }], isAccountSigner(index) { return index === 0; }, isAccountWritable(index) { return index === 0; } }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
+    return { message: { recentBlockhash: '11111111111111111111111111111111', staticAccountKeys: [{ toBase58: () => wallet }, { toBase58: () => '11111111111111111111111111111111' }], compiledInstructions: [{ programIdIndex: 1, accountKeyIndexes: [], data: Buffer.alloc(0) }], isAccountSigner(index) { return index === 0; }, isAccountWritable(index) { return index === 0; } }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
   }
 }
 class FakeTransaction {
@@ -39,6 +40,7 @@ class FakeEmptyInstructionsVersionedTransaction {
   static deserialize() {
     return {
       message: {
+        recentBlockhash: '11111111111111111111111111111111',
         staticAccountKeys: [{ toBase58: () => wallet }],
         compiledInstructions: [],
         isAccountSigner(index) { return index === 0; },
@@ -59,6 +61,7 @@ class FakeLookupVersionedTransaction {
   static deserialize() {
     return {
       message: {
+        recentBlockhash: '11111111111111111111111111111111',
         staticAccountKeys: [{ toBase58: () => wallet }],
         addressTableLookups: [{ accountKey: 'lookup-table-address' }]
       },
@@ -72,6 +75,7 @@ class FakeLegacyTransaction {
   static from() {
     return {
       feePayer: { toBase58: () => wallet },
+      recentBlockhash: '11111111111111111111111111111111',
       instructions: [{ programId: { toBase58: () => wallet }, keys: [], data: Buffer.alloc(0) }],
       signature: null,
       signatures: [{ signature: null }],
