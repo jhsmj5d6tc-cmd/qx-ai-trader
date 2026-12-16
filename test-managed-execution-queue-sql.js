@@ -1,0 +1,37 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue.sql'), 'utf8');
+
+function main() {
+  for (const name of [
+    'qx_execution_job_enqueue_managed',
+    'qx_execution_job_claim',
+    'qx_execution_job_prepare',
+    'qx_execution_job_mark_broadcast',
+    'qx_execution_job_finish',
+    'qx_execution_job_list_reconciliation',
+    'qx_execution_job_reconcile'
+  ]) {
+    assert.ok(sql.includes('function public.' + name), 'queue migration defines ' + name);
+  }
+  assert.ok(sql.includes("platform_fee_bps integer not null default 50 check (platform_fee_bps = 50)"));
+  assert.ok(sql.includes("a.created_at > pg_catalog.now() - interval '120 minutes'"));
+  assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
+  assert.ok(sql.includes('prepare_metadata jsonb not null'));
+  assert.ok(sql.includes('p_prepare_metadata jsonb default'));
+  assert.ok(sql.includes("status = 'needs_reconciliation'"));
+  assert.ok(sql.includes("broadcast_started_at is not null"));
+  assert.ok(sql.includes('to service_role;'));
+  assert.ok(!/grant\s+[^;]*\s+to\s+(public|anon|authenticated)/i.test(sql));
+  assert.ok(!/updated_at timestamptz not null default now\(\),\s*\);/.test(sql));
+  assert.ok(!sql.includes('get diagnostics v_job = row_count'));
+  console.log('Managed execution queue migration checks passed');
+}
+
+try { main(); } catch (error) {
+  console.error('Managed execution queue migration checks FAILED');
+  console.error(error);
+  process.exitCode = 1;
+}
