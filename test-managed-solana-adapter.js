@@ -184,6 +184,8 @@ async function main() {
   assert.equal(prepared.metadata.feeBps, 50);
   assert.equal(prepared.metadata.feeBaseAmountLamports, amount);
   assert.equal(prepared.metadata.feeAmountLamports, '5000');
+  assert.equal(prepared.metadata.maxTradeUsd, '100');
+  assert.equal(prepared.metadata.budgetUsd, '500');
   assert.equal(prepared.metadata.ownerWallet, ownerWallet);
   assert.equal(prepared.metadata.walletAddress, managedAddress);
   assert.equal(tokenAccountLookupCount, 1);
