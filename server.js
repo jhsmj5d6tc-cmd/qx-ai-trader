@@ -2420,6 +2420,15 @@ async function runPaperAutoCycle(session, engine) {
         engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
         continue;
       }
+      // Never execute a paper exit using a quote that is wildly above the
+      // position's entry basis. updateMarks has the same 5x quarantine; apply
+      // it here too because close-position orders consume the raw quote directly.
+      if (Number.isFinite(entryPrice) && entryPrice > 0 &&
+          (!Number.isFinite(Number(quote.priceUsd)) || Number(quote.priceUsd) > entryPrice * 5)) {
+        engine.lastAction = 'SKIP_EXIT_PRICE_OUTLIER:' + position.asset.slice(0, 8);
+        engine.lastError = 'EXIT_QUOTE_EXCEEDS_5X_ENTRY';
+        continue;
+      }
       const confirmedTakeProfit = takeProfit && quote.priceUsd >= entryPrice * (1 + takeProfitPct / 100);
       if (!confirmedTakeProfit && !momentumExit) {
         engine.lastAction = 'HOLD_TAKE_PROFIT_NOT_CONFIRMED:' + position.asset.slice(0, 8);
