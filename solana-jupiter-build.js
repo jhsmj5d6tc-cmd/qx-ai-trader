@@ -65,17 +65,46 @@ function providerPriorityPrice(instructions, cap) {
   const maximum = BigInt(cap);
   return requested > maximum ? maximum : requested;
 }
-function makeLookupTables(value) {
+async function makeLookupTables(value, connection) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('JUPITER_BUILD_LOOKUP_TABLES_INVALID');
   const entries = Object.entries(value);
   if (entries.length > 32) fail('JUPITER_BUILD_LOOKUP_TABLES_INVALID');
-  return entries.map(([address, rawAddresses]) => {
+  if (entries.length && (!connection || typeof connection.getAddressLookupTable !== 'function')) {
+    fail('JUPITER_BUILD_LOOKUP_TABLE_FETCH_UNAVAILABLE');
+  }
+  return Promise.all(entries.map(async ([address, rawAddresses]) => {
     if (!Array.isArray(rawAddresses) || rawAddresses.length > 256) fail('JUPITER_BUILD_LOOKUP_TABLES_INVALID');
-    let key, addresses;
-    try { key = new PublicKey(address); addresses = rawAddresses.map(item => new PublicKey(item)); }
-    catch (_) { fail('JUPITER_BUILD_LOOKUP_TABLES_INVALID'); }
-    return new AddressLookupTableAccount({ key, state: { deactivationSlot: U64_MAX, lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0, authority: undefined, addresses } });
-  });
+    let key, expectedAddresses;
+    try {
+      key = new PublicKey(address);
+      expectedAddresses = rawAddresses.map(item => new PublicKey(item));
+    } catch (_) {
+      fail('JUPITER_BUILD_LOOKUP_TABLES_INVALID');
+    }
+
+    let response;
+    try {
+      response = await connection.getAddressLookupTable(key, { commitment: 'confirmed' });
+    } catch (_) {
+      fail('JUPITER_BUILD_LOOKUP_TABLE_FETCH_FAILED');
+    }
+    const table = response && response.value;
+    if (!table || !table.key || !table.state || table.key.toBase58() !== key.toBase58()) {
+      fail('JUPITER_BUILD_LOOKUP_TABLE_NOT_FOUND');
+    }
+    // Never trust the provider's fabricated address list when compiling v0
+    // indexes. Use the actual on-chain ALT and require an exact ordered match.
+    if (table.state.deactivationSlot !== U64_MAX) {
+      fail('JUPITER_BUILD_LOOKUP_TABLE_INACTIVE');
+    }
+    const actualAddresses = table.state.addresses;
+    if (!Array.isArray(actualAddresses) ||
+        actualAddresses.length !== expectedAddresses.length ||
+        actualAddresses.some((item, index) => !item.equals(expectedAddresses[index]))) {
+      fail('JUPITER_BUILD_LOOKUP_TABLE_CONTENT_MISMATCH');
+    }
+    return table;
+  }));
 }
 function assertMeta(ix, index, address, signer, writable) {
   const meta = ix.keys[index];
@@ -260,7 +289,7 @@ async function assembleAndSimulateJupiterBuild({
       !Array.isArray(metadata.blockhash) || metadata.blockhash.length !== 32 ||
       metadata.blockhash.some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) fail('JUPITER_BUILD_BLOCKHASH_INVALID');
   const recentBlockhash = new PublicKey(Buffer.from(metadata.blockhash)).toBase58();
-  const lookupTables = makeLookupTables(build.addressesByLookupTableAddress || {});
+  const lookupTables = await makeLookupTables(build.addressesByLookupTableAddress || {}, connection);
   const instructions = makeInstructions(build, taker, nativeFee, feePlacement, managedWalletSetup);
   const priorityPrice = providerPriorityPrice(build.computeBudgetInstructions || [], maxComputeUnitPriceMicroLamports);
   const simulationMessage = new TransactionMessage({ payerKey: payer, recentBlockhash, instructions: [
