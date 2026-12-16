@@ -7,6 +7,7 @@ const POLL_INTERVAL_MS = Number(process.env.QX_WORKER_POLL_MS || 1200);
 const LEASE_SECONDS = Math.min(300, Math.max(30, Number(process.env.QX_WORKER_LEASE_SECONDS || 120)));
 const WORKER_ID = process.env.QX_WORKER_ID || `qx-worker-${crypto.randomUUID()}`;
 const NETWORKS = ['solana', 'bsc'];
+const QUEUE_NETWORKS = ['solana'];
 
 function requiredEnv(name) {
   const value = process.env[name];
@@ -246,7 +247,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   async function runOnce() {
     if (stopping) return { status: 'stopping' };
     // Do not claim jobs until at least one fully implemented chain adapter is loaded.
-    const readyNetworks = NETWORKS.filter(network => {
+    const readyNetworks = QUEUE_NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
     if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
@@ -268,7 +269,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   }
 
   async function reconcileOnce() {
-    const readyNetworks = NETWORKS.filter(network => {
+    const readyNetworks = QUEUE_NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
     if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
