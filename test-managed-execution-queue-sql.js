@@ -54,6 +54,18 @@ function main() {
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
   assert.ok(sql.includes('qx_execution_positions'));
+  assert.ok(/primary key\s*\(owner_wallet,token_mint\)/.test(sql), 'managed positions are isolated per owner and mint');
+  assert.ok(/amount_raw numeric\(40,0\) not null default 0 check \(amount_raw>=0\)/.test(sql), 'position amounts are non-negative integer base units');
+  assert.ok(sql.includes("select count(*) into v_open_count"), 'open-position cap is checked before enqueue');
+  assert.ok(sql.includes("union\n      select j.job_data->>'tokenMint'"), 'pending buys count once alongside confirmed positions');
+  assert.ok(sql.includes("and v_open_count>=v_auth.max_open_positions"), 'authorization max-open-positions cap is enforced');
+  assert.ok(sql.includes("and j.status in ('queued','processing','submitted','needs_reconciliation')"), 'in-flight buys reserve a position slot');
+  assert.ok(sql.includes("for update;"), 'authorization row lock serializes per-owner risk checks');
+  assert.ok(sql.includes("(p_result->'positionChange'->>'preBalanceRaw')::numeric"), 'position proof checks the pre-balance');
+  assert.ok(sql.includes("(p_result->'positionChange'->>'deltaRaw')::numeric"), 'position proof checks the exact token delta');
+  assert.ok(sql.includes("-(p_result->'positionChange'->>'deltaRaw')::numeric\n             <> (v_job.job_data->>'amountRaw')::numeric"), 'sell delta must equal the requested raw token amount');
+  assert.ok(sql.includes("set amount_raw=excluded.amount_raw"), 'confirmed position ledger stores the verified post-balance');
+
   assert.equal((sql.match(/MANAGED_TRADE_POSITION_BALANCE_PROOF_REQUIRED/g)||[]).length,2);
   assert.ok(sql.includes('MANAGED_EXECUTION_OPEN_POSITION_LIMIT_REACHED'));
   assert.ok(sql.includes("'tokenMint',j.job_data->>'tokenMint'"));
