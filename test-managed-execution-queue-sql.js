@@ -28,6 +28,11 @@ function main() {
   assert.ok(sql.includes("'USER_STOPPED_BEFORE_BROADCAST'"));
   assert.ok(sql.includes('qx_managed_wallet_trading_set_state'));
   assert.ok(sql.includes('qx_managed_wallet_trading_get_state'));
+  assert.ok(sql.includes('function public.qx_revoke_trading_authorization(text,text)'), 'authorization revoke RPC is defined');
+  assert.ok(sql.includes("set state='stopped'"), 'revocation stops managed trading');
+  assert.ok(sql.includes("failure_code='AUTHORIZATION_REVOKED_BEFORE_BROADCAST'"), 'revocation cancels jobs not yet broadcast');
+  assert.ok(sql.includes("and r.status='reserved'"), 'revocation releases only outstanding budget reservations');
+
   assert.ok(sql.includes('qx_revoke_trading_authorization'));
   assert.ok(sql.includes('AUTHORIZATION_REVOKED_BEFORE_BROADCAST'));
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
