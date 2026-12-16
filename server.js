@@ -2768,6 +2768,11 @@ app.get('/api/paper/engine/status', requireWalletSession, (req, res) => {
 });
 app.post('/api/paper/start', requireWalletSession, async (req, res) => {
   try {
+    const current = await loadPaperAccount(req);
+    if (current.state.stopReason === 'DATA_INTEGRITY_GUARD') {
+      return res.status(409).json({ error: 'PAPER_ACCOUNT_QUARANTINED',
+        message: 'Paper account is quarantined after an anomalous market quote. Review or reset the virtual ledger before restarting.' });
+    }
     const state = await updatePaperAccount(req, account => {
       account.maxOpenPositions = 500;
       account.botEnabled = true;
