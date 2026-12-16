@@ -8,7 +8,7 @@ This branch contains a managed-wallet Solana execution path, but it is **not app
 - The queue accepts Solana managed-wallet jobs only. It binds each job to the exact authorization renewal timestamp that created it, reserves budget, enforces the authorized maximum trade size and maximum open positions, and records confirmed token balances in a per-owner position ledger.
 - `worker.js` implements durable claiming, encrypted signed-transaction persistence, a persisted broadcast boundary, no-blind-retry behavior, and finalized-transaction reconciliation.
 - `adapters/solana.js` exists. It builds Jupiter Swap V2 transactions, signs with the user's QX-managed Turnkey wallet, simulates before broadcast, verifies the QX 0.50% SOL fee settlement, and checks the finalized token-balance delta.
-- Adapter tests use mocked RPC/Jupiter responses. There has been no real Devnet integration, independent transaction-policy audit, or live-chain acceptance test.
+- The managed build pins the swap instruction to Jupiter V6 and accepts only known exact-in route discriminators; its setup, WSOL wrapping, and cleanup instructions are separately constrained. The route account metas and upgradeable Jupiter program still require independent policy review. Adapter tests use mocked RPC/Jupiter responses; there has been no real Devnet integration or live-chain acceptance test.
 - There is no BNB adapter.
 - The website has a gated managed-job enqueue endpoint. **An autonomous live strategy loop is not connected to that endpoint yet.** Setting `QX_MANAGED_STRATEGY_READY=true` before that work is completed would be an unsafe operator assertion, not proof that the strategy exists.
 - No queue migration has been applied, no Render worker has been deployed, and no live transaction has been sent.
@@ -76,7 +76,7 @@ The worker loads the Solana adapter only when `QX_SOLANA_EXECUTION_ENABLED=true`
 
 1. Never request, import, or store a user's Phantom seed phrase or private key. Phantom is the identity/funding wallet; the separate QX-managed Turnkey wallet is the trading wallet.
 2. Never put Turnkey API private keys in source control, browser code, or a database row.
-3. The managed adapter must validate the entire Jupiter-built transaction and allowed setup/cleanup instructions before signing. Do not loosen the program or instruction allowlist to make a quote work.
+3. The managed adapter pins the main swap instruction to Jupiter V6 and known exact-in route discriminators, and validates setup/WSOL/cleanup instructions. This is not yet a complete independent audit of Jupiter route account metas or the upgradeable program. Do not loosen the program or instruction allowlist to make a quote work.
 4. The adapter computes the transaction signature locally. The worker persists the signed transaction and signature, persists the broadcast marker, and only then broadcasts.
 5. After the broadcast marker, ambiguous outcomes are reconciled against the exact stored signature. Never blindly submit the same or a replacement transaction after an uncertain broadcast.
 6. A managed job is confirmed only with finalized chain evidence, the exact 50 bps QX fee transfer, and the expected owner/mint token-balance delta.
