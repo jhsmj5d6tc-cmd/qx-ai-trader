@@ -67,6 +67,7 @@ async function main() {
     QX_TURNKEY_SIGNING_ENABLED: 'true'
   };
   const connection = new FakeConnection('https://api.devnet.solana.com', 'confirmed');
+  let inspectedVersionedMessage = null;
   const adapter = createSolanaAdapter({
     env,
     Turnkey: FakeTurnkey,
@@ -75,7 +76,10 @@ async function main() {
     VersionedTransaction: FakeVersionedTransaction,
     Transaction: FakeTransaction,
     connection,
-    validateTransactionPolicy: async () => ({ allowed: true })
+    validateTransactionPolicy: async context => {
+      inspectedVersionedMessage = context.inspection;
+      return { allowed: true };
+    }
   });
 
   const prepared = await adapter.prepareAndSign({
@@ -83,6 +87,9 @@ async function main() {
     session: { wallet_address: wallet },
     sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   });
+  assert.equal(inspectedVersionedMessage.accountKeys[0], wallet);
+  assert.deepEqual(inspectedVersionedMessage.instructions, []);
+  assert.equal(inspectedVersionedMessage.addressLookupTableCount, 0);
   assert.equal(prepared.txSignature, signature);
   assert.equal(prepared.serializedTransaction, Buffer.from('signed-tx').toString('base64'));
 
@@ -146,7 +153,7 @@ async function main() {
 
   assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
 
-  console.log('QX Solana adapter tests: 11 passed');
+  console.log('QX Solana adapter tests: 14 assertions passed');
 }
 
 main().catch(error => {
