@@ -131,6 +131,21 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       if (!session || session.status !== 'active') throw new Error('SESSION_NOT_ACTIVE');
       if (session.network !== network) throw new Error('SESSION_NETWORK_MISMATCH');
 
+      const quote = safeJson(job.quoteMetadata);
+      const quoteExpiry = Date.parse(quote.expiresAt);
+      const quoteCreated = Date.parse(quote.quotedAt);
+      if (network === 'solana') {
+        if (quote.provider !== 'raydium' || quote.cluster !== 'devnet' ||
+            quote.swapType !== 'BaseIn' || quote.wallet !== session.wallet_address ||
+            !Number.isFinite(quoteExpiry) || quoteExpiry <= Date.now() ||
+            quoteExpiry > Date.now() + 60_000 ||
+            !Number.isFinite(quoteCreated) || quoteCreated > Date.now() + 5_000 ||
+            quoteCreated < Date.now() - 35_000 ||
+            !Array.isArray(quote.routePlan) || quote.routePlan.length < 1 ||
+            quote.routePlan.length > 8) {
+          throw new Error('SOLANA_QUOTE_METADATA_MISSING_STALE_OR_MISMATCHED');
+        }
+      }
       const sessionSecret = decryptAesGcm(session, keyForSession(session));
       let prepared;
       try {
