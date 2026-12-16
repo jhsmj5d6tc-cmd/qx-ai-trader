@@ -50,9 +50,10 @@ The API must keep all managed-execution gates false until each prerequisite is v
 - `QX_SOLANA_EXECUTION_ENABLED`
 - `SOLANA_QX_FEE_SETTLEMENT_READY`
 - `QX_MANAGED_PORTFOLIO_RISK_READY`
+- `QX_MANAGED_DAILY_LOSS_READY`
 - `QX_MANAGED_STRATEGY_READY`
 
-In particular, keep `QX_MANAGED_STRATEGY_READY=false` until an autonomous strategy has been implemented, integrated with the per-user position/risk ledger, and tested. The current website enqueue route is not an autonomous strategy.
+Keep `QX_MANAGED_DAILY_LOSS_READY=false` until realized/unrealized daily PnL is computed from verified position cost basis and enforced atomically by the queue. Keep `QX_MANAGED_STRATEGY_READY=false` until an autonomous strategy has been implemented, integrated with the per-user position/risk ledger, and tested. The current website enqueue route is not an autonomous strategy.
 
 ### Worker service
 
