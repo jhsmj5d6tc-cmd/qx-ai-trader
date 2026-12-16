@@ -56,7 +56,7 @@ async function main() {
   // Adapter loading must call the factory, not pass the module object to the worker.
   let factoryCalled = false;
   const loadedAdapters = loadAdapters({
-    env: { QX_SOLANA_EXECUTION_ENABLED: 'true' },
+    env: { QX_SOLANA_EXECUTION_ENABLED: 'true', QX_TURNKEY_SIGNING_ENABLED: 'true' },
     requireImpl: path => {
       assert.equal(path, './adapters/solana');
       return {
@@ -81,6 +81,18 @@ async function main() {
     }, logger: { error() {} } })).length === 0,
     'Disabled adapters must not be loaded'
   );
+
+  let signingFactoryCalled = false;
+  const signingHeld = loadAdapters({
+    env: { QX_SOLANA_EXECUTION_ENABLED: 'true', QX_TURNKEY_SIGNING_ENABLED: 'false' },
+    requireImpl: () => {
+      signingFactoryCalled = true;
+      throw new Error('Adapter must not load while signing is gated');
+    },
+    logger: { log() {}, error() {} }
+  });
+  test(!signingFactoryCalled && Object.keys(signingHeld).length === 0,
+    'Solana worker must not load or claim jobs while Turnkey signing is disabled');
 
   // 1. Encryption and decryption
   const encrypted = encryptAesGcm('session-secret-test', key, '1');
