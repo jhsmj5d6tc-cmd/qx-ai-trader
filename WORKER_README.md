@@ -40,6 +40,8 @@ Required for the related managed-wallet/API paths:
 - `TURNKEY_API_PUBLIC_KEY`
 - `TURNKEY_API_PRIVATE_KEY`
 - `QX_SOLANA_ALLOWED_TOKEN_MINTS` (comma-separated mint allowlist; empty means no token is accepted)
+- `QX_PAPER_AI_FILTER_ENABLED=true` (optional; API service only; requires `OPENAI_API_KEY` and gates paper buys on AI confidence/risk)
+- `OPENAI_API_KEY` (optional; only required when the paper AI filter is enabled)
 
 The API must keep all managed-execution gates false until each prerequisite is verified:
 
