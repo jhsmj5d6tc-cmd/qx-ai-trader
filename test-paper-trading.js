@@ -153,8 +153,16 @@ for (const signature of [
   'qx_paper_engine_release(text,text,uuid)',
   'qx_paper_enabled_accounts()'
 ]) {
+  const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\for (const signature of [
+  'qx_paper_engine_acquire(text,text,uuid,integer)',
+  'qx_paper_engine_release(text,text,uuid)',
+  'qx_paper_enabled_accounts()'
+]) {
   assert.ok(paperSql.includes('revoke all on function public.' + signature + '\n  from public,anon,authenticated;'), 'browser roles cannot call ' + signature);
   assert.ok(paperSql.includes('grant execute on function public.' + signature + '\n  to service_role;'), 'only service_role can call ' + signature);
+}');
+  assert.match(paperSql, new RegExp('revoke\\s+all\\s+on\\s+function\\s+public\\.' + escaped + '\\s+from\\s+public\\s*,\\s*anon\\s*,\\s*authenticated\\s*;'), 'browser roles cannot call ' + signature);
+  assert.match(paperSql, new RegExp('grant\\s+execute\\s+on\\s+function\\s+public\\.' + escaped + '\\s+to\\s+service_role\\s*;'), 'only service_role can call ' + signature);
 }
 
 passed++;
