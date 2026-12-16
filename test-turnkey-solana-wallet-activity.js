@@ -11,19 +11,26 @@ const ownerWallet = '11111111111111111111111111111112';
 const address = 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh';
 
 function completedResponse(overrides = {}) {
+  const inner = {
+    id: 'activity-123',
+    status: 'ACTIVITY_STATUS_COMPLETED',
+    type: 'ACTIVITY_TYPE_CREATE_WALLET',
+    organizationId: 'org-123',
+    result: {
+      createWalletResult: {
+        walletId: 'wallet-123',
+        addresses: [address]
+      }
+    },
+    ...overrides
+  };
   return {
     activity: {
-      id: 'activity-123',
+      id: 'outer-activity',
       status: 'ACTIVITY_STATUS_COMPLETED',
       type: 'ACTIVITY_TYPE_CREATE_WALLET',
       organizationId: 'org-123',
-      result: {
-        createWalletResult: {
-          walletId: 'wallet-123',
-          addresses: [address]
-        }
-      },
-      ...overrides
+      result: { activity: inner }
     }
   };
 }
@@ -48,7 +55,7 @@ function main() {
   assert.equal(created.activityId, 'activity-123');
   assert.throws(() => extractSolanaWalletCreateResult(completedResponse({ status: 'ACTIVITY_STATUS_PENDING' }), 'org-123'),
     /TURNKEY_WALLET_CREATE_NOT_COMPLETED/);
-  assert.throws(() => extractSolanaWalletCreateResult(completedResponse(), 'other-org'),
+  assert.throws(() => extractSolanaWalletCreateResult(completedResponse({ organizationId: 'other-org' }), 'org-123'),
     /TURNKEY_WALLET_CREATE_ORGANIZATION_MISMATCH/);
   assert.throws(() => extractSolanaWalletCreateResult(completedResponse({
     result: { createWalletResult: { walletId: 'wallet-123', addresses: [address, address] } }
