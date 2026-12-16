@@ -271,3 +271,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Queue v3 returns the job's token mint, side, and raw amount to the reconciler. The Solana adapter verifies the owner's pre/post token balances from the finalized transaction, and the database updates the position ledger only when the token delta matches the expected buy/sell direction and amount.
 
 - Each queued job stores the exact authorization renewal timestamp that created it. If the user renews authorization before an unbroadcast job is claimed or reaches the broadcast marker, that stale job is failed and its reservation released; a new authorization does not silently revive old orders.
+
+- Sell orders are restricted to the tracked QX position balance. A token deposited directly into a managed wallet from outside QX is not sellable through the bot until a separately verified position-sync process is implemented; this prevents untracked balances from corrupting position accounting.
