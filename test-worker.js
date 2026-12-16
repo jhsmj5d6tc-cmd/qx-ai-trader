@@ -301,6 +301,10 @@ async function main() {
           feeAccount: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
           feeMint: 'So11111111111111111111111111111111111111112',
           feePayer: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh'
+        },
+        positionChange: {
+          tokenMint: context.tokenMint, side: context.side,
+          preBalanceRaw: '0', deltaRaw: '100', balanceRaw: '100'
         }
       };
     }
@@ -324,7 +328,11 @@ async function main() {
     ownerWallet: '11111111111111111111111111111112',
     executionMode: 'managed_wallet',
     network: 'solana',
-    platformFeeBps: 50
+    platformFeeBps: 50,
+    tokenMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    side: 'buy',
+    amountRaw: '1000',
+    notionalUsd: '1'
   });
   test(managedResult === true, 'Managed-wallet transaction completes through the durable worker path');
   test(managedSignerPassed, 'Managed-wallet signer is passed to the Solana adapter');
