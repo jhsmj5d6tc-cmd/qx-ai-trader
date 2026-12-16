@@ -12,6 +12,7 @@ const {
   verifyNativeSolFeeSettlement
 } = require('../solana-native-fee');
 const { waitForFinalizedTransaction } = require('../solana-confirmation');
+const { verifyJobNotional } = require('../solana-notional');
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -118,6 +119,10 @@ function createSolanaManagedAdapter({
       tokenProgramsByMint[tokenMint] = await mintProgram(tokenMint);
     }
 
+    const notionalProof = await verifyJobNotional({
+      job, inputMint, connection: conn, fetchImpl, apiKey: jupiterApiKey
+    });
+
     const params = new URLSearchParams({
       inputMint,
       outputMint,
@@ -183,6 +188,8 @@ function createSolanaManagedAdapter({
       txSignature: signature,
       metadata: {
         feeBps: 50,
+        actualNotionalUsd: notionalProof.actualNotionalUsd,
+        priceProof: notionalProof,
         ownerWallet: job.ownerWallet,
         walletAddress: taker,
         feeWallet,
