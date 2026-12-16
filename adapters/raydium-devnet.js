@@ -119,6 +119,32 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
   const feePayer = tx.message.staticAccountKeys[0]?.toBase58?.();
   if (feePayer !== input.wallet) throw new Error('RAYDIUM_FEE_PAYER_MISMATCH');
 
+  const quotedAt = new Date().toISOString();
+  const quoteMetadata = Object.freeze({
+    provider: 'raydium',
+    cluster: 'devnet',
+    swapType: 'BaseIn',
+    wallet: input.wallet,
+    inputMint: quoteData.inputMint,
+    outputMint: quoteData.outputMint,
+    inputAmount: String(quoteData.inputAmount),
+    outputAmount,
+    minimumOutputAmount,
+    slippageBps: quoteSlippageBps,
+    priceImpactPct,
+    routePlan: quoteData.routePlan.map(step => ({
+      poolId: step.poolId,
+      inputMint: step.inputMint,
+      outputMint: step.outputMint,
+      feeMint: step.feeMint,
+      feeAmount: String(step.feeAmount),
+      ...(step.feeRate === undefined ? {} : { feeRate: Number(step.feeRate) })
+    })),
+    quotedAt,
+    // Quotes are deliberately short-lived; the worker must reject stale metadata.
+    expiresAt: new Date(Date.now() + 25000).toISOString()
+  });
+
   return {
     cluster: 'devnet',
     provider: 'raydium',
@@ -128,9 +154,13 @@ async function buildRaydiumDevnetSwap(input, dependencies = {}) {
       inputAmount: String(quoteData.inputAmount),
       outputAmount,
       minimumOutputAmount,
-      slippageBps: quoteData.slippageBps,
-      priceImpactPct: quoteData.priceImpactPct
+      slippageBps: quoteSlippageBps,
+      priceImpactPct,
+      routePlan: quoteMetadata.routePlan,
+      quotedAt: quoteMetadata.quotedAt,
+      expiresAt: quoteMetadata.expiresAt
     },
+    quoteMetadata,
     unsignedTransaction
   };
 }
