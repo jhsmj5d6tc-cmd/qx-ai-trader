@@ -188,7 +188,8 @@ begin
     'riskProfile',v_row.risk_profile,'maxDailyLossUsd',v_row.max_daily_loss_usd,
     'maxSlippageBps',v_row.max_slippage_bps,'stopLossPct',v_row.stop_loss_pct,
     'takeProfitPct',v_row.take_profit_pct,'maxOpenPositions',v_row.max_open_positions,
-    'createdAt',v_row.created_at
+    'createdAt',v_row.created_at,'updatedAt',v_row.updated_at,
+    'expiresAt',v_row.updated_at+interval '120 minutes'
   );
 end;
 $function$;
