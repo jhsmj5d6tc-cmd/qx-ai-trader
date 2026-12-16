@@ -8,6 +8,7 @@ function encodeBase58(bytes) {
   if (!input.length) return '';
   let zeros = 0;
   while (zeros < input.length && input[zeros] === 0) zeros++;
+  if (zeros === input.length) return '1'.repeat(zeros);
   const digits = [0];
   for (let i = zeros; i < input.length; i++) {
     let carry = input[i];
