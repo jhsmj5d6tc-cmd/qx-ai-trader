@@ -73,7 +73,7 @@ async function main() {
     }
   };
   await assert.rejects(() => buildRaydiumDevnetSwap({
-    wallet, inputMint, outputMint, amount: '1000000'
+    wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
   }, { fetch, VersionedTransaction: badFeePayer }), /RAYDIUM_FEE_PAYER_MISMATCH/);
 
   console.log('Raydium Devnet builder tests: 4 passed');
