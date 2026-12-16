@@ -45,6 +45,13 @@ async function main() {
   }, 'devnet CAIP-2 selection');
 
   test(() => {
+    const secondWallet = '11111111111111111111111111111112';
+    const config = getTurnkeyConfig(env, secondWallet);
+    assert.equal(config.walletAddress, secondWallet);
+    assert.equal(config.caip2, MAINNET_CAIP2);
+  }, 'supports a wallet address selected from the server-side user registry');
+
+  test(() => {
     assert.throws(() => getTurnkeyConfig({ ...env, TURNKEY_API_PRIVATE_KEY: '' }), /MISSING_TURNKEY_CONFIG/);
     assert.throws(() => getTurnkeyConfig({ ...env, TURNKEY_SOLANA_NETWORK: 'testnet' }), /INVALID_TURNKEY_SOLANA_NETWORK/);
     assert.throws(() => getTurnkeyConfig({ ...env, TURNKEY_SOLANA_WALLET_ADDRESS: 'bad' }), /INVALID_TURNKEY_SOLANA_WALLET_ADDRESS/);
@@ -79,7 +86,15 @@ async function main() {
   passed++;
   console.log('ok remote signer uses configured wallet and org');
 
-  await assert.rejects(() => remote.signVersionedTransaction(makeUnsigned('11111111111111111111111111111112')),
+  const secondWallet = '11111111111111111111111111111112';
+  const secondRemote = await createTurnkeySolanaSigner({ env, walletAddress: secondWallet, sdk: FakeTurnkey, signerClass: FakeSigner });
+  const secondSigned = await secondRemote.signVersionedTransaction(makeUnsigned(secondWallet));
+  assert.equal(secondSigned.signatures[0][0], 7);
+  assert.equal(secondRemote.walletAddress, secondWallet);
+  passed++;
+  console.log('ok remote signer signs a second user wallet without changing the global environment');
+
+  await assert.rejects(() => remote.signVersionedTransaction(makeUnsigned(secondWallet)),
     /TURNKEY_UNEXPECTED_SIGNER_OR_FEE_PAYER/);
   passed++;
   console.log('ok remote signer refuses wallet substitution');
