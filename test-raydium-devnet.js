@@ -25,7 +25,7 @@ async function main() {
           swapType: 'BaseIn', inputMint, outputMint, inputAmount: '1000000',
           outputAmount: '2000000', otherAmountThreshold: '1980000',
           slippageBps: 100, priceImpactPct: 0.001,
-          routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000', feeRate: 2500 }]
+          routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000' }]
         }
       }) };
     }
@@ -57,7 +57,7 @@ async function main() {
         swapType: 'BaseIn', inputMint, outputMint, inputAmount: '1000000',
         outputAmount: '2000000', otherAmountThreshold: '2500000',
         slippageBps: 100, priceImpactPct: 0.001,
-        routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000', feeRate: 2500 }]
+        routePlan: [{ poolId: wallet, inputMint, outputMint, feeMint: inputMint, feeAmount: '1000' }]
       }
     }) };
     return fetch(url, options);
@@ -74,7 +74,7 @@ async function main() {
         outputAmount: '2000000', otherAmountThreshold: '1980000',
         slippageBps: 100, priceImpactPct: 0.001,
         routePlan: [{ poolId: wallet, inputMint: outputMint, outputMint: inputMint,
-          feeMint: outputMint, feeAmount: '1000', feeRate: 2500 }]
+          feeMint: outputMint, feeAmount: '1000' }]
       }
     }) };
     return fetch(url, options);
