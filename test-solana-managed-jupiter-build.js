@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {
   PublicKey, SystemProgram, TransactionInstruction
 } = require('@solana/web3.js');
-const { validateManagedWalletSetup } = require('./solana-jupiter-build');
+const { validateManagedWalletSetup, assertManagedSwapProgram, JUPITER_V6_PROGRAM_ID } = require('./solana-jupiter-build');
 
 const taker = '11111111111111111111111111111112';
 const wsolMint = 'So11111111111111111111111111111111111111112';
@@ -75,7 +75,7 @@ function build() {
     otherInstructions: [],
     tipInstruction: null,
     swapInstruction: {
-      programId: '11111111111111111111111111111112',
+      programId: JUPITER_V6_PROGRAM_ID,
       accounts: [],
       data: ''
     }
@@ -91,6 +91,14 @@ const options = {
 
 function main() {
   const validated = validateManagedWalletSetup(build(), taker, options);
+  assertManagedSwapProgram(build());
+  const unexpectedSwap = build();
+  unexpectedSwap.swapInstruction.programId = '11111111111111111111111111111112';
+  assert.throws(() => assertManagedSwapProgram(unexpectedSwap),
+    /JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED/);
+  assert.throws(() => assertManagedSwapProgram({ swapInstruction: { programId: '11111111111111111111111111111112' } }),
+    /JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED/);
+
   assert.equal(validated.setup.length, 4);
   assert.ok(validated.cleanup instanceof TransactionInstruction);
 
