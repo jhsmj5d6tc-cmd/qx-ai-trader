@@ -25,8 +25,8 @@ function calculateOneDollarWithdrawalFeeLamports({ solUsdPriceMicros, observedAt
   if (ageMs > maxAgeMs || ageMs < -maxFutureSkewMs) fail('WITHDRAWAL_PRICE_STALE');
 
   // $1.00 / (USD per SOL) * lamports per SOL, rounded UP to a lamport.
-  const numerator = WITHDRAWAL_FEE_USD_CENTS * LAMPORTS_PER_SOL;
-  const denominator = BigInt(solUsdPriceMicros) * 100n;
+  const numerator = 1_000_000n * LAMPORTS_PER_SOL; // $1.00 in micro-USD
+  const denominator = BigInt(solUsdPriceMicros);
   const lamports = (numerator + denominator - 1n) / denominator;
   if (lamports <= 0n || lamports > MAX_U64) fail('WITHDRAWAL_FEE_OUT_OF_RANGE');
 
