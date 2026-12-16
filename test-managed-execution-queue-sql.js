@@ -6,7 +6,7 @@ const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-mana
 const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 const server = fs.readFileSync(require('node:path').join(__dirname, 'server.js'), 'utf8');
 const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
-const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
+
 
 function main() {
   for (const name of [
