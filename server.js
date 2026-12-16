@@ -82,6 +82,12 @@ function validateDryRunIntent(input, authenticatedWallet) {
 
   const budgetUsd = parsePositiveMoney(input.budgetUsd, 'budgetUsd');
   if (budgetUsd < 50) fail('BUDGET_BELOW_MINIMUM', 'Dry-run budget must be at least 50 USD.');
+  const maxDailyLossUsd = input.maxDailyLossUsd === undefined
+    ? budgetUsd
+    : parsePositiveMoney(input.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (maxDailyLossUsd > budgetUsd) {
+    fail('INVALID_DAILY_LOSS_LIMIT', 'Daily loss limit cannot exceed the dry-run budget.');
+  }
   const notionalUsd = parsePositiveMoney(input.notionalUsd, 'notionalUsd');
   const riskProfile = input.riskProfile;
   if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) {
@@ -110,6 +116,7 @@ function validateDryRunIntent(input, authenticatedWallet) {
     tokenMint: input.tokenMint,
     side: input.side,
     budgetUsd,
+    maxDailyLossUsd,
     notionalUsd,
     riskProfile,
     maxTradeUsd,
@@ -2091,6 +2098,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
     const intent = validateDryRunIntent({
       network: 'solana', wallet: req.walletSession.address,
       tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
+      maxDailyLossUsd: body.maxDailyLossUsd === undefined ? budgetUsd : body.maxDailyLossUsd,
       notionalUsd, riskProfile,
       maxSlippageBps: body.maxSlippageBps,
       idempotencyKey, feeWallet: OWNER_FEE_WALLETS.solana
@@ -2103,8 +2111,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       p_notional_usd: intent.notionalUsd,
       p_budget_usd: intent.budgetUsd,
       p_max_trade_usd: intent.maxTradeUsd,
-      // Legacy database field only; set to full budget, not a daily stop.
-      p_max_daily_loss_usd: intent.budgetUsd,
+      p_max_daily_loss_usd: intent.maxDailyLossUsd,
       p_max_slippage_bps: intent.maxSlippageBps,
       p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
       p_fee_wallet: OWNER_FEE_WALLETS.solana,
