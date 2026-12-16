@@ -7,7 +7,7 @@ const {
 } = require('./managed-wallet-registry');
 
 const row = {
-  user_id: 'user-123',
+  owner_wallet: '11111111111111111111111111111112',
   network: 'solana',
   signer_provider: 'turnkey',
   turnkey_wallet_id: 'wallet-123',
@@ -17,11 +17,11 @@ const row = {
 };
 
 async function main() {
-  const normalized = normalizeManagedWalletRow(row, 'user-123');
-  assert.equal(normalized.userId, 'user-123');
+  const normalized = normalizeManagedWalletRow(row, '11111111111111111111111111111112');
+  assert.equal(normalized.ownerWallet, '11111111111111111111111111111112');
   assert.equal(normalized.walletId, 'wallet-123');
   assert.equal(normalized.address, row.public_address);
-  assert.throws(() => normalizeManagedWalletRow({ ...row, user_id: 'other-user' }, 'user-123'),
+  assert.throws(() => normalizeManagedWalletRow({ ...row, owner_wallet: '11111111111111111111111111111113' }, '11111111111111111111111111111112'),
     /MANAGED_WALLET_OWNERSHIP_OR_STATUS_INVALID/);
   assert.throws(() => normalizeManagedWalletRow({ ...row, status: 'provisioning' }, 'user-123'),
     /MANAGED_WALLET_OWNERSHIP_OR_STATUS_INVALID/);
@@ -45,12 +45,12 @@ async function main() {
       };
     }
   });
-  const wallet = await resolver.resolveForJob({ userId: 'user-123', network: 'solana' });
+  const wallet = await resolver.resolveForJob({ ownerWallet: '11111111111111111111111111111112', network: 'solana' });
   assert.equal(wallet.address, row.public_address);
   assert.equal(wallet.signer.walletAddress, row.public_address);
   assert.deepEqual(calls, [{
     name: 'qx_managed_wallet_get_for_execution',
-    args: { p_user_id: 'user-123', p_network: 'solana' }
+    args: { p_owner_wallet: '11111111111111111111111111111112', p_network: 'solana' }
   }]);
 
   const wrongSigner = createManagedWalletResolver({
