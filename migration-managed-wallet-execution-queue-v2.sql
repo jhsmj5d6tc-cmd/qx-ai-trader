@@ -176,7 +176,7 @@ begin
 
   select * into v_job from private.qx_execution_jobs where idempotency_key=p_idempotency_key;
   if found then
-    if v_job.owner_wallet<>p_owner_wallet or v_job.job_data<>v_data then
+    if v_job.owner_wallet<>p_owner_wallet or (v_job.job_data-'maxTradeUsd'-'budgetUsd')<>v_data then
       raise exception 'MANAGED_EXECUTION_IDEMPOTENCY_CONFLICT';
     end if;
     return pg_catalog.jsonb_build_object('id',v_job.id,'ownerWallet',v_job.owner_wallet,
