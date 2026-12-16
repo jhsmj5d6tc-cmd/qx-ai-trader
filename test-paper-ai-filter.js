@@ -24,4 +24,4 @@ assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 120
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, {
   ...base, internalCandidate: { tokenMint: 'MintA' }
 }), [candidates[0]]);
-console.log('QX AI paper filter tests: 8 passed');
+console.log('QX AI paper filter tests: 11 passed');
