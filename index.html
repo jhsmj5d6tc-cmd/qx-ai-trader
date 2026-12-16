@@ -147,7 +147,15 @@ async function authorizeTrading(){
   }else signature=await w.provider.request({method:'personal_sign',params:[challenge.message,w.address]});
   const verifyResponse=await fetch(apiUrl('/api/trading-authorization/verify'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({challengeId:challenge.challengeId,signature})});
   const result=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(result.message||result.error||'Authorization verification failed');
-  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Live execution is still disabled.';
+  let executionWalletMessage='';
+  if(n==='solana'){
+   $('authorizationMessage').textContent='Authorization saved. Creating your separate Turnkey trading wallet…';
+   const walletResponse=await fetch(apiUrl('/api/execution/session'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({})});
+   const walletResult=await walletResponse.json().catch(()=>({}));
+   if(!walletResponse.ok)throw Error('Authorization saved, but trading wallet setup failed: '+(walletResult.message||walletResult.error||'retry wallet setup'));
+   executionWalletMessage=' · Turnkey trading wallet: '+(walletResult.walletAddress||'created');
+  }
+  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+executionWalletMessage+'. Live swaps remain disabled pending verified Devnet buy/sell tests.';
   $('revokeBtn').disabled=false;
  }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
  finally{updateAuthorizationControls()}
