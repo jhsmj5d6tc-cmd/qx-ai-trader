@@ -3013,7 +3013,8 @@ async function restorePaperAutoEngines() {
   } catch (error) {
     console.error('QX paper engine recovery failed; retrying in 15 seconds:', error.message);
     // A temporary database/network outage during startup must not permanently
-    // lose a previously enabled paper run. Retry recovery until storage returns.    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
+    // lose a previously enabled paper run. Retry recovery until storage returns.
+    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
     if (retry.unref) retry.unref();
   }
 }
