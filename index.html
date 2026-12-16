@@ -103,7 +103,7 @@
 <script>
 
 (()=>{'use strict';
-const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;let managedWallet=null;let managedFundingPending=null;let managedTradingState='stopped';let managedTradingCanStart=false;let tradingAuthorized=false;
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;let managedWallet=null;let managedFundingPending=null;let managedTradingState='stopped';let managedTradingCanStart=false;let managedTradingAuthorized=false;let tradingAuthorized=false;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
@@ -195,24 +195,29 @@ async function refreshManagedWalletBalance(){
  }catch(e){$('managedWalletBalance').textContent='Balance unavailable';message.textContent=e.message}
 }
 async function refreshManagedTradingStatus(){
- if(!connected.solana||!authTokens.solana)return;
+ if(!connected.solana||!authTokens.solana){managedTradingAuthorized=false;managedTradingCanStart=false;updateManagedWalletPanel();return}
  try{
-  const r=await fetch(apiUrl('/api/managed-trading/status'),{
-   cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})
-  });
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(j.message||j.error||'Managed trading status unavailable');
+  const [stateResponse,authResponse]=await Promise.all([
+   fetch(apiUrl('/api/managed-trading/status'),{cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})}),
+   fetch(apiUrl('/api/trading-authorization/status'),{cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})})
+  ]);
+  const j=await stateResponse.json().catch(()=>({}));
+  const auth=await authResponse.json().catch(()=>({}));
+  if(!stateResponse.ok)throw Error(j.message||j.error||'Managed trading status unavailable');
+  if(!authResponse.ok)throw Error(auth.message||auth.error||'Trading authorization status unavailable');
   managedTradingState=j.state==='running'?'running':'stopped';
   managedTradingCanStart=j.canStart===true;
-  if(!managedTradingCanStart)$('managedTradingMessage').textContent='Execution worker setup is not complete. The bot cannot start yet.';
+  managedTradingAuthorized=auth.authorized===true;
+  if(!managedTradingAuthorized)$('managedTradingMessage').textContent='Authorize your trading limits before starting the bot.';
+  else if(!managedTradingCanStart)$('managedTradingMessage').textContent='Execution worker setup is not complete. The bot cannot start yet.';
   updateManagedWalletPanel();
- }catch(e){managedTradingCanStart=false;$('managedTradingMessage').textContent=e.message;updateManagedWalletPanel()}
+ }catch(e){managedTradingCanStart=false;managedTradingAuthorized=false;$('managedTradingMessage').textContent=e.message;updateManagedWalletPanel()}
 }
 async function setManagedTradingState(state){
  const message=$('managedTradingMessage');
  if(!connected.solana||!authTokens.solana||!managedWallet){message.textContent='Connect Phantom and create your QX trading wallet first.';return}
- if(state==='running'&&!tradingAuthorized){message.textContent='Authorize your trading limits first.';return}
- const button=state==='running'?$ ('managedTradingStartBtn'):$('managedTradingStopBtn');
+ if(state==='running'&&!managedTradingAuthorized){message.textContent='Authorize your trading limits first.';return}
+ const button=state==='running'?$('managedTradingStartBtn'):$('managedTradingStopBtn');
  button.disabled=true;message.textContent=state==='running'?'Checking trading authorization and execution readiness…':'Stopping new trades…';
  try{
   const r=await fetch(apiUrl('/api/managed-trading/control'),{
@@ -266,7 +271,7 @@ function updateManagedWalletPanel(){
  tradingPanel.classList.toggle('hidden',!walletReady);
  tradingPanel.style.display=walletReady?'block':'none';
  $('managedTradingStatus').textContent=managedTradingState.toUpperCase();
- $('managedTradingStartBtn').disabled=!(walletReady&&tradingAuthorized&&managedTradingCanStart&&managedTradingState!=='running');
+ $('managedTradingStartBtn').disabled=!(walletReady&&managedTradingAuthorized&&managedTradingCanStart&&managedTradingState!=='running');
  $('managedTradingStopBtn').disabled=!(walletReady&&managedTradingState==='running');
  if(!managedTradingCanStart)$('managedTradingMessage').textContent='The managed execution worker has not passed its final checks yet. START will become available after that setup is complete. STOP prevents new trades and does not liquidate positions.';
  if(managedWallet){$('managedWalletAddress').textContent=short(managedWallet.address);$('managedWalletBtn').textContent='REFRESH QX WALLET BALANCE'}
@@ -319,6 +324,7 @@ async function authorizeTrading(){
   $('revokeBtn').disabled=false;
  }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
  finally{updateAuthorizationControls()}
+ await refreshManagedTradingStatus();
 }
 async function revokeAuthorization(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
