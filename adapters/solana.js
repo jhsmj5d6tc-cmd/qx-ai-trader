@@ -108,7 +108,29 @@ function createSolanaAdapter(options = {}) {
 
   async function inspectTransactionMessage(transaction) {
     const message = transaction && transaction.message;
-    if (!message) throw new Error('SOLANA_TRANSACTION_MESSAGE_MISSING');
+    if (!message) {
+      const legacyInstructions = transaction && transaction.instructions;
+      if (!Array.isArray(legacyInstructions) || legacyInstructions.length > 32) {
+        throw new Error('SOLANA_TRANSACTION_MESSAGE_MISSING');
+      }
+      const instructions = legacyInstructions.map((instruction, index) => {
+        const programId = instruction.programId && instruction.programId.toBase58
+          ? instruction.programId.toBase58() : null;
+        const accounts = (instruction.keys || []).map(meta =>
+          meta.pubkey && meta.pubkey.toBase58 ? meta.pubkey.toBase58() : null);
+        if (!programId || accounts.some(account => !account)) {
+          throw new Error('SOLANA_LEGACY_INSTRUCTION_INVALID');
+        }
+        const dataBase64 = Buffer.from(instruction.data || []).toString('base64');
+        if (dataBase64.length > 4096) throw new Error('SOLANA_INSTRUCTION_DATA_TOO_LARGE');
+        return { index, programId, accounts, dataBase64 };
+      });
+      return {
+        accountKeys: [],
+        instructions,
+        addressLookupTableCount: 0
+      };
+    }
     let lookupAccounts = [];
     const lookups = Array.isArray(message.addressTableLookups) ? message.addressTableLookups : [];
     if (lookups.length > 8) throw new Error('SOLANA_TOO_MANY_ADDRESS_LOOKUP_TABLES');
