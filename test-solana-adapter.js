@@ -74,7 +74,8 @@ async function main() {
     Connection: FakeConnection,
     VersionedTransaction: FakeVersionedTransaction,
     Transaction: FakeTransaction,
-    connection
+    connection,
+    validateTransactionPolicy: async () => ({ allowed: true })
   });
 
   const prepared = await adapter.prepareAndSign({
@@ -92,7 +93,8 @@ async function main() {
     Connection: FakeConnection,
     VersionedTransaction: FakeVersionedTransaction,
     Transaction: FakeLegacyTransaction,
-    connection
+    connection,
+    validateTransactionPolicy: async () => ({ allowed: true })
   });
   const legacyPrepared = await legacyAdapter.prepareAndSign({
     job: { network: 'solana', unsignedTransaction: Buffer.from('legacy transaction fixture bytes').toString('base64') },
@@ -101,6 +103,18 @@ async function main() {
   });
   assert.equal(legacyPrepared.txSignature, signature);
   assert.equal(legacyPrepared.serializedTransaction, Buffer.from('signed-legacy-transaction').toString('base64'));
+
+  const noPolicyAdapter = createSolanaAdapter({
+    env,
+    Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner,
+    Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction,
+    Transaction: FakeTransaction, connection
+  });
+  await assert.rejects(() => noPolicyAdapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
+  }), /SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE/);
 
   const sent = await adapter.broadcast(prepared.serializedTransaction);
   assert.equal(sent.signature, signature);
@@ -137,7 +151,7 @@ async function main() {
 
   assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
 
-  console.log('QX Solana adapter tests: 10 passed');
+  console.log('QX Solana adapter tests: 11 passed');
 }
 
 main().catch(error => {
