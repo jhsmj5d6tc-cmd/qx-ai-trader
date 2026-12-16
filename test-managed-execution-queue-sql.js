@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue-v3.sql'), 'utf8');
 const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 const server = fs.readFileSync(require('node:path').join(__dirname, 'server.js'), 'utf8');
+const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
 
 function main() {
   for (const name of [
@@ -28,6 +29,9 @@ function main() {
   const dryRunRoute = server.slice(dryRunStart, dryRunEnd);
   assert.ok(dryRunRoute.includes('validSolanaAddress(candidate.tokenMint)'));
   assert.ok(dryRunRoute.includes("runInternalAiAnalysis(null, 'solana')"));
+  assert.ok(html.includes('id="managedAiDryRunBtn"'));
+  assert.ok(html.includes("apiUrl('/api/ai/internal-dry-run')"));
+  assert.ok(html.includes('No signing, broadcast, or funds moved.'));
   assert.ok(!dryRunRoute.includes('candidate.tokenAddress'));
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
