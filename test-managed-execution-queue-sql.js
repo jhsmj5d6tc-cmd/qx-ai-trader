@@ -27,6 +27,7 @@ function main() {
   const dryRunEnd = server.indexOf("app.get('/api/wallet/solana/:address'", dryRunStart);
   const dryRunRoute = server.slice(dryRunStart, dryRunEnd);
   assert.ok(dryRunRoute.includes('validSolanaAddress(candidate.tokenMint)'));
+  assert.ok(dryRunRoute.includes("runInternalAiAnalysis(null, 'solana')"));
   assert.ok(!dryRunRoute.includes('candidate.tokenAddress'));
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
