@@ -62,6 +62,9 @@ function createSolanaAdapter(options = {}) {
   // The production worker does not inject one yet, so enabling the env switch alone
   // can never authorize an unreviewed Raydium transaction.
   const validateTransactionPolicy = options.validateTransactionPolicy;
+  if (signingEnabled && typeof validateTransactionPolicy !== 'function') {
+    throw new Error('SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE');
+  }
   const turnkey = new Turnkey({
     apiBaseUrl: 'https://api.turnkey.com',
     apiPublicKey,
