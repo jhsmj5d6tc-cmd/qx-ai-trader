@@ -324,7 +324,15 @@ function loadAdapters({ env = process.env, requireImpl = require, logger = conso
       if (typeof factory !== 'function') {
         throw new Error(`CHAIN_ADAPTER_FACTORY_MISSING_${network.toUpperCase()}`);
       }
-      adapters[network] = factory({ env });
+      const adapterOptions = { env };
+      if (network === 'solana') {
+        const policy = requireImpl('./adapters/raydium-policy');
+        if (!policy || typeof policy.validateRaydiumDevnetTransaction !== 'function') {
+          throw new Error('SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE');
+        }
+        adapterOptions.validateTransactionPolicy = policy.validateRaydiumDevnetTransaction;
+      }
+      adapters[network] = factory(adapterOptions);
       assertAdapter(adapters[network], network);
     } catch (error) {
       logger.error?.(`[QX worker] ${network} adapter unavailable: ${error.message}`);
