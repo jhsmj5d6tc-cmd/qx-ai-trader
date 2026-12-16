@@ -2028,7 +2028,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       return res.status(400).json({ error: 'INVALID_DRY_RUN_CONFIGURATION', message: 'Provide budgetUsd (50-100000), tradeSizeUsd, and riskProfile (low, medium, high).' });
     }
 
-    const analysis = await runInternalAiAnalysis();
+    const analysis = await runInternalAiAnalysis(null, 'solana');
     if (analysis.decision !== 'BUY' || analysis.confidence < 70 || analysis.riskLevel === 'HIGH') {
       return res.json({
         ok: true, decision: analysis.decision, confidence: analysis.confidence,
