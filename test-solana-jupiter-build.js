@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {ComputeBudgetProgram,Keypair,SystemProgram,VersionedTransaction}=require('@solana/web3.js');
+const {AddressLookupTableAccount,ComputeBudgetProgram,Keypair,PublicKey,SystemProgram,VersionedTransaction}=require('@solana/web3.js');
 const {buildNativeSolFeeInstruction}=require('./solana-native-fee');
 const {assembleAndSimulateJupiterBuild,DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS}=require('./solana-jupiter-build');
 let passed=0;
@@ -12,6 +12,51 @@ async function main(){
  let simulationCalls=0,lastSimulated=null;
  const connection={simulateTransaction:async(tx,options)=>{simulationCalls++;lastSimulated=tx;assert.ok(tx instanceof VersionedTransaction);assert.equal(options.replaceRecentBlockhash,true);return{value:{err:null,unitsConsumed:250000}};}};
  await test(async()=>{const result=await assembleAndSimulateJupiterBuild({build:makeBuild(),taker:payer,connection});assert.equal(result.computeUnitLimit,300000);assert.equal(result.simulatedComputeUnits,250000);assert.equal(result.priorityFeeMicroLamports,String(DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS));assert.equal(result.lastValidBlockHeight,123456);assert.ok(VersionedTransaction.deserialize(Buffer.from(result.serializedTransaction,'base64')));assert.equal(simulationCalls,1);},'swap builds are simulated and priority price is capped');
+ await test(async()=>{
+  const lookupKey=Keypair.generate().publicKey;
+  const addresses=[Keypair.generate().publicKey,Keypair.generate().publicKey];
+  const table=new AddressLookupTableAccount({key:lookupKey,state:{
+    deactivationSlot:18446744073709551615n,lastExtendedSlot:0,
+    lastExtendedSlotStartIndex:0,authority:undefined,addresses
+  }});
+  const build=makeBuild();
+  build.addressesByLookupTableAddress={[lookupKey.toBase58()]:addresses.map(x=>x.toBase58())};
+  let lookups=0;
+  const conn={...connection,async getAddressLookupTable(key,config){
+    lookups++;assert.equal(key.toBase58(),lookupKey.toBase58());assert.equal(config.commitment,'confirmed');
+    return {value:table};
+  }};
+  await assembleAndSimulateJupiterBuild({build,taker:payer,connection:conn});
+  assert.equal(lookups,1);
+ },'lookup table addresses are loaded from confirmed on-chain state');
+ await test(async()=>{
+  const lookupKey=Keypair.generate().publicKey;
+  const actual=[Keypair.generate().publicKey];
+  const supplied=Keypair.generate().publicKey;
+  const table=new AddressLookupTableAccount({key:lookupKey,state:{
+    deactivationSlot:18446744073709551615n,lastExtendedSlot:0,
+    lastExtendedSlotStartIndex:0,authority:undefined,addresses:actual
+  }});
+  const build=makeBuild();
+  build.addressesByLookupTableAddress={[lookupKey.toBase58()]:[supplied.toBase58()]};
+  const calls=simulationCalls;
+  const conn={...connection,async getAddressLookupTable(){return {value:table};}};
+  await assert.rejects(assembleAndSimulateJupiterBuild({build,taker:payer,connection:conn}),
+    e=>e.code==='JUPITER_BUILD_LOOKUP_TABLE_CONTENT_MISMATCH');
+  assert.equal(simulationCalls,calls);
+ },'provider lookup-table contents cannot differ from on-chain addresses');
+ await test(async()=>{
+  const lookupKey=Keypair.generate().publicKey;
+  const table=new AddressLookupTableAccount({key:lookupKey,state:{
+    deactivationSlot:123n,lastExtendedSlot:0,
+    lastExtendedSlotStartIndex:0,authority:undefined,addresses:[]
+  }});
+  const build=makeBuild();build.addressesByLookupTableAddress={[lookupKey.toBase58()]:[]};
+  const conn={...connection,async getAddressLookupTable(){return {value:table};}};
+  await assert.rejects(assembleAndSimulateJupiterBuild({build,taker:payer,connection:conn}),
+    e=>e.code==='JUPITER_BUILD_LOOKUP_TABLE_INACTIVE');
+ },'deactivated lookup tables are rejected');
+
  await test(async()=>{const result=await assembleAndSimulateJupiterBuild({build:makeBuild(),taker:payer,connection,maxComputeUnitPriceMicroLamports:500000});assert.equal(result.priorityFeeMicroLamports,'250000');},'provider priority price below cap is preserved');
  await test(async()=>{const fee=buildNativeSolFeeInstruction({taker:payer,feeWallet,baseAmountLamports:'1000000000'});await assembleAndSimulateJupiterBuild({build:makeBuild(),taker:payer,connection,nativeFee:fee,feePlacement:'before_swap'});const keys=lastSimulated.message.staticAccountKeys;const ix=lastSimulated.message.compiledInstructions[2];assert.equal(keys[ix.programIdIndex].toBase58(),SystemProgram.programId.toBase58());assert.equal(ix.accountKeyIndexes[0],0);assert.equal(ix.accountKeyIndexes[1],keys.findIndex(k=>k.toBase58()===feeWallet));assert.equal(ix.data.readBigUInt64LE(4),5000000n);},'native fee instruction is included before a SOL-input swap');
  await test(async()=>{const fee=buildNativeSolFeeInstruction({taker:payer,feeWallet,baseAmountLamports:'1000000000'});await assembleAndSimulateJupiterBuild({build:makeBuild(),taker:payer,connection,nativeFee:fee,feePlacement:'after_swap'});const keys=lastSimulated.message.staticAccountKeys;const ix=lastSimulated.message.compiledInstructions[3];assert.equal(keys[ix.programIdIndex].toBase58(),SystemProgram.programId.toBase58());},'native fee instruction is included after a SOL-output swap');
