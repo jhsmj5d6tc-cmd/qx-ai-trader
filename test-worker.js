@@ -6,7 +6,8 @@ const crypto = require('node:crypto');
 const {
   createWorker,
   encryptAesGcm,
-  decryptAesGcm
+  decryptAesGcm,
+  loadAdapters
 } = require('./worker');
 
 let passed = 0;
@@ -51,6 +52,35 @@ function makeAdapter(overrides = {}) {
 
 async function main() {
   const key = crypto.randomBytes(32);
+
+  // Adapter loading must call the factory, not pass the module object to the worker.
+  let factoryCalled = false;
+  const loadedAdapters = loadAdapters({
+    env: { QX_SOLANA_EXECUTION_ENABLED: 'true' },
+    requireImpl: path => {
+      assert.equal(path, './adapters/solana');
+      return {
+        createSolanaAdapter: ({ env }) => {
+          factoryCalled = env.QX_SOLANA_EXECUTION_ENABLED === 'true';
+          return makeAdapter();
+        }
+      };
+    },
+    logger: { error() {} }
+  });
+  test(factoryCalled, 'Enabled chain adapter factory must be invoked');
+  test(
+    typeof loadedAdapters.solana?.prepareAndSign === 'function' &&
+    typeof loadedAdapters.solana?.broadcast === 'function' &&
+    typeof loadedAdapters.solana?.confirm === 'function',
+    'Loaded adapter must expose executable worker methods'
+  );
+  test(
+    Object.keys(loadAdapters({ env: {}, requireImpl: () => {
+      throw new Error('Disabled adapters must not load');
+    }, logger: { error() {} } })).length === 0,
+    'Disabled adapters must not be loaded'
+  );
 
   // 1. Encryption and decryption
   const encrypted = encryptAesGcm('session-secret-test', key, '1');
