@@ -29,7 +29,10 @@ function buildSolanaWalletCreateParams(ownerWallet) {
 function extractSolanaWalletCreateResult(response, expectedOrganizationId) {
   // @turnkey/sdk-server normalizes the completed activity to { walletId, addresses }.
   // The lower-level Turnkey HTTP client returns { activity: { result: ... } }.
-  const activity = response && response.activity;
+  let activity = response && response.activity;
+  if (activity && activity.result && activity.result.activity) {
+    activity = activity.result.activity;
+  }
   if (activity) {
     if (activity.status !== 'ACTIVITY_STATUS_COMPLETED' ||
         activity.type !== 'ACTIVITY_TYPE_CREATE_WALLET') {
