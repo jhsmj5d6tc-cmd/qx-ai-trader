@@ -104,3 +104,13 @@ Turnkey's official Jupiter integration describes policy-checked signing of unsig
 ## Updated funding UX decision (2026-12-16)
 
 The user explicitly rejected a visible/manual deposit-address workflow. Funding is an in-app Phantom transfer: connect Phantom, fetch its SOL balance, let the user choose the SOL amount, construct a transfer to the user's internally bound QX trading-wallet public key, request the Phantom signature, confirm the transaction on Solana, refresh balances, then return to the dashboard. The destination public key is required on-chain but must not be presented as a copy/paste deposit address or QR. Validate the amount against confirmed balance minus a network-fee reserve; bind the transfer destination to the authenticated user's active QX wallet on the server; verify the finalized transaction's sender, recipient, and lamports before crediting the QX trading balance. A wallet connection alone is not transfer consent; each funding transfer requires an explicit Phantom signature.
+
+
+## Funding and withdrawal fee policy (2026-12-16)
+
+- Incoming Phantom-to-QX trading-wallet funding carries **no QX deposit fee**. The sender still pays the normal Solana network transaction fee in Phantom; do not describe network fees as free.
+- Outgoing QX trading-wallet-to-user withdrawals carry a **fixed USD 1.00 QX withdrawal fee per withdrawal**. This is separate from the 0.50% trading fee and is not charged on deposits.
+- Because the transfer is on Solana, quote the USD 1.00 fee as its SOL equivalent using a trusted, timestamped SOL/USD price immediately before confirmation. Round the fee up to the next lamport so QX does not under-collect. Show the gross withdrawal amount, USD 1.00 fee and its SOL equivalent, estimated network fee (separate), and exact net SOL received before the user confirms.
+- The withdrawal quote must expire quickly (target 30 seconds), be bound to the user, wallet, destination, gross amount, fee amount, and quote ID, and be revalidated server-side before signing. If the price source is unavailable, stale, or inconsistent, fail closed and do not submit.
+- The QX fee destination must be a configured, audited company fee wallet, never a browser-supplied address. Record the gross amount, fee, network fee, net amount, quote/source/time, signature, and finality. Do not deduct the fee twice on retries.
+- The user explicitly confirms each withdrawal. The strategy worker cannot initiate withdrawals. If the withdrawal amount cannot cover the USD 1.00 fee plus network costs and any required reserve, reject it with a clear explanation.
