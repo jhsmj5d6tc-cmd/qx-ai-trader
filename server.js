@@ -609,7 +609,7 @@ app.get('/api/execution/deposit', requireWalletSession, async (req, res) => {
       p_network: 'solana'
     });
     if (!session || session.active !== true || !isSolanaAddress(session.walletAddress)) {
-      return res.status(404).json({ error: 'TURNKEY_DEPOSIT_WALLET_NOT_READY', message: 'Authorize autonomous trading to provision your dedicated QX deposit wallet.' });
+      return res.status(404).json({ error: 'TURNKEY_DEPOSIT_WALLET_NOT_READY', message: 'Connect and authenticate your Solana wallet to provision your dedicated QX deposit wallet.' });
     }
     const balance = await rpcRequest(SOLANA_RPC_URL, 'getBalance', [
       session.walletAddress, { commitment: 'confirmed' }
