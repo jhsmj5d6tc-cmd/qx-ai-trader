@@ -277,3 +277,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Added a website `RUN AI DRY-RUN` control in the QX wallet panel. It runs one Solana-only AI assessment and may save a simulated intent to the dry-run ledger; it never builds, signs, broadcasts, or moves funds. This is separate from START/STOP and remains available for pipeline testing while live readiness gates are false.
 
 - START and enqueue additionally call the database worker-health RPC. The worker writes a heartbeat only after loading a valid Solana adapter and before claiming jobs; the heartbeat expires after 60 seconds. The worker reconciler handles one pending transaction per loop so a long reconciliation batch cannot starve health updates.
+
+- Added `docs/RENDER_WORKER_SETUP.md` with the dedicated worker command, required secret names, activation gates, and graceful-shutdown behavior. The `npm run worker` script is available for a separate Render Background Worker. The service has not been created or deployed.
