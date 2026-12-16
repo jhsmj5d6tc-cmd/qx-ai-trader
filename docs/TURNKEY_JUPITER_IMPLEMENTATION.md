@@ -269,3 +269,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - No strategy loop is yet allowed to create jobs autonomously. The website enqueue API is a gated server-side entry point; it is not the AI strategy or a production worker.
 
 - Queue v3 returns the job's token mint, side, and raw amount to the reconciler. The Solana adapter verifies the owner's pre/post token balances from the finalized transaction, and the database updates the position ledger only when the token delta matches the expected buy/sell direction and amount.
+
+- Each queued job stores the exact authorization renewal timestamp that created it. If the user renews authorization before an unbroadcast job is claimed or reaches the broadcast marker, that stale job is failed and its reservation released; a new authorization does not silently revive old orders.
