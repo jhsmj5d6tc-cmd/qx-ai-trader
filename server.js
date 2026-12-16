@@ -2425,7 +2425,8 @@ async function refreshPaperAccountMarks(req) {
     for (const [asset, quote] of quotes) if (quote) marks[asset] = quote.priceUsd;
     paperTrading.updateMarks(loaded.state, marks);
     if (await savePaperAccount(req, loaded.version, loaded.state)) {
-      return { ...paperTrading.snapshot(loaded.state), version: loaded.version + 1,
+      return { ...paperTrading.snapshot(loaded.state), stopReason: loaded.state.stopReason || null,
+        version: loaded.version + 1,
         totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
     }
   }
@@ -2441,7 +2442,8 @@ async function getPaperDashboardSnapshot(req) {
   if (current && (current.promise || Date.now() - current.at < 5000)) {
     if (current.promise) return current.promise;
     const loaded = await loadPaperAccount(req);
-    return { ...paperTrading.snapshot(loaded.state), version: loaded.version,
+    return { ...paperTrading.snapshot(loaded.state), stopReason: loaded.state.stopReason || null,
+      version: loaded.version,
       totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
   }
   const entry = { at: Date.now(), promise: null };
