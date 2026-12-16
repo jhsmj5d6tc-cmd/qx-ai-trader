@@ -260,7 +260,7 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 
 - The queue v2 migration also replaces the trading-authorization revoke RPC for Solana: revoking authorization changes the managed control state to STOPPED, cancels queued and unbroadcast jobs, and releases their budget reservations. A transaction already past the broadcast marker remains in reconciliation and is never silently retried.
 
-- Website START and trade enqueue now share a multi-flag readiness gate: `QX_MANAGED_EXECUTION_SCHEMA_READY`, `QX_MANAGED_EXECUTION_WORKER_READY`, `QX_MANAGED_TRADING_CONTROL_ENABLED`, `QX_MANAGED_TRADE_ENQUEUE_ENABLED`, `QX_SOLANA_EXECUTION_ENABLED`, and `SOLANA_QX_FEE_SETTLEMENT_READY` must all be explicitly set to `true`. None are enabled by this code change. This prevents a partially configured API or worker from exposing a START control.
+- Website START and trade enqueue now share a multi-flag readiness gate: `QX_MANAGED_EXECUTION_SCHEMA_READY`, `QX_MANAGED_EXECUTION_WORKER_READY`, `QX_MANAGED_TRADING_CONTROL_ENABLED`, `QX_MANAGED_TRADE_ENQUEUE_ENABLED`, `QX_SOLANA_EXECUTION_ENABLED`, and `SOLANA_QX_FEE_SETTLEMENT_READY`, `QX_MANAGED_PORTFOLIO_RISK_READY`, and `QX_MANAGED_STRATEGY_READY` must all be explicitly set to `true`. None are enabled by this code change. This prevents a partially configured API or worker from exposing a START control.
 
 ## Remaining portfolio-risk work before any live activation
 
