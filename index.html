@@ -213,7 +213,12 @@ async function refreshManagedTradingStatus(){
   managedTradingCanStart=j.canStart===true;
   managedTradingAuthorized=auth.authorized===true;
   if(!managedTradingAuthorized)$('managedTradingMessage').textContent='Authorize your trading limits before starting the bot.';
-  else if(!managedTradingCanStart)$('managedTradingMessage').textContent='Execution worker setup is not complete. The bot cannot start yet.';
+  else if(!managedTradingCanStart){
+   const blockers=Array.isArray(j.readiness)?j.readiness:[];
+   $('managedTradingMessage').textContent=blockers.length
+    ?'NOT READY · '+blockers.join(' · ')
+    :'Execution worker setup is not complete. The bot cannot start yet.';
+  }
   updateManagedWalletPanel();
  }catch(e){managedTradingCanStart=false;managedTradingAuthorized=false;$('managedTradingMessage').textContent=e.message;updateManagedWalletPanel()}
 }
@@ -229,7 +234,7 @@ async function setManagedTradingState(state){
    body:JSON.stringify({state})
   });
   const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(j.message||j.error||'Could not update bot status');
+  if(!r.ok)throw Error(j.message||(Array.isArray(j.readiness)&&j.readiness.length?'NOT READY · '+j.readiness.join(' · '):j.error)||'Could not update bot status');
   managedTradingState=j.state==='running'?'running':'stopped';
   message.textContent=managedTradingState==='running'?'BOT STARTED · New managed trades may be queued.':'BOT STOPPED · No new trades will be started. Existing positions are unchanged.';
  }catch(e){message.textContent=e.message}
