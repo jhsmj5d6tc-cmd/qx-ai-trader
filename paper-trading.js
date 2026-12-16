@@ -78,6 +78,8 @@ function snapshot(account, marks = {}) {
       exitSignal: mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
   });
   const equityUsd = equity(account, marks);
+  const dailyPnlUsd = round(equityUsd - account.dayStartEquityUsd);
+  const dailyLossPaused = account.maxDailyLossUsd > 0 && dailyPnlUsd <= -account.maxDailyLossUsd;
   return {
     mode: 'PAPER', status: account.status, stopReason: account.stopReason || null, wallet: account.wallet,
     virtualStartingBalanceUsd: account.startingBalanceUsd, cashUsd: round(account.cashUsd),
@@ -86,7 +88,7 @@ function snapshot(account, marks = {}) {
     totalPnlUsd: round(account.realizedPnlUsd + positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),
     feesPaidUsd: round(account.feesPaidUsd), dailyLossLimitUsd: account.maxDailyLossUsd,
     dayStartEquityUsd: account.dayStartEquityUsd,
-    dailyPnlUsd: round(equityUsd - account.dayStartEquityUsd),
+    dailyPnlUsd, dailyLossPaused,
     maxTradeUsd: account.maxTradeUsd, maxOpenPositions: account.maxOpenPositions,
     stopLossPct: account.stopLossPct, takeProfitPct: account.takeProfitPct,
     realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
