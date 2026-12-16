@@ -106,8 +106,22 @@ function createSolanaAdapter(options = {}) {
       : null;
   }
 
+  async function assertRecentBlockhash(transaction, message) {
+    const recentBlockhash = message && message.recentBlockhash
+      ? message.recentBlockhash : transaction && transaction.recentBlockhash;
+    if (typeof recentBlockhash !== 'string' || !recentBlockhash.trim()) {
+      throw new Error('SOLANA_RECENT_BLOCKHASH_MISSING');
+    }
+    if (typeof connection.isBlockhashValid !== 'function') {
+      throw new Error('SOLANA_BLOCKHASH_VALIDATION_UNAVAILABLE');
+    }
+    const result = await connection.isBlockhashValid(recentBlockhash, commitment);
+    if (!result || result.value !== true) throw new Error('SOLANA_RECENT_BLOCKHASH_EXPIRED');
+  }
+
   async function inspectTransactionMessage(transaction) {
     const message = transaction && transaction.message;
+    await assertRecentBlockhash(transaction, message);
     if (!message) {
       const legacyInstructions = transaction && transaction.instructions;
       if (!Array.isArray(legacyInstructions) || legacyInstructions.length > 32) {
@@ -166,6 +180,9 @@ function createSolanaAdapter(options = {}) {
       };
     });
     if (!keys.length || keys.length > 128) throw new Error('SOLANA_RESOLVED_ACCOUNT_KEY_COUNT_INVALID');
+    if (keys[0].signer !== true || keys[0].writable !== true) {
+      throw new Error('SOLANA_FEE_PAYER_PRIVILEGES_INVALID');
+    }
 
     if (!Array.isArray(message.compiledInstructions) || message.compiledInstructions.length === 0) {
       throw new Error('SOLANA_TRANSACTION_INSTRUCTIONS_MISSING');
