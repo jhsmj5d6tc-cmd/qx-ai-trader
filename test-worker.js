@@ -104,9 +104,16 @@ async function main() {
 
   test(calls.length === 0, 'No job claim without adapters');
 
-  // 4. One adapter only: worker must not claim jobs
+  // 4. One configured adapter may claim only jobs for that network.
+  const partialCalls = [];
+  const partialRpc = {
+    call: async (name, args) => {
+      partialCalls.push({ name, args });
+      return [];
+    }
+  };
   const partialWorker = createWorker({
-    rpc: idleRpc,
+    rpc: partialRpc,
     adapters: {
       solana: makeAdapter()
     },
@@ -118,10 +125,11 @@ async function main() {
 
   const partialResult = await partialWorker.runOnce();
 
-  test(
-    partialResult.status === 'idle_waiting_for_both_chain_adapters',
-    'One adapter must not enable execution'
-  );
+  test(partialResult.status === 'idle', 'Configured Solana adapter may poll its own queue');
+  test(partialCalls.length === 1 && partialCalls[0].name === 'qx_execution_job_claim',
+    'Worker must claim after one adapter is configured');
+  test(JSON.stringify(partialCalls[0].args.p_networks) === JSON.stringify(['solana']),
+    'Worker claim must be scoped to configured networks');
 
   // 5. Rejected broadcast marker: broadcast must never happen
   const markerCalls = [];
