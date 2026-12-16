@@ -6,6 +6,7 @@ const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-mana
 const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 const server = fs.readFileSync(require('node:path').join(__dirname, 'server.js'), 'utf8');
 const html = fs.readFileSync(require('node:path').join(__dirname, 'index.html'), 'utf8');
+const packageJson = JSON.parse(fs.readFileSync(require('node:path').join(__dirname, 'package.json'), 'utf8'));
 
 
 function main() {
@@ -75,6 +76,7 @@ function main() {
   assert.ok(sql.includes('function public.qx_execution_worker_health()'), 'worker health RPC is defined');
   assert.ok(sql.includes("last_seen_at>pg_catalog.now()-interval '60 seconds'"), 'worker readiness expires without fresh heartbeats');
   assert.ok(server.includes("supabaseRpc('qx_execution_worker_health'"), 'website START requires live worker health');
+  assert.equal(packageJson.scripts.worker, 'node worker.js');
   assert.ok(server.includes("parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd')"), 'daily loss limit is validated as a positive USD amount');
   assert.ok(server.includes('Maximum daily loss USD: \u0024{c.maxDailyLossUsd.toFixed(2)}'), 'daily loss limit is included in the wallet-signed authorization terms');
   assert.ok(server.includes('p_max_daily_loss_usd: c.maxDailyLossUsd'), 'signed daily loss limit is persisted to the authorization record');
