@@ -74,6 +74,9 @@ function main() {
   assert.ok(server.includes("parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd')"), 'daily loss limit is validated as a positive USD amount');
   assert.ok(server.includes('Maximum daily loss USD: \u0024{c.maxDailyLossUsd.toFixed(2)}'), 'daily loss limit is included in the wallet-signed authorization terms');
   assert.ok(server.includes('p_max_daily_loss_usd: c.maxDailyLossUsd'), 'signed daily loss limit is persisted to the authorization record');
+  assert.ok(server.includes("process.env.QX_PAPER_AI_FILTER_ENABLED === 'true'"), 'AI paper filtering is opt-in and cannot affect live execution');
+  assert.ok(server.includes('selectAiApprovedPaperCandidates(candidates, ai, 75)'), 'automated paper buys require the AI confidence and risk gate');
+
 
 
   assert.ok(sql.includes('qx_execution_positions'));
