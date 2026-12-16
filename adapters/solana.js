@@ -31,6 +31,46 @@ function validUnsignedAmount(value) {
     BigInt(value) <= 18446744073709551615n;
 }
 
+function tokenBalanceRaw(entries, owner, mint) {
+  if (!Array.isArray(entries)) fail('MANAGED_SOLANA_TOKEN_BALANCE_PROOF_MISSING');
+  let total = 0n;
+  for (const entry of entries) {
+    if (entry.owner !== owner || entry.mint !== mint) continue;
+    const amount = entry.uiTokenAmount && entry.uiTokenAmount.amount;
+    if (typeof amount !== 'string' || !/^[0-9]{1,40}$/.test(amount)) {
+      fail('MANAGED_SOLANA_TOKEN_BALANCE_PROOF_INVALID');
+    }
+    total += BigInt(amount);
+  }
+  return total;
+}
+
+function extractPositionChange(transaction, metadata) {
+  if (!transaction || !transaction.meta || !metadata ||
+      !['buy','sell'].includes(metadata.side) ||
+      typeof metadata.walletAddress !== 'string' ||
+      typeof metadata.tokenMint !== 'string' ||
+      !validUnsignedAmount(metadata.amountRaw)) {
+    fail('MANAGED_SOLANA_POSITION_PROOF_INPUT_INVALID');
+  }
+  const pre = tokenBalanceRaw(transaction.meta.preTokenBalances,
+    metadata.walletAddress, metadata.tokenMint);
+  const post = tokenBalanceRaw(transaction.meta.postTokenBalances,
+    metadata.walletAddress, metadata.tokenMint);
+  const delta = post - pre;
+  if (metadata.side === 'buy' && delta <= 0n) fail('MANAGED_SOLANA_BUY_TOKEN_DELTA_INVALID');
+  if (metadata.side === 'sell' && (delta >= 0n || -delta !== BigInt(metadata.amountRaw))) {
+    fail('MANAGED_SOLANA_SELL_TOKEN_DELTA_INVALID');
+  }
+  return {
+    tokenMint: metadata.tokenMint,
+    side: metadata.side,
+    preBalanceRaw: pre.toString(),
+    deltaRaw: delta.toString(),
+    balanceRaw: post.toString()
+  };
+}
+
 function encodeBase58(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) fail('MANAGED_SOLANA_SIGNATURE_INVALID');
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -248,6 +288,7 @@ function createSolanaManagedAdapter({
       return { verified: false, signature, status: 'unknown', receipt: { reason: 'MANAGED_SOLANA_CONFIRM_METADATA_MISSING' } };
     }
     try {
+      const positionChange = extractPositionChange(confirmation.transaction, metadata);
       const settlement = verifyNativeSolFeeSettlement({
         transaction: confirmation.transaction,
         feeWallet: metadata.feeWallet,
@@ -267,8 +308,8 @@ function createSolanaManagedAdapter({
         feePayer: settlement.feePayer
       };
       return {
-        verified: true, signature, status: 'finalized', feeSettlement,
-        receipt: { feeSettled: true, feeSettlement, finalized: true }
+        verified: true, signature, status: 'finalized', feeSettlement, positionChange,
+        receipt: { feeSettled: true, feeSettlement, positionChange, finalized: true }
       };
     } catch (error) {
       return {
