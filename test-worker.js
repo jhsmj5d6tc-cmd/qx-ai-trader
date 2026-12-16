@@ -284,7 +284,11 @@ async function main() {
       return {
         serializedTransaction: 'managed-signed-transaction-bytes',
         txSignature: 'managed-signature-1234567890',
-        metadata: { feeBps: 50, feeAmountLamports: '5000' }
+        metadata: {
+          feeBps: 50, feeAmountLamports: '5000',
+          feeWallet: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+          feePayer: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh'
+        }
       };
     },
     broadcast: async () => ({ signature: 'managed-signature-1234567890' }),
