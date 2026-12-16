@@ -412,12 +412,18 @@ async function main() {
     workerHeartbeatEnabled: true
   });
 
-  const shutdown = async () => { await worker.stop(); process.exit(0); };
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void worker.stop();
+    console.log('[QX worker] shutdown requested; finishing the in-flight operation');
+  };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 
   console.log(`[QX worker] started ${worker.workerId}`);
-  while (true) {
+  while (!shuttingDown) {
     try {
       await worker.reconcileOnce();
       const result = await worker.runOnce();
