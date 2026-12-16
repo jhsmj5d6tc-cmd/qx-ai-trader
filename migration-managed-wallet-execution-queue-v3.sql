@@ -249,6 +249,14 @@ begin
     where a.network='solana' and a.wallet=p_owner_wallet and a.status='active'
       and a.updated_at>pg_catalog.now()-interval '120 minutes' for update;
   if not found then raise exception 'TRADING_AUTHORIZATION_MISSING_OR_EXPIRED'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_owner_wallet || ':' || p_token_mint,0)
+  );
+  if exists(select 1 from private.qx_execution_jobs j
+    where j.owner_wallet=p_owner_wallet and j.job_data->>'tokenMint'=p_token_mint
+      and j.status in ('queued','processing','submitted','needs_reconciliation')) then
+    raise exception 'MANAGED_EXECUTION_POSITION_BUSY';
+  end if;
   if p_notional_usd>v_auth.max_trade_usd or p_notional_usd>v_auth.budget_usd
      or p_slippage_bps>v_auth.max_slippage_bps then
     raise exception 'MANAGED_EXECUTION_LIMIT_EXCEEDED';
