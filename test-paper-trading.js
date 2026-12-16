@@ -145,6 +145,7 @@ test(() => {
     notionalUsd:10, slippageBps:0, idempotencyKey:key(18) }, now);
   const marked = updateMarks(a, { 'TOKEN-DAILY-LOSS':7.9 }, now);
   assert.ok(marked.dailyPnlUsd <= -2);
+  assert.equal(marked.dailyLossPaused, true);
   assert.throws(() => placeOrder(a, { asset:'TOKEN-NEW-AFTER-LOSS', side:'buy',
     referencePriceUsd:1, notionalUsd:5, slippageBps:0, idempotencyKey:key(19) }, now),
     e => e.code === 'DAILY_LOSS_LIMIT_REACHED');
