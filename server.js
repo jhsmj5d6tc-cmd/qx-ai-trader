@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
 const paperTrading = require('./paper-trading');
 const { startWorker } = require('./worker');
+const { buildRaydiumDevnetSwap } = require('./adapters/raydium-devnet');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -652,6 +653,43 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
       error: 'EXECUTION_WALLET_PROVISIONING_FAILED',
       message: 'No trading was started. Check Turnkey permissions and execution-session storage, then retry.'
     });
+  }
+});
+
+// Builds an unsigned Raydium Devnet swap for the user's isolated Turnkey wallet.
+app.post('/api/execution/solana/devnet/build', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  if (process.env.QX_SOLANA_CLUSTER !== 'devnet' ||
+      process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'DEVNET_EXECUTION_NOT_CONFIGURED' });
+  }
+  try {
+    const userId = executionUserId(req.walletSession);
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (!session || session.active !== true || !isSolanaAddress(session.walletAddress)) {
+      return res.status(409).json({ error: 'ACTIVE_TURNKEY_EXECUTION_WALLET_REQUIRED' });
+    }
+    const result = await buildRaydiumDevnetSwap({
+      wallet: session.walletAddress,
+      inputMint: req.body && req.body.inputMint,
+      outputMint: req.body && req.body.outputMint,
+      amount: req.body && req.body.amount,
+      slippageBps: req.body && req.body.slippageBps
+    });
+    return res.json({ ...result, signingEnabled: false,
+      message: 'Unsigned Devnet transaction only. It is not queued, signed, or broadcast.' });
+  } catch (error) {
+    const known = new Set([
+      'INVALID_WALLET', 'INVALID_INPUT_MINT', 'INVALID_OUTPUT_MINT',
+      'INVALID_AMOUNT', 'IDENTICAL_SWAP_MINTS', 'INVALID_SLIPPAGE',
+      'RAYDIUM_QUOTE_INTENT_MISMATCH', 'RAYDIUM_TRANSACTION_COUNT_UNSUPPORTED',
+      'INVALID_RAYDIUM_TRANSACTION', 'RAYDIUM_FEE_PAYER_MISMATCH'
+    ]);
+    const status = known.has(error.message) ? 400 : 502;
+    console.error('Raydium Devnet build failed:', error.message);
+    return res.status(status).json({ error: error.message || 'RAYDIUM_DEVNET_BUILD_FAILED' });
   }
 });
 
