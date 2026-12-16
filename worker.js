@@ -311,34 +311,64 @@ function loadAdapters({ env = process.env, requireImpl = require, logger = conso
   return adapters;
 }
 
-async function main() {
+function createWorkerFromEnv(env = process.env, logger = console) {
   const rpc = new SupabaseRpc({
     url: requiredEnv('SUPABASE_URL'),
     serviceRoleKey: requiredEnv('SUPABASE_SERVICE_ROLE_KEY')
   });
-  const encryptionKeys = {
-    '1': decodeKey('QX_SESSION_ENCRYPTION_KEY_V1')
-  };
+  const encryptionKeys = { '1': decodeKey('QX_SESSION_ENCRYPTION_KEY_V1') };
   const txEncryptionKey = decodeKey('QX_TX_ENCRYPTION_KEY_V1');
-  const worker = createWorker({ rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey });
+  return createWorker({ rpc, adapters: loadAdapters({ env, logger }), encryptionKeys, txEncryptionKey, logger });
+}
 
-  const shutdown = async () => { await worker.stop(); process.exit(0); };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+function startWorker({ env = process.env, logger = console, pollIntervalMs = POLL_INTERVAL_MS } = {}) {
+  const worker = createWorkerFromEnv(env, logger);
+  let timer = null;
+  let stopped = false;
+  let running = false;
 
-  console.log(`[QX worker] started ${worker.workerId}`);
-  while (true) {
+  async function tick() {
+    if (stopped || running) return;
+    running = true;
     try {
       await worker.reconcileOnce();
       const result = await worker.runOnce();
       if (result.status === 'idle' || result.status.startsWith('idle_')) {
-        await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
+        timer = setTimeout(tick, pollIntervalMs);
+      } else {
+        timer = setImmediate(tick);
       }
     } catch (error) {
-      console.error('[QX worker] loop error', error.message);
-      await new Promise(resolve => setTimeout(resolve, Math.max(POLL_INTERVAL_MS, 2500)));
+      logger.error?.('[QX worker] loop error', error.message);
+      timer = setTimeout(tick, Math.max(pollIntervalMs, 2500));
+    } finally {
+      running = false;
     }
   }
+
+  logger.log?.(`[QX worker] started ${worker.workerId}`);
+  tick();
+  return {
+    workerId: worker.workerId,
+    async stop() {
+      stopped = true;
+      if (timer) {
+        clearTimeout(timer);
+        clearImmediate(timer);
+      }
+      await worker.stop();
+    }
+  };
+}
+
+async function main() {
+  const worker = startWorker();
+  const shutdown = async () => {
+    await worker.stop();
+    process.exit(0);
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 if (require.main === module) {
@@ -348,4 +378,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SupabaseRpc, createWorker, encryptAesGcm, decryptAesGcm, assertAdapter, loadAdapters };
+module.exports = { SupabaseRpc, createWorker, createWorkerFromEnv, startWorker, encryptAesGcm, decryptAesGcm, assertAdapter, loadAdapters };
