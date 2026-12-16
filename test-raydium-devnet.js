@@ -51,6 +51,22 @@ async function main() {
     wallet, inputMint, outputMint, amount: '1000000', slippageBps: 500
   }, { fetch, VersionedTransaction: FakeVersionedTransaction }), /INVALID_SLIPPAGE/);
 
+  const badQuoteFetch = async (url, options) => {
+    if (url.includes('/compute/')) return { ok: true, json: async () => ({
+      success: true, data: {
+        inputMint, outputMint, inputAmount: '1000000',
+        outputAmount: '2000000', otherAmountThreshold: '2500000',
+        slippageBps: 100, priceImpactPct: 0.001,
+        routePlan: [{ poolId: 'pool', inputMint, outputMint }]
+      }
+    }) };
+    return fetch(url, options);
+  };
+  await assert.rejects(() => buildRaydiumDevnetSwap({
+    wallet, inputMint, outputMint, amount: '1000000', slippageBps: 100
+  }, { fetch: badQuoteFetch, VersionedTransaction: FakeVersionedTransaction }),
+  /RAYDIUM_QUOTE_INTENT_MISMATCH/);
+
   const badFeePayer = class {
     static deserialize() {
       return { message: { staticAccountKeys: [{ toBase58: () => '11111111111111111111111111111112' }] } };
