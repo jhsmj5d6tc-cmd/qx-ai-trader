@@ -111,8 +111,9 @@ function assertAdapter(adapter, network) {
   }
 }
 
-function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, managedWalletResolver = null, workerId = WORKER_ID, logger = console }) {
+function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, managedWalletResolver = null, workerId = WORKER_ID, logger = console, workerHeartbeatEnabled = false }) {
   let stopping = false;
+  let lastWorkerHeartbeatAt = 0;
 
   function keyForSession(session) {
     const key = encryptionKeys[String(session.encryption_key_version)];
@@ -280,6 +281,15 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
     if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
+    if (workerHeartbeatEnabled &&
+        (!lastWorkerHeartbeatAt || Date.now() - lastWorkerHeartbeatAt >= 15000)) {
+      const heartbeat = await rpc.call('qx_execution_worker_heartbeat', {
+        p_worker_id: workerId,
+        p_networks: readyNetworks
+      });
+      if (heartbeat !== true) throw new Error('EXECUTION_WORKER_HEARTBEAT_FAILED');
+      lastWorkerHeartbeatAt = Date.now();
+    }
 
     const claimed = await rpc.call('qx_execution_job_claim', {
       p_worker_id: workerId,
@@ -398,7 +408,8 @@ async function main() {
   }
 
   const worker = createWorker({
-    rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey, managedWalletResolver
+    rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey, managedWalletResolver,
+    workerHeartbeatEnabled: true
   });
 
   const shutdown = async () => { await worker.stop(); process.exit(0); };
