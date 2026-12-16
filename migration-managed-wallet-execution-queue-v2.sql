@@ -100,8 +100,9 @@ grant execute on function public.qx_managed_wallet_trading_get_state(text) to se
 create or replace function public.qx_managed_wallet_trading_set_state(p_owner_wallet text,p_state text)
 returns jsonb language plpgsql security definer set search_path=''
 as $function$
-declare v_auth private.qx_trading_authorizations%rowtype;
-declare v_row private.qx_managed_wallet_trading_controls%rowtype;
+declare
+  v_auth private.qx_trading_authorizations%rowtype;
+  v_row private.qx_managed_wallet_trading_controls%rowtype;
 begin
   if p_owner_wallet is null or p_owner_wallet !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
      or p_state is null or p_state not in ('running','stopped') then
@@ -351,9 +352,9 @@ create or replace function public.qx_execution_job_finish(
   p_failure_code text default null,p_result jsonb default '{}'::jsonb
 ) returns jsonb language plpgsql security definer set search_path=''
 as $function$
-declare v_job private.qx_execution_jobs%rowtype;
-declare v_reservation private.qx_execution_budget_reservations%rowtype;
-declare v_actual numeric(20,8);
+declare
+  v_job private.qx_execution_jobs%rowtype;
+  v_actual numeric(20,8);
 begin
   if p_status is null or p_status not in ('submitted','confirmed','failed')
      or p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
@@ -462,8 +463,9 @@ create or replace function public.qx_execution_job_reconcile(
   p_result jsonb default '{}'::jsonb
 ) returns boolean language plpgsql security definer set search_path=''
 as $function$
-declare v_job private.qx_execution_jobs%rowtype;
-declare v_actual numeric(20,8);
+declare
+  v_job private.qx_execution_jobs%rowtype;
+  v_actual numeric(20,8);
 begin
   if p_job_id is null or p_worker_id is null
      or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
