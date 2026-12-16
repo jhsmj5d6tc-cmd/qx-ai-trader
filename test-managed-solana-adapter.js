@@ -115,6 +115,7 @@ async function main() {
     async getAccountInfo() {
       return { owner: new PublicKey(tokenProgram) };
     },
+    async getSlot() { return 5000; },
     async simulateTransaction() {
       return { value: { err: null, unitsConsumed: 100000 } };
     },
@@ -145,7 +146,21 @@ async function main() {
     feeWallet,
     connection,
     fetchImpl: async url => {
-      fetchedUrl = String(url);
+      const requested = String(url);
+      if (requested.includes('/price/v3?')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              [wsolMint]: {
+                usdPrice: 150, decimals: 9, blockId: 4990,
+                createdAt: new Date().toISOString()
+              }
+            };
+          }
+        };
+      }
+      fetchedUrl = requested;
       return { ok: true, async json() { return buildResponse(); } };
     }
   });
@@ -159,7 +174,8 @@ async function main() {
   const prepared = await adapter.prepareAndSign({
     job: {
       ownerWallet, network: 'solana', executionMode: 'managed_wallet',
-      platformFeeBps: 50, side: 'buy', tokenMint, amountRaw: amount, slippageBps: 50
+      platformFeeBps: 50, side: 'buy', tokenMint, amountRaw: amount, slippageBps: 50,
+      maxTradeUsd: '100', budgetUsd: '500'
     },
     managedWallet: { ownerWallet, address: managedAddress },
     signer
