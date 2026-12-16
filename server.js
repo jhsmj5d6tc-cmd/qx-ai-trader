@@ -804,6 +804,8 @@ function validateTradingAuthorizationInput(body) {
   const riskProfile = body && body.riskProfile;
   if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) fail('INVALID_RISK_PROFILE', 'Risk profile must be low, medium, or high.');
   const maxTradeUsd = parsePositiveMoney(body && body.maxTradeUsd, 'maxTradeUsd');
+  const maxDailyLossUsd = parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (maxDailyLossUsd > budgetUsd) fail('INVALID_DAILY_LOSS_LIMIT', 'Daily loss limit cannot exceed the trading budget.');
   const riskCap = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
   if (maxTradeUsd > riskCap) fail('INVALID_MAX_TRADE', `Maximum trade exceeds the ${riskProfile} risk cap of $${riskCap.toFixed(2)}.`);
   const maxSlippageBps = Number(body && body.maxSlippageBps);
@@ -815,7 +817,7 @@ function validateTradingAuthorizationInput(body) {
   const maxOpenPositions = Number(body && body.maxOpenPositions);
   if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 20.');
   if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
-  return { budgetUsd, maxTradeUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
+  return { budgetUsd, maxTradeUsd, maxDailyLossUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
 }
 function tradingAuthorizationMessage(challenge) {
   const c = challenge.config;
@@ -825,6 +827,7 @@ function tradingAuthorizationMessage(challenge) {
     `Wallet: ${challenge.address}`,
     `Budget USD: ${c.budgetUsd.toFixed(2)}`,
     `Maximum trade USD: ${c.maxTradeUsd.toFixed(2)}`,
+    `Maximum daily loss USD: ${c.maxDailyLossUsd.toFixed(2)}`,
     `Risk profile: ${c.riskProfile}`,
 
     `Maximum slippage bps: ${c.maxSlippageBps}`,
@@ -888,8 +891,7 @@ app.post('/api/trading-authorization/verify', requireWalletSession, async (req, 
       p_budget_usd: c.budgetUsd,
       p_max_trade_usd: c.maxTradeUsd,
       p_risk_profile: c.riskProfile,
-      // Legacy DB column only: full budget preserves compatibility; no separate daily-loss stop is configured.
-      p_max_daily_loss_usd: c.budgetUsd,
+      p_max_daily_loss_usd: c.maxDailyLossUsd,
       p_max_slippage_bps: c.maxSlippageBps,
       p_stop_loss_pct: c.stopLossPct,
       p_take_profit_pct: c.takeProfitPct,
