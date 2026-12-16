@@ -46,7 +46,8 @@ function makeAdapter(overrides = {}) {
       feeSettlement: {
         settled: true, feeBps: 50, feeAmount: '5000',
         feeAccount: '11111111111111111111111111111113',
-        feeMint: 'So11111111111111111111111111111111111111112'
+        feeMint: 'So11111111111111111111111111111111111111112',
+        feePayer: '11111111111111111111111111111112'
       },
       receipt: { test: true }
     }),
@@ -293,8 +294,9 @@ async function main() {
         verified: true, signature, status: 'finalized', receipt: { managed: true },
         feeSettlement: {
           settled: true, feeBps: 50, feeAmount: '5000',
-          feeAccount: '11111111111111111111111111111112',
-          feeMint: 'So11111111111111111111111111111111111111112'
+          feeAccount: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+          feeMint: 'So11111111111111111111111111111111111111112',
+          feePayer: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh'
         }
       };
     }
