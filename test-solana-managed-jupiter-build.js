@@ -77,7 +77,7 @@ function build() {
     swapInstruction: {
       programId: JUPITER_V6_PROGRAM_ID,
       accounts: [],
-      data: ''
+      data: '5RfLl3rjrSo='
     }
   };
 }
@@ -96,6 +96,10 @@ function main() {
   unexpectedSwap.swapInstruction.programId = '11111111111111111111111111111112';
   assert.throws(() => assertManagedSwapProgram(unexpectedSwap),
     /JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED/);
+  const unexpectedInstruction = build();
+  unexpectedInstruction.swapInstruction.data = 'AAAA';
+  assert.throws(() => assertManagedSwapProgram(unexpectedInstruction),
+    /JUPITER_MANAGED_SWAP_INSTRUCTION_NOT_ALLOWED/);
   assert.throws(() => assertManagedSwapProgram({ swapInstruction: { programId: '11111111111111111111111111111112' } }),
     /JUPITER_MANAGED_SWAP_PROGRAM_NOT_ALLOWED/);
 
