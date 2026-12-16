@@ -665,8 +665,8 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
     });
   } catch (error) {
     console.error('Turnkey execution wallet provisioning failed:', error.message);
-    return res.status(503).json({
-      error: 'EXECUTION_WALLET_PROVISIONING_FAILED',
+    return res.status(error.statusCode || 503).json({
+      error: error.message === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? error.message : 'EXECUTION_WALLET_PROVISIONING_FAILED',
       message: 'No trading was started. Check Turnkey permissions and execution-session storage, then retry.'
     });
   }
@@ -701,10 +701,11 @@ app.post('/api/execution/solana/devnet/build', requireWalletSession, async (req,
     const known = new Set([
       'INVALID_WALLET', 'INVALID_INPUT_MINT', 'INVALID_OUTPUT_MINT',
       'INVALID_AMOUNT', 'IDENTICAL_SWAP_MINTS', 'INVALID_SLIPPAGE',
+      'ACTIVE_TRADING_AUTHORIZATION_REQUIRED',
       'RAYDIUM_QUOTE_INTENT_MISMATCH', 'RAYDIUM_TRANSACTION_COUNT_UNSUPPORTED',
       'INVALID_RAYDIUM_TRANSACTION', 'RAYDIUM_FEE_PAYER_MISMATCH'
     ]);
-    const status = known.has(error.message) ? 400 : 502;
+    const status = error.message === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? 403 : (known.has(error.message) ? 400 : 502);
     console.error('Raydium Devnet build failed:', error.message);
     return res.status(status).json({ error: error.message || 'RAYDIUM_DEVNET_BUILD_FAILED' });
   }
