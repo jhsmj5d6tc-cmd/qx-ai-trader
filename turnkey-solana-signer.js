@@ -55,8 +55,15 @@ function assertExpectedUnsignedTransaction(transaction, walletAddress) {
   }
 }
 
-async function createTurnkeySolanaSigner({ env = process.env, sdk = null, signerClass = null } = {}) {
-  const config = getTurnkeyConfig(env);
+async function createTurnkeySolanaSigner({
+  env = process.env,
+  walletAddress = null,
+  sdk = null,
+  signerClass = null
+} = {}) {
+  // walletAddress must come from the authenticated user's server-side managed-wallet
+  // registry. Never pass a browser/request-body address into this function.
+  const config = getTurnkeyConfig(env, walletAddress);
   let Turnkey = sdk;
   let TurnkeySigner = signerClass;
   if (!Turnkey || !TurnkeySigner) {
