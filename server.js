@@ -2037,7 +2037,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       });
     }
     const candidate = analysis.internalCandidate;
-    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenAddress)) {
+    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenMint)) {
       return res.json({
         ok: true, decision: analysis.decision, confidence: analysis.confidence,
         riskLevel: analysis.riskLevel, intentCreated: false,
@@ -2047,11 +2047,11 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
 
     const cycleBucket = Math.floor(Date.now() / (10 * 60 * 1000));
     const idempotencyKey = makeIdempotencyKey(
-      req.walletSession.address, candidate.tokenAddress, 'buy', notionalUsd, cycleBucket
+      req.walletSession.address, candidate.tokenMint, 'buy', notionalUsd, cycleBucket
     );
     const intent = validateDryRunIntent({
       network: 'solana', wallet: req.walletSession.address,
-      tokenMint: candidate.tokenAddress, side: 'buy', budgetUsd,
+      tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
       notionalUsd, riskProfile,
       maxSlippageBps: body.maxSlippageBps,
       idempotencyKey, feeWallet: OWNER_FEE_WALLETS.solana
