@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue-v2.sql'), 'utf8');
+const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 
 function main() {
   for (const name of [
@@ -18,6 +19,8 @@ function main() {
   }
   assert.ok(/platform_fee_bps integer not null default 50 check \(platform_fee_bps\s*=\s*50\)/.test(sql));
   assert.ok(/updated_at\s*>\s*pg_catalog\.now\(\)\s*-\s*interval '120 minutes'/.test(sql));
+  assert.ok(foundation.includes("'expiresAt',v_row.updated_at+interval '120 minutes'"));
+  assert.ok(foundation.includes("v_row.updated_at>pg_catalog.now()-interval '120 minutes'"));
   assert.ok(sql.includes("p_networks text[] default array['solana']::text[]"));
   assert.ok(sql.includes('prepare_metadata jsonb not null'));
   assert.ok(sql.includes('p_prepare_metadata jsonb default'));
