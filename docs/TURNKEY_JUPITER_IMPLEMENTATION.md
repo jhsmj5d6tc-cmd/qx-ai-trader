@@ -171,3 +171,12 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The prior literal contained two character substitutions and would have sent Devnet signing requests to an invalid chain identifier.
 - Added a regression assertion against the literal documented by Turnkey, rather than only comparing the config result to the same exported constant.
 - Official reference: Turnkey's Solana signing examples list the Mainnet and Devnet CAIP-2 values and require the wallet address on every `signTransaction` call.
+
+## Managed-wallet worker execution path (2026-12-16)
+
+- Added `managed-wallet-registry.js`: resolves exactly one active Solana Turnkey wallet by the trusted QX `userId` from a claimed job. It rejects mismatched ownership, provider, network, status, malformed addresses, ambiguous results, and signer/address substitution.
+- Added a service-role-only `qx_managed_wallet_get_for_execution(uuid,text)` RPC to the proposed registry migration. It returns registry metadata only; it never returns key material.
+- Added a worker branch for `executionMode: 'managed_wallet'`. It passes the resolved Turnkey signer to the Solana adapter and does not call `qx_execution_session_get_secret` or decrypt a legacy session secret for that job. The existing durable prepare → broadcast-marker → broadcast → confirm/reconcile sequence is retained.
+- Worker startup now initializes the resolver only when the Turnkey service-user API credentials are configured. The session encryption key is optional for managed-only execution; transaction-at-rest encryption remains required.
+- Added tests for registry ownership/status/provider/address checks and the managed worker path. The CI workflow was updated to include the new registry tests.
+- **Queue integration still required:** the execution-queue migration is not present in this branch. Its claim RPC must return trusted `userId`, `executionMode`, and `network` fields, and the server-side job creator must choose `managed_wallet` only after the user has an active registry row. The queue must not accept these fields from an untrusted browser payload. The migration and job-creation RPC must be reviewed together before this path can process a real job.
