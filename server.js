@@ -126,7 +126,7 @@ function makeIdempotencyKey(wallet, tokenMint, side, notionalUsd, cycleId) {
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
+const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.devnet.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
