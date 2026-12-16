@@ -116,14 +116,17 @@ function createSolanaAdapter(options = {}) {
       const instructions = legacyInstructions.map((instruction, index) => {
         const programId = instruction.programId && instruction.programId.toBase58
           ? instruction.programId.toBase58() : null;
-        const accounts = (instruction.keys || []).map(meta =>
-          meta.pubkey && meta.pubkey.toBase58 ? meta.pubkey.toBase58() : null);
-        if (!programId || accounts.some(account => !account)) {
+        const accountMetas = (instruction.keys || []).map(meta => ({
+          address: meta.pubkey && meta.pubkey.toBase58 ? meta.pubkey.toBase58() : null,
+          signer: meta.isSigner === true,
+          writable: meta.isWritable === true
+        }));
+        if (!programId || accountMetas.some(account => !account.address)) {
           throw new Error('SOLANA_LEGACY_INSTRUCTION_INVALID');
         }
         const dataBase64 = Buffer.from(instruction.data || []).toString('base64');
         if (dataBase64.length > 4096) throw new Error('SOLANA_INSTRUCTION_DATA_TOO_LARGE');
-        return { index, programId, accounts, dataBase64 };
+        return { index, programId, accounts: accountMetas, dataBase64 };
       });
       return {
         accountKeys: [],
@@ -155,7 +158,11 @@ function createSolanaAdapter(options = {}) {
     const keys = Array.from({ length: keyCount }, (_, index) => {
       const key = typeof accountKeys.get === 'function' ? accountKeys.get(index) : accountKeys[index];
       if (!key || typeof key.toBase58 !== 'function') throw new Error('SOLANA_INVALID_RESOLVED_ACCOUNT_KEY');
-      return key.toBase58();
+      return {
+        address: key.toBase58(),
+        signer: typeof message.isAccountSigner === 'function' ? message.isAccountSigner(index) === true : index < Number(message.header && message.header.numRequiredSignatures || 0),
+        writable: typeof message.isAccountWritable === 'function' ? message.isAccountWritable(index) === true : false
+      };
     });
     if (!keys.length || keys.length > 128) throw new Error('SOLANA_RESOLVED_ACCOUNT_KEY_COUNT_INVALID');
 
