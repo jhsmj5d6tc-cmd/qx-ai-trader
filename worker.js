@@ -260,7 +260,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     if (!jobs.length) return { status: 'idle' };
     const job = jobs[0];
     if (!readyNetworks.includes(String(job.network).toLowerCase())) {
-      // This should be unreachable because both adapters are required before claiming.
+      // This should be unreachable because the claim RPC is scoped to ready networks.
       await finishFailure(job, 'CHAIN_ADAPTER_NOT_CONFIGURED');
       return { status: 'failed', jobId: job.id, code: 'CHAIN_ADAPTER_NOT_CONFIGURED' };
     }
@@ -279,7 +279,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
     let reconciled = 0;
     for (const job of jobs) {
       const network = String(job.network || '').toLowerCase();
-      if (!NETWORKS.includes(network)) continue;
+      if (!readyNetworks.includes(network)) continue;
       try {
         const confirmation = await adapters[network].confirm(job.txSignature, job);
         if (!confirmation || confirmation.verified !== true || confirmation.signature !== job.txSignature) continue;
