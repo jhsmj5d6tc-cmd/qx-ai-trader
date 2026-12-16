@@ -436,6 +436,7 @@ as $function$
 declare
   v_job private.qx_execution_jobs%rowtype;
   v_actual numeric(20,8);
+  v_current_position numeric(40,0);
 begin
   if p_status is null or p_status not in ('submitted','confirmed','failed')
      or p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
@@ -507,6 +508,19 @@ begin
        )) then
       raise exception 'MANAGED_TRADE_POSITION_BALANCE_PROOF_REQUIRED';
     end if;
+    -- Serialize updates even when the token has no position row yet. Reject out-of-order
+    -- confirmations instead of allowing an older chain balance to overwrite a newer one.
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(v_job.owner_wallet || ':' || (v_job.job_data->>'tokenMint'),0)
+    );
+    select amount_raw into v_current_position
+      from private.qx_execution_positions
+     where owner_wallet=v_job.owner_wallet and token_mint=v_job.job_data->>'tokenMint'
+     for update;
+    if not found then v_current_position:=0; end if;
+    if v_current_position<>(p_result->'positionChange'->>'preBalanceRaw')::numeric then
+      raise exception 'MANAGED_TRADE_POSITION_LEDGER_STALE';
+    end if;
     insert into private.qx_execution_positions(owner_wallet,token_mint,amount_raw,updated_at)
     values(v_job.owner_wallet,v_job.job_data->>'tokenMint',
       (p_result->'positionChange'->>'balanceRaw')::numeric,pg_catalog.now())
@@ -572,6 +586,7 @@ as $function$
 declare
   v_job private.qx_execution_jobs%rowtype;
   v_actual numeric(20,8);
+  v_current_position numeric(40,0);
 begin
   if p_job_id is null or p_worker_id is null
      or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
@@ -630,6 +645,19 @@ begin
              <> (v_job.job_data->>'amountRaw')::numeric
        )) then
       raise exception 'MANAGED_TRADE_POSITION_BALANCE_PROOF_REQUIRED';
+    end if;
+    -- Serialize updates even when the token has no position row yet. Reject out-of-order
+    -- confirmations instead of allowing an older chain balance to overwrite a newer one.
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(v_job.owner_wallet || ':' || (v_job.job_data->>'tokenMint'),0)
+    );
+    select amount_raw into v_current_position
+      from private.qx_execution_positions
+     where owner_wallet=v_job.owner_wallet and token_mint=v_job.job_data->>'tokenMint'
+     for update;
+    if not found then v_current_position:=0; end if;
+    if v_current_position<>(p_result->'positionChange'->>'preBalanceRaw')::numeric then
+      raise exception 'MANAGED_TRADE_POSITION_LEDGER_STALE';
     end if;
     insert into private.qx_execution_positions(owner_wallet,token_mint,amount_raw,updated_at)
     values(v_job.owner_wallet,v_job.job_data->>'tokenMint',
