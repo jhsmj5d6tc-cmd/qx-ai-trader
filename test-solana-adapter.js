@@ -132,6 +132,9 @@ async function main() {
     sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   }), /TURNKEY_SIGNING_DISABLED/);
 
+  await assert.rejects(() => disabledAdapter.broadcast(Buffer.from('arbitrary transaction').toString('base64')),
+    /TURNKEY_BROADCAST_DISABLED/);
+
   assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
 
   console.log('QX Solana adapter tests: 10 passed');
