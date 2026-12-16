@@ -442,6 +442,28 @@ app.post('/api/auth/logout', requireWalletSession, (req, res) => {
   return res.json({ ok: true, revoked: true });
 });
 
+// Return only the current authenticated owner's public managed-wallet metadata.
+app.get('/api/managed-wallet/current', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  try {
+    const rows = await supabaseRpc('qx_managed_wallet_get_for_execution', {
+      p_owner_wallet: req.walletSession.address,
+      p_network: 'solana'
+    });
+    const managed = Array.isArray(rows) ? rows[0] : rows;
+    if (!managed || managed.status !== 'active' ||
+        !validSolanaAddress(managed.public_address)) {
+      return res.status(404).json({ status: 'not_created' });
+    }
+    return res.json({ status: 'active', network: 'solana', address: managed.public_address });
+  } catch (error) {
+    console.error('[QX managed wallet] lookup failed:', error.code || error.message);
+    return res.status(503).json({ error: 'MANAGED_WALLET_LOOKUP_UNAVAILABLE' });
+  }
+});
+
 // Provision one QX-managed Solana wallet for the currently authenticated Phantom owner.
 // The request body is deliberately ignored: owner identity comes only from the verified session.
 app.post('/api/managed-wallet/provision', requireWalletSession, async (req, res) => {
