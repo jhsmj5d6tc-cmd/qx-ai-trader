@@ -96,9 +96,12 @@ function createSolanaAdapter(options = {}) {
   }
 
   function transactionSignature(transaction) {
-    const signature = transaction && Array.isArray(transaction.signatures)
+    const firstSignature = transaction && Array.isArray(transaction.signatures)
       ? transaction.signatures[0]
-      : transaction && transaction.signature;
+      : null;
+    const signature = firstSignature && firstSignature.signature
+      ? firstSignature.signature
+      : (firstSignature || (transaction && transaction.signature));
     if (!signature || Buffer.from(signature).length !== 64) {
       throw new Error('TURNKEY_DID_NOT_RETURN_SOLANA_SIGNATURE');
     }
