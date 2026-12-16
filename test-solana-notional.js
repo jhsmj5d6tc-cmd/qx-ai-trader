@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { decimalToScaled, verifyJobNotional } = require('./solana-notional');
 const mint = 'So11111111111111111111111111111111111111112';
 const now = Date.parse('2026-12-16T02:00:00.000Z');
-const job = { amountRaw: '1000000000', maxTradeUsd: '200', budgetUsd: '500' };
+const job = { amountRaw: '1000000000', notionalUsd: '200', maxTradeUsd: '200', budgetUsd: '500' };
 const connection = { getSlot: async () => 5000 };
 function fetchPrice(price = {}) {
   return async (url, options) => {
@@ -24,6 +24,10 @@ async function main() {
     apiKey: 'test-key', now: () => now
   });
   assert.equal(result.actualNotionalUsd, '150.00000000');
+  await assert.rejects(() => verifyJobNotional({
+    job: { ...job, notionalUsd: '100' }, inputMint: mint, connection,
+    fetchImpl: fetchPrice(), apiKey: 'test-key', now: () => now
+  }), e => e.code === 'SOLANA_NOTIONAL_EXCEEDS_REQUESTED_NOTIONAL');
   await assert.rejects(() => verifyJobNotional({
     job: { ...job, maxTradeUsd: '100' }, inputMint: mint, connection,
     fetchImpl: fetchPrice(), apiKey: 'test-key', now: () => now
