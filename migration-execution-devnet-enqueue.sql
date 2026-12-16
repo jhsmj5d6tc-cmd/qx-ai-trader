@@ -28,6 +28,7 @@ begin
   if p_session_id is null
     or p_user_id is null
     or pg_catalog.length(pg_catalog.btrim(p_user_id)) not between 8 and 256
+    or p_side is null
     or p_side not in ('buy','sell')
     or p_token_mint is null
     or p_token_mint !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
@@ -54,7 +55,8 @@ begin
     or coalesce(p_quote_metadata->>'minimumOutputAmount','') !~ '^[1-9][0-9]{0,29}$'
     or coalesce(p_quote_metadata->>'slippageBps','') !~ '^(10|[1-9][0-9]|100)$'
     or pg_catalog.jsonb_typeof(p_quote_metadata->'routePlan') <> 'array'
-    or pg_catalog.jsonb_array_length(p_quote_metadata->'routePlan') <> 1
+    or (case when pg_catalog.jsonb_typeof(p_quote_metadata->'routePlan') = 'array'
+             then pg_catalog.jsonb_array_length(p_quote_metadata->'routePlan') else -1 end) <> 1
     or coalesce(p_quote_metadata->'routePlan'->0->>'poolId','') !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
     or p_quote_metadata->'routePlan'->0->>'inputMint' is distinct from p_quote_metadata->>'inputMint'
     or p_quote_metadata->'routePlan'->0->>'outputMint' is distinct from p_quote_metadata->>'outputMint'
