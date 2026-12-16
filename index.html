@@ -205,7 +205,7 @@ async function refreshPaperAccount(){
  $('paperMessage').textContent='Syncing demo account…';
  try{
   const headers=authHeaders(n,{accept:'application/json'});
-  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:500,maxSlippageBps:50,maxOpenPositions:500,stopLossPct:5,takeProfitPct:3.5})});
+  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:10,maxDailyLossUsd:10,maxSlippageBps:50,maxOpenPositions:3,stopLossPct:5,takeProfitPct:10})});
   const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
   // One dashboard snapshot includes account + engine status; fetch it alongside order history.
   const [latest,h]=await Promise.all([
