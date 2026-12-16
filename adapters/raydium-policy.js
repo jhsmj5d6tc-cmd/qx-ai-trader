@@ -45,10 +45,10 @@ function validateRaydiumDevnetTransaction({ inspection, job, session, walletAddr
       return reject('RAYDIUM_POLICY_QUOTE_NOT_SINGLE_HOP_CPMM');
     }
     const route = quote.routePlan[0];
-    if (!route || route.poolId !== job.tokenMint && !route.poolId) {
-      // The pool is checked against the decoded instruction below; tokenMint is
-      // the traded asset and is intentionally not assumed to be the pool address.
-      if (!route || typeof route.poolId !== 'string') return reject('RAYDIUM_POLICY_POOL_MISSING');
+    // The pool is checked against the decoded instruction below; tokenMint is
+    // the traded asset and is intentionally not assumed to be the pool address.
+    if (!route || typeof route.poolId !== 'string' || !route.poolId) {
+      return reject('RAYDIUM_POLICY_POOL_MISSING');
     }
     if (job.side === 'buy' && quote.outputMint !== job.tokenMint) {
       return reject('RAYDIUM_POLICY_BUY_MINT_MISMATCH');
@@ -153,11 +153,6 @@ function validateRaydiumDevnetTransaction({ inspection, job, session, walletAddr
     if (!TOKEN_PROGRAMS.has(accounts[8].address) || !TOKEN_PROGRAMS.has(accounts[9].address)) {
       return reject('RAYDIUM_POLICY_TOKEN_PROGRAM_INVALID');
     }
-    if (accounts[8].address === accounts[9].address &&
-        accounts[8].address !== 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA') {
-      return reject('RAYDIUM_POLICY_TOKEN_PROGRAM_COMBINATION_INVALID');
-    }
-
     return {
       allowed: true,
       policy: 'raydium-devnet-cpmm-single-hop-v1',
