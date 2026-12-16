@@ -322,6 +322,38 @@ async function main() {
     managedConfirmContexts[0].prepareMetadata.feeAmountLamports === '5000',
     'Prepared fee metadata is passed into immediate chain confirmation'
   );
+  const noFeeProofAdapter = makeAdapter({
+    prepareAndSign: async () => ({
+      serializedTransaction: 'managed-signed-transaction-without-fee-proof',
+      txSignature: 'managed-signature-no-fee-proof'
+    }),
+    broadcast: async () => ({ signature: 'managed-signature-no-fee-proof' }),
+    confirm: async signature => ({
+      verified: true, signature, status: 'finalized', receipt: { managed: true }
+    })
+  });
+  const noFeeProofWorker = createWorker({
+    rpc: managedRpc,
+    adapters: { solana: noFeeProofAdapter },
+    managedWalletResolver: { resolveForJob: async () => managedWallet },
+    encryptionKeys: {},
+    txEncryptionKey: key,
+    workerId: 'qx-worker-managed',
+    logger: { error() {} }
+  });
+  await noFeeProofWorker.processJob({
+    id: 'job-managed-no-fee-proof',
+    ownerWallet: '11111111111111111111111111111112',
+    executionMode: 'managed_wallet',
+    network: 'solana',
+    platformFeeBps: 50
+  });
+  const noFeeFinish = managedCalls.filter(call =>
+    call.name === 'qx_execution_job_finish' &&
+    call.args.p_job_id === 'job-managed-no-fee-proof'
+  ).at(-1);
+  test(noFeeFinish && noFeeFinish.args.p_status === 'submitted',
+    'Managed trade without on-chain fee proof cannot be marked confirmed');
   test(!managedCalls.some(call => call.name === 'qx_execution_session_get_secret'),
     'Managed-wallet execution never decrypts or fetches legacy session secrets');
 
