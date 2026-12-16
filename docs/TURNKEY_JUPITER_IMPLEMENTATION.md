@@ -207,3 +207,13 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The helper does not call Turnkey itself or create a wallet on import. The authenticated `POST /api/managed-wallet/provision` route derives the owner only from the verified Phantom session, obtains a durable provisioning claim, calls `apiClient().createWallet(params)`, and registers the returned wallet. The request body cannot choose or override the owner or target address.
 - The route returns only the QX-managed public address and provisioning state; it never returns API key material or signing secrets. It requires the server-side Turnkey service-user API credentials and the proposed Supabase migration.
 - The Turnkey service user must be explicitly permitted to create wallets under Turnkey's deny-by-default policy engine. This route does not grant transaction-signing permissions; signing policy remains a separate security review.
+
+## Website wallet provisioning and Phantom funding path (2026-12-16)
+
+- Added a QX Trading Wallet panel to `index.html`. It appears after a Solana wallet is authenticated and calls `POST /api/managed-wallet/provision`; it shows a shortened QX address and its native SOL balance, not a copyable deposit-address workflow.
+- Added an amount field and Phantom approval action. The browser asks the API to build a single-purpose native SOL transfer. The API chooses the recipient from the server-side registry, checks the sender's confirmed balance and a configurable fee reserve (`QX_SOLANA_FUNDING_FEE_RESERVE_LAMPORTS`, default 10,000 lamports), and records a one-time funding request before returning the unsigned V0 transaction.
+- Phantom signs and broadcasts the transaction. The API credits no off-chain balance: it only marks the funding request confirmed after fetching the finalized transaction and verifying the exact sender, fee payer, recipient, lamport amount, sole top-level System Program transfer, slot, signature, and absence of inner instructions.
+- The funding records and service-role-only RPCs are included in the proposed managed-wallet SQL migration. They are not applied to Supabase yet.
+- The UI can ask to re-check a pending confirmation without sending another transfer. Changing the connected Phantom owner clears the displayed wallet and pending browser state.
+- This path is SOL-only. Phantom pays the Solana network fee; QX does not charge a deposit fee. The 0.50% platform trading fee is separate and applies only to completed trades.
+- The Turnkey service-user API key must be configured server-side in Render for provisioning, and that service user needs an explicit Turnkey policy permitting wallet creation. No transaction-signing policy is granted by this provisioning route.
