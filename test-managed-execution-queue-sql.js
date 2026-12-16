@@ -34,6 +34,9 @@ function main() {
   const dryRunRoute = server.slice(dryRunStart, dryRunEnd);
   assert.ok(dryRunRoute.includes('validSolanaAddress(candidate.tokenMint)'));
   assert.ok(dryRunRoute.includes("runInternalAiAnalysis(null, 'solana')"));
+  assert.ok(dryRunRoute.includes('maxDailyLossUsd: body.maxDailyLossUsd === undefined ? budgetUsd : body.maxDailyLossUsd'));
+  assert.ok(dryRunRoute.includes('p_max_daily_loss_usd: intent.maxDailyLossUsd'));
+  assert.ok(html.includes('maxDailyLossUsd:config.maxDailyLossUsd'));
   assert.ok(html.includes('id="managedAiDryRunBtn"'));
   assert.ok(html.includes("apiUrl('/api/ai/internal-dry-run')"));
   assert.ok(html.includes('No signing, broadcast, or funds moved.'));
