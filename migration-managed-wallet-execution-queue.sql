@@ -207,7 +207,8 @@ begin
 
   v_data := pg_catalog.jsonb_build_object(
     'tokenMint',p_token_mint,'side',p_side,'amountRaw',p_amount_raw,
-    'notionalUsd',p_notional_usd,'slippageBps',p_slippage_bps
+    'notionalUsd',p_notional_usd,'maxTradeUsd',v_auth.max_trade_usd,
+    'budgetUsd',v_auth.budget_usd,'slippageBps',p_slippage_bps
   );
   insert into private.qx_execution_jobs(
     owner_wallet,network,execution_mode,platform_fee_bps,job_data,idempotency_key
