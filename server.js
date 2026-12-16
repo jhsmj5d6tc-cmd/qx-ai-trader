@@ -570,6 +570,21 @@ function encryptExecutionSessionSecret(value) {
 function executionUserId(session) {
   return `${session.network}:${session.address}`;
 }
+async function requireActiveTradingAuthorization(network, wallet) {
+  const authorization = await supabaseRpc('qx_get_trading_authorization', {
+    p_network: network,
+    p_wallet: wallet
+  });
+  const createdAt = authorization && Date.parse(authorization.createdAt);
+  if (!authorization || authorization.authorized !== true || authorization.status !== 'active' ||
+      !Number.isFinite(createdAt) || createdAt > Date.now() + 30_000 ||
+      Date.now() - createdAt > 120 * 60 * 1000) {
+    const error = new Error('ACTIVE_TRADING_AUTHORIZATION_REQUIRED');
+    error.statusCode = 403;
+    throw error;
+  }
+  return authorization;
+}
 app.get('/api/execution/session', requireWalletSession, async (req, res) => {
   if (req.walletSession.network !== 'solana') {
     return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
@@ -594,6 +609,7 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
   let createdWallet = null;
   try {
     const userId = executionUserId(external);
+    await requireActiveTradingAuthorization('solana', external.address);
     const existing = await supabaseRpc('qx_execution_session_get_for_user', {
       p_user_id: userId, p_network: 'solana'
     });
@@ -665,6 +681,7 @@ app.post('/api/execution/solana/devnet/build', requireWalletSession, async (req,
   }
   try {
     const userId = executionUserId(req.walletSession);
+    await requireActiveTradingAuthorization('solana', req.walletSession.address);
     const session = await supabaseRpc('qx_execution_session_get_for_user', {
       p_user_id: userId, p_network: 'solana'
     });
