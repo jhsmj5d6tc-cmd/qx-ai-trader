@@ -115,3 +115,12 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - QX trading wallet → user's destination: **fixed QX withdrawal fee = $1.00 USD per withdrawal**, separate from the 0.50% per-swap trading fee. Convert the $1.00 to SOL using a trusted fresh SOL/USD quote at withdrawal confirmation, round up to lamports, and show the USD fee, SOL equivalent, network-fee estimate, gross amount, and net amount before signing.
 - Bind a short-lived quote (target 30 seconds) to the authenticated user, QX wallet, destination, amount, fee wallet and quote ID. Recompute/revalidate before signing; fail closed on stale/missing price data. Fee destination is server-configured, never browser supplied. Persist an idempotent fee/withdrawal ledger and verify both the net transfer and fee settlement at finality. Never charge twice on retry.
 - Withdrawal is user-initiated only; the trading worker has no withdrawal permission. Reject a withdrawal that cannot cover the fee and network costs.
+
+
+## Implementation progress (2026-12-16)
+
+- Added `turnkey-solana-signer.js` using the official `@turnkey/sdk-server` and `@turnkey/solana` packages. It loads only server-side API credentials, selects the exact Solana CAIP-2 network, and signs V0 transactions remotely against the configured QX wallet address.
+- The signer helper rejects malformed configuration, unexpected fee payer/signer, non-versioned transactions, already-signed input, and invalid signed output.
+- Added `test-turnkey-solana-signer.js` and included it in `npm run check` and `npm test`.
+- This helper is not yet wired into the execution worker or a live Jupiter adapter. No API credentials have been placed in Render, no Turnkey policy has been created, and no live transaction can be signed through QX at this stage.
+- Before worker integration: verify the service user's API key file field names and encoding locally without sharing its contents; create and review the exact narrow Solana signing policy; then add an adapter that validates Jupiter instructions and fee settlement before invoking this signer. Keep the worker idle unless all required adapters and readiness checks pass.
