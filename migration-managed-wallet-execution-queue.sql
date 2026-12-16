@@ -37,7 +37,7 @@ create table if not exists private.qx_execution_jobs (
     check (pg_catalog.jsonb_typeof(result) = 'object'),
   last_reconciled_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 create index if not exists qx_execution_jobs_claim_idx
@@ -407,7 +407,7 @@ as $function$
 declare v_updated integer;
 begin
   if p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
-     or p_resolution not in ('confirmed','failed')
+     or p_resolution is null or p_resolution not in ('confirmed','failed')
      or p_chain_confirmation_status is null or p_chain_confirmation_status not in ('confirmed','finalized','failed')
      or p_result is null or pg_catalog.jsonb_typeof(p_result) <> 'object'
      or (p_result->>'chainVerified') is distinct from 'true'
@@ -606,7 +606,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare v_job private.qx_execution_jobs%rowtype;
+declare v_updated integer;
 begin
   if p_worker_id is null or pg_catalog.length(pg_catalog.btrim(p_worker_id)) not between 8 and 128
      or p_resolution not in ('confirmed','failed')
@@ -630,8 +630,8 @@ begin
      and status in ('submitted','needs_reconciliation')
      and tx_signature = p_result->>'verifiedTxSignature'
      and prepared_at is not null and broadcast_started_at is not null;
-  get diagnostics v_job = row_count;
-  return v_job = 1;
+  get diagnostics v_updated = row_count;
+  return v_updated = 1;
 end;
 $function$;
 revoke all on function public.qx_execution_job_reconcile(uuid,text,text,text,jsonb)
