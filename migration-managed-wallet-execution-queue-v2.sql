@@ -62,7 +62,7 @@ create table if not exists private.qx_execution_budget_reservations (
   check ((status='settled' and actual_usd is not null) or status<>'settled')
 );
 create index if not exists qx_execution_budget_auth_idx
-  on private.qx_execution_budget_reservations(authorization_id,status);
+  on private.qx_execution_budget_reservations(authorization_id,authorization_updated_at,status);
 
 alter table private.qx_execution_jobs enable row level security;
 alter table private.qx_execution_events enable row level security;
