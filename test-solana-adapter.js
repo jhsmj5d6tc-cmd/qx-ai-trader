@@ -63,7 +63,8 @@ async function main() {
     TURNKEY_ORGANIZATION_ID: 'org-test',
     TURNKEY_API_PUBLIC_KEY: 'public-test',
     TURNKEY_API_PRIVATE_KEY: 'private-test',
-    QX_SOLANA_CLUSTER: 'devnet'
+    QX_SOLANA_CLUSTER: 'devnet',
+    QX_TURNKEY_SIGNING_ENABLED: 'true'
   };
   const connection = new FakeConnection('https://api.devnet.solana.com', 'confirmed');
   const adapter = createSolanaAdapter({
@@ -78,7 +79,8 @@ async function main() {
 
   const prepared = await adapter.prepareAndSign({
     job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
-    session: { wallet_address: wallet }
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   });
   assert.equal(prepared.txSignature, signature);
   assert.equal(prepared.serializedTransaction, Buffer.from('signed-tx').toString('base64'));
@@ -94,7 +96,8 @@ async function main() {
   });
   const legacyPrepared = await legacyAdapter.prepareAndSign({
     job: { network: 'solana', unsignedTransaction: Buffer.from('legacy transaction fixture bytes').toString('base64') },
-    session: { wallet_address: wallet }
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   });
   assert.equal(legacyPrepared.txSignature, signature);
   assert.equal(legacyPrepared.serializedTransaction, Buffer.from('signed-legacy-transaction').toString('base64'));
@@ -107,8 +110,27 @@ async function main() {
 
   await assert.rejects(() => adapter.prepareAndSign({
     job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
-    session: { wallet_address: 'wrong-wallet' }
+    session: { wallet_address: 'wrong-wallet' },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: 'wrong-wallet' })
   }), /FEE_PAYER_SESSION_WALLET_MISMATCH/);
+
+  await assert.rejects(() => adapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'different-wallet', walletAddress: wallet })
+  }), /TURNKEY_SESSION_WALLET_IDENTITY_MISMATCH/);
+
+  const disabledAdapter = createSolanaAdapter({
+    env: { ...env, QX_TURNKEY_SIGNING_ENABLED: 'false' },
+    Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner,
+    Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction,
+    Transaction: FakeTransaction, connection
+  });
+  await assert.rejects(() => disabledAdapter.prepareAndSign({
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
+    session: { wallet_address: wallet },
+    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
+  }), /TURNKEY_SIGNING_DISABLED/);
 
   assert.throws(() => createSolanaAdapter({ env: { ...env, QX_SOLANA_CLUSTER: 'mainnet' }, Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner, Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction, Transaction: FakeTransaction, connection }), /MAINNET_DISABLED/);
 
