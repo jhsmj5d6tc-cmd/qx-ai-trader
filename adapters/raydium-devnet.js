@@ -31,7 +31,7 @@ function validateRoutePlan(routePlan, inputMint, outputMint) {
         typeof step.feeMint !== 'string' ||
         ![step.inputMint, step.outputMint].includes(step.feeMint) ||
         typeof step.feeAmount !== 'string' || !/^\d{1,30}$/.test(step.feeAmount) ||
-        !Number.isFinite(Number(step.feeRate)) || Number(step.feeRate) < 0) {
+        (step.feeRate !== undefined && (!Number.isFinite(Number(step.feeRate)) || Number(step.feeRate) < 0))) {
       throw new Error('RAYDIUM_ROUTE_PLAN_INVALID');
     }
     expectedInput = step.outputMint;
