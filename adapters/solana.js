@@ -128,6 +128,7 @@ function createSolanaAdapter(options = {}) {
         if (dataBase64.length > 4096) throw new Error('SOLANA_INSTRUCTION_DATA_TOO_LARGE');
         return { index, programId, accounts: accountMetas, dataBase64 };
       });
+      if (instructions.length === 0) throw new Error('SOLANA_TRANSACTION_HAS_NO_INSTRUCTIONS');
       return {
         accountKeys: [],
         instructions,
@@ -166,12 +167,19 @@ function createSolanaAdapter(options = {}) {
     });
     if (!keys.length || keys.length > 128) throw new Error('SOLANA_RESOLVED_ACCOUNT_KEY_COUNT_INVALID');
 
-    const compiled = Array.isArray(message.compiledInstructions) ? message.compiledInstructions : [];
+    if (!Array.isArray(message.compiledInstructions) || message.compiledInstructions.length === 0) {
+      throw new Error('SOLANA_TRANSACTION_INSTRUCTIONS_MISSING');
+    }
+    const compiled = message.compiledInstructions;
     if (compiled.length > 32) throw new Error('SOLANA_INSTRUCTION_COUNT_UNSUPPORTED');
     const instructions = compiled.map((instruction, index) => {
-      const programId = keys[instruction.programIdIndex];
+      const programIndex = Number(instruction.programIdIndex);
+      const programId = keys[programIndex] && keys[programIndex].address;
       const indexes = instruction.accountKeyIndexes || instruction.accounts || [];
-      if (!programId || !Array.isArray(indexes)) throw new Error('SOLANA_COMPILED_INSTRUCTION_INVALID');
+      if (!Number.isInteger(programIndex) || !programId ||
+          !(Array.isArray(indexes) || ArrayBuffer.isView(indexes))) {
+        throw new Error('SOLANA_COMPILED_INSTRUCTION_INVALID');
+      }
       const accounts = indexes.map(accountIndex => {
         const key = keys[accountIndex];
         if (!key) throw new Error('SOLANA_INSTRUCTION_ACCOUNT_INDEX_INVALID');
