@@ -72,6 +72,12 @@ function fixture() {
 const valid = fixture();
 assert.equal(validateRaydiumDevnetTransaction(valid).allowed, true);
 
+// The reverse direction is independently checked as a sell intent.
+const validSell = fixture();
+validSell.job.side = 'sell';
+validSell.job.tokenMint = validSell.job.quoteMetadata.inputMint;
+assert.equal(validateRaydiumDevnetTransaction(validSell).allowed, true);
+
 const badAmount = fixture();
 const badData = Buffer.from(badAmount.inspection.instructions[0].dataBase64, 'base64');
 badData.writeBigUInt64LE(999999n, 8);
