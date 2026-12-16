@@ -248,9 +248,18 @@ function createSolanaManagedAdapter({
         feeBps: metadata.feeBps,
         finalized: true
       });
+      const feeSettlement = {
+        settled: true,
+        feeBps: settlement.feeBps,
+        feeAmount: settlement.feeAmountLamports,
+        feeAccount: settlement.feeWallet,
+        feeMint: SOL_MINT,
+        baseAmountLamports: settlement.baseAmountLamports,
+        feePayer: settlement.feePayer
+      };
       return {
-        verified: true, signature, status: 'finalized',
-        receipt: { feeSettled: true, feeSettlement: settlement, finalized: true }
+        verified: true, signature, status: 'finalized', feeSettlement,
+        receipt: { feeSettled: true, feeSettlement, finalized: true }
       };
     } catch (error) {
       return {
