@@ -147,3 +147,6 @@ $function$;
 
 revoke all on function public.qx_execution_job_enqueue_devnet(uuid,text,text,text,text,text,jsonb) from public, anon, authenticated;
 grant execute on function public.qx_execution_job_enqueue_devnet(uuid,text,text,text,text,text,jsonb) to service_role;
+
+create index if not exists qx_execution_jobs_session_id_idx
+  on private.qx_execution_jobs(session_id);
