@@ -27,7 +27,7 @@ class FakeConnection {
 }
 class FakeVersionedTransaction {
   static deserialize(bytes) {
-    if (bytes.toString() !== 'unsignedtx') throw new Error('not versioned');
+    if (bytes.toString() !== 'unsigned transaction test data') throw new Error('not versioned');
     return { message: { staticAccountKeys: [{ toBase58: () => wallet }] }, signatures: [], serialize() { return Buffer.from('signed-tx'); } };
   }
 }
@@ -57,7 +57,7 @@ async function main() {
   });
 
   const prepared = await adapter.prepareAndSign({
-    job: { network: 'solana', unsignedTransaction: Buffer.from('unsignedtx').toString('base64') },
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
     session: { wallet_address: wallet }
   });
   assert.equal(prepared.txSignature, signature);
@@ -69,7 +69,7 @@ async function main() {
   assert.equal(confirmed.status, 'finalized');
 
   await assert.rejects(() => adapter.prepareAndSign({
-    job: { network: 'solana', unsignedTransaction: Buffer.from('unsignedtx').toString('base64') },
+    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
     session: { wallet_address: 'wrong-wallet' }
   }), /FEE_PAYER_SESSION_WALLET_MISMATCH/);
 
