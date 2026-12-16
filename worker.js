@@ -198,10 +198,10 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       const managedFeeVerified = job.executionMode !== 'managed_wallet' || Boolean(
         feeSettlement && feeSettlement.settled === true &&
         feeSettlement.feeBps === 50 &&
-        typeof feeSettlement.feeAmount === 'string' &&
-        /^[1-9][0-9]*$/.test(feeSettlement.feeAmount) &&
-        typeof feeSettlement.feeAccount === 'string' &&
-        typeof feeSettlement.feeMint === 'string'
+        feeSettlement.feeAmount === prepareMetadata.feeAmountLamports &&
+        feeSettlement.feeAccount === prepareMetadata.feeWallet &&
+        feeSettlement.feePayer === prepareMetadata.feePayer &&
+        feeSettlement.feeMint === 'So11111111111111111111111111111111111111112'
       );
       if (confirmation && confirmation.verified === true &&
           confirmation.signature === prepared.txSignature &&
@@ -298,13 +298,14 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         if (!['confirmed', 'finalized', 'failed'].includes(confirmation.status)) continue;
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
         const feeSettlement = confirmation.feeSettlement;
+        const prepared = safeJson(job.prepareMetadata || job.prepare_metadata);
         if (resolution === 'confirmed' && !(
           feeSettlement && feeSettlement.settled === true &&
           feeSettlement.feeBps === 50 &&
-          typeof feeSettlement.feeAmount === 'string' &&
-          /^[1-9][0-9]*$/.test(feeSettlement.feeAmount) &&
-          typeof feeSettlement.feeAccount === 'string' &&
-          typeof feeSettlement.feeMint === 'string'
+          feeSettlement.feeAmount === prepared.feeAmountLamports &&
+          feeSettlement.feeAccount === prepared.feeWallet &&
+          feeSettlement.feePayer === prepared.feePayer &&
+          feeSettlement.feeMint === 'So11111111111111111111111111111111111111112'
         )) continue;
         const result = await rpc.call('qx_execution_job_reconcile', {
           p_job_id: job.id,
