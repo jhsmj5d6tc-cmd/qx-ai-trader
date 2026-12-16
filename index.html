@@ -30,7 +30,7 @@
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
   <div class="panel-title">AUTOMATIC TRADING · BUILT-IN PROTECTION</div>
   <div class="message">QX applies its own conservative trading limits automatically. You do not need to set trade size, risk level, stop loss, take profit, slippage, or open-position limits.</div>
-  <div class="message">Built-in starting policy: maximum $10 per trade, 0.50% maximum slippage, 5% stop loss, 10% take profit, and up to 3 open positions. The bot may use less based on your funded balance.</div>
+  <div class="message">Built-in policy: $500 authorization budget cap, maximum $10 per trade, 0.50% maximum slippage, 5% stop loss, 10% take profit, and up to 3 open positions. The $500 is a policy cap, not a claim about your deposit; available wallet funds remain a separate limit.</div>
   <label style="display:flex;gap:10px;align-items:flex-start;font-size:11px;line-height:1.6;color:var(--muted);margin:14px 0"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"><span>I explicitly approve a 0.50% QX platform fee on each executed buy and each executed sell. No monthly bot fee. This authorization lasts 120 minutes and can be revoked.</span></label>
   <button class="btn primary" id="authorizeBtn" type="button" disabled style="margin-top:10px">ENABLE AUTOMATIC TRADING</button>
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
@@ -110,7 +110,7 @@ window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWal
 
 function selectedNetwork(){return $('qxNetwork').value}
 function authorizationConfig(){
- return {budgetUsd:100000,maxTradeUsd:10,riskProfile:'low',maxSlippageBps:50,stopLossPct:5,takeProfitPct:10,maxOpenPositions:3,feeConsent:$('feeConsent').checked};
+ return {budgetUsd:500,maxTradeUsd:10,riskProfile:'low',maxSlippageBps:50,stopLossPct:5,takeProfitPct:10,maxOpenPositions:3,feeConsent:$('feeConsent').checked};
 }
 function updateAuthorizationControls(){
  const n=selectedNetwork(),connectedWallet=connected[n],authorized=Boolean(authTokens[n]&&connectedWallet);
@@ -270,6 +270,7 @@ $('paperMessage').textContent='ACCOUNT LIVE · Bot updates enabled';
 setInterval(pollPaperLive,2000);
 setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]){walletLiveLastAt=Date.now();readBalance(n)}}},10000);
 setInterval(refreshAuthorizationStatus,15000);
+setInterval(()=>{if(!document.hidden&&connected.solana&&authTokens.solana)refreshQxDeposit()},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();const n=selectedNetwork();if(connected[n])readBalance(n)}});
 
 function renderPaper(d){
