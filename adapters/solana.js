@@ -138,6 +138,9 @@ function createSolanaAdapter(options = {}) {
     },
 
     async broadcast(serializedTransaction) {
+      // Defense in depth: do not allow a caller to bypass the signing kill-switch
+      // and broadcast a transaction through the adapter directly.
+      if (!signingEnabled) throw new Error('TURNKEY_BROADCAST_DISABLED_PENDING_TRANSACTION_POLICY_AUDIT');
       if (typeof serializedTransaction !== 'string' || !serializedTransaction) {
         throw new Error('INVALID_SIGNED_SOLANA_TRANSACTION');
       }
