@@ -38,6 +38,9 @@ function main() {
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeAccount') is distinct from v_job.prepare_metadata->>'feeWallet'"));
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feePayer') is distinct from v_job.prepare_metadata->>'feePayer'"));
   assert.ok(sql.includes("(p_result->'feeSettlement'->>'feeMint') is distinct from 'So11111111111111111111111111111111111111112'"));
+  assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
+  assert.ok(sql.includes("maxTradeUsd')::numeric"));
+  assert.ok(sql.includes("budgetUsd')::numeric"));
   assert.ok(sql.includes('to service_role;'));
   assert.ok(!/grant\s+[^;]*\s+to\s+(public|anon|authenticated)/i.test(sql));
   assert.ok(!/updated_at timestamptz not null default now\(\),\s*\);/.test(sql));
