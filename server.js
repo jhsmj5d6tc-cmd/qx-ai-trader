@@ -600,6 +600,38 @@ app.get('/api/execution/session', requireWalletSession, async (req, res) => {
     return res.status(503).json({ error: 'EXECUTION_SESSION_STATUS_UNAVAILABLE' });
   }
 });
+// Authenticated deposit view for the user's isolated Turnkey Solana wallet.
+app.get('/api/execution/deposit', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  try {
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: executionUserId(req.walletSession),
+      p_network: 'solana'
+    });
+    if (!session || session.active !== true || !isSolanaAddress(session.walletAddress)) {
+      return res.status(404).json({ error: 'TURNKEY_DEPOSIT_WALLET_NOT_READY', message: 'Authorize autonomous trading to provision your dedicated QX deposit wallet.' });
+    }
+    const balance = await rpcRequest(SOLANA_RPC_URL, 'getBalance', [
+      session.walletAddress, { commitment: 'confirmed' }
+    ]);
+    const lamports = Number(balance && balance.value);
+    if (!Number.isSafeInteger(lamports) || lamports < 0) throw new Error('INVALID_SOLANA_BALANCE_RESPONSE');
+    return res.json({
+      network: 'Solana',
+      cluster: process.env.QX_SOLANA_CLUSTER || 'devnet',
+      address: session.walletAddress,
+      lamports,
+      balanceSol: lamports / 1e9,
+      unit: 'SOL',
+      confirmation: 'confirmed',
+      liveTradingEnabled: false
+    });
+  } catch (error) {
+    console.error('Execution deposit balance lookup failed:', error.message);
+    return res.status(502).json({ error: 'EXECUTION_DEPOSIT_STATUS_UNAVAILABLE' });
+  }
+});
+
 app.post('/api/execution/session', requireWalletSession, async (req, res) => {
   const external = req.walletSession;
   if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
