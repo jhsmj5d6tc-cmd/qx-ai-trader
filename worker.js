@@ -288,16 +288,24 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   return { runOnce, processJob, reconcileOnce, stop, workerId };
 }
 
-function loadAdapters() {
+function loadAdapters({ env = process.env, requireImpl = require, logger = console } = {}) {
   const adapters = {};
   for (const network of NETWORKS) {
-    const enabled = process.env[`QX_${network.toUpperCase()}_EXECUTION_ENABLED`] === 'true';
+    const enabled = env[`QX_${network.toUpperCase()}_EXECUTION_ENABLED`] === 'true';
     if (!enabled) continue;
     try {
-      // Chain adapters are separate audited modules. Missing modules fail closed.
-      adapters[network] = require(`./adapters/${network}`);
+      // Load and instantiate the audited chain adapter. A module export alone
+      // is not an executable adapter and must never pass the worker readiness check.
+      const adapterModule = requireImpl(`./adapters/${network}`);
+      const factoryName = `create${network[0].toUpperCase()}${network.slice(1)}Adapter`;
+      const factory = adapterModule && adapterModule[factoryName];
+      if (typeof factory !== 'function') {
+        throw new Error(`CHAIN_ADAPTER_FACTORY_MISSING_${network.toUpperCase()}`);
+      }
+      adapters[network] = factory({ env });
+      assertAdapter(adapters[network], network);
     } catch (error) {
-      console.error(`[QX worker] ${network} adapter unavailable: ${error.message}`);
+      logger.error?.(`[QX worker] ${network} adapter unavailable: ${error.message}`);
     }
   }
   return adapters;
@@ -340,4 +348,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SupabaseRpc, createWorker, encryptAesGcm, decryptAesGcm, assertAdapter };
+module.exports = { SupabaseRpc, createWorker, encryptAesGcm, decryptAesGcm, assertAdapter, loadAdapters };
