@@ -98,7 +98,7 @@ async function main() {
   const noAdapterResult = await noAdapterWorker.runOnce();
 
   test(
-    noAdapterResult.status === 'idle_waiting_for_both_chain_adapters',
+    noAdapterResult.status === 'idle_waiting_for_chain_adapter',
     'No adapters must keep worker idle'
   );
 
