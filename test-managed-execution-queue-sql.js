@@ -54,8 +54,9 @@ function main() {
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
   assert.ok(sql.includes('qx_execution_positions'));
+  assert.ok(sql.includes('MANAGED_EXECUTION_POSITION_BUSY'), 'same-token jobs cannot overlap while a previous job is unresolved');
   assert.equal((sql.match(/MANAGED_TRADE_POSITION_LEDGER_STALE/g) || []).length, 2, 'both direct confirmation and reconciliation reject stale position updates');
-  assert.equal((sql.match(/pg_advisory_xact_lock/g) || []).length, 2, 'position ledger writes serialize per owner and token');
+  assert.equal((sql.match(/pg_advisory_xact_lock/g) || []).length, 3, 'enqueue, confirmation, and reconciliation serialize per owner and token');
   assert.equal((sql.match(/v_current_position<>\(p_result->'positionChange'->>'preBalanceRaw'\)::numeric/g) || []).length, 2, 'position updates must extend the ledger balance');
 
   assert.ok(/primary key\s*\(owner_wallet,token_mint\)/.test(sql), 'managed positions are isolated per owner and mint');
