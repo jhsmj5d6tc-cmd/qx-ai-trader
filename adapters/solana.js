@@ -1,0 +1,156 @@
+'use strict';
+
+const SOLANA_DEVNET_CAIP2 = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+
+function encodeBase58(bytes) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const input = Buffer.from(bytes);
+  if (!input.length) return '';
+  let zeros = 0;
+  while (zeros < input.length && input[zeros] === 0) zeros++;
+  const digits = [0];
+  for (let i = zeros; i < input.length; i++) {
+    let carry = input[i];
+    for (let j = 0; j < digits.length; j++) {
+      carry += digits[j] * 256;
+      digits[j] = carry % 58;
+      carry = Math.floor(carry / 58);
+    }
+    while (carry > 0) {
+      digits.push(carry % 58);
+      carry = Math.floor(carry / 58);
+    }
+  }
+  let result = '1'.repeat(zeros);
+  for (let i = digits.length - 1; i >= 0; i--) result += alphabet[digits[i]];
+  return result;
+}
+
+function required(value, name) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('MISSING_' + name);
+  return value.trim();
+}
+
+function createSolanaAdapter(options = {}) {
+  const env = options.env || process.env;
+  const cluster = String(options.cluster || env.QX_SOLANA_CLUSTER || 'devnet').toLowerCase();
+  if (cluster !== 'devnet') {
+    throw new Error('SOLANA_ADAPTER_MAINNET_DISABLED_UNTIL_DEVNET_SIGNING_AND_SWAP_TESTS_PASS');
+  }
+
+  let Turnkey = options.Turnkey;
+  let TurnkeySigner = options.TurnkeySigner;
+  let Connection = options.Connection;
+  let VersionedTransaction = options.VersionedTransaction;
+  let Transaction = options.Transaction;
+  if (!Turnkey || !TurnkeySigner || !Connection || !VersionedTransaction || !Transaction) {
+    ({ Turnkey } = require('@turnkey/sdk-server'));
+    ({ TurnkeySigner } = require('@turnkey/solana'));
+    ({ Connection, VersionedTransaction, Transaction } = require('@solana/web3.js'));
+  }
+
+  const organizationId = required(env.TURNKEY_ORGANIZATION_ID, 'TURNKEY_ORGANIZATION_ID');
+  const apiPublicKey = required(env.TURNKEY_API_PUBLIC_KEY, 'TURNKEY_API_PUBLIC_KEY');
+  const apiPrivateKey = required(env.TURNKEY_API_PRIVATE_KEY, 'TURNKEY_API_PRIVATE_KEY');
+  const rpcUrl = String(options.rpcUrl || env.SOLANA_RPC_URL || 'https://api.devnet.solana.com').trim();
+  const commitment = 'confirmed';
+  const turnkey = new Turnkey({
+    apiBaseUrl: 'https://api.turnkey.com',
+    apiPublicKey,
+    apiPrivateKey,
+    defaultOrganizationId: organizationId
+  });
+  const client = turnkey.apiClient();
+  const signer = new TurnkeySigner({ client, organizationId });
+  const connection = options.connection || new Connection(rpcUrl, commitment);
+
+  function walletAddress(session) {
+    const address = session && (session.walletAddress || session.wallet_address || session.wallet);
+    return required(address, 'SESSION_SOLANA_WALLET_ADDRESS');
+  }
+
+  function deserialize(unsignedTransaction) {
+    if (typeof unsignedTransaction !== 'string' || unsignedTransaction.length < 32 ||
+        unsignedTransaction.length > 3_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(unsignedTransaction)) {
+      throw new Error('INVALID_UNSIGNED_SOLANA_TRANSACTION');
+    }
+    const bytes = Buffer.from(unsignedTransaction, 'base64');
+    if (!bytes.length || bytes.toString('base64').replace(/=+$/, '') !== unsignedTransaction.replace(/=+$/, '')) {
+      throw new Error('INVALID_UNSIGNED_SOLANA_TRANSACTION');
+    }
+    try {
+      return VersionedTransaction.deserialize(bytes);
+    } catch {
+      return Transaction.from(bytes);
+    }
+  }
+
+  function transactionFeePayer(transaction) {
+    if (transaction && transaction.message && Array.isArray(transaction.message.staticAccountKeys)) {
+      return transaction.message.staticAccountKeys[0]?.toBase58?.() || null;
+    }
+    return transaction && transaction.feePayer && transaction.feePayer.toBase58
+      ? transaction.feePayer.toBase58()
+      : null;
+  }
+
+  function transactionSignature(transaction) {
+    const signature = transaction && Array.isArray(transaction.signatures)
+      ? transaction.signatures[0]
+      : transaction && transaction.signature;
+    if (!signature || Buffer.from(signature).length !== 64) {
+      throw new Error('TURNKEY_DID_NOT_RETURN_SOLANA_SIGNATURE');
+    }
+    const encoded = encodeBase58(signature);
+    if (encoded.length < 80) throw new Error('INVALID_SOLANA_SIGNATURE');
+    return encoded;
+  }
+
+  return {
+    async prepareAndSign({ job, session }) {
+      if (!job || String(job.network).toLowerCase() !== 'solana') throw new Error('UNSUPPORTED_NETWORK');
+      const address = walletAddress(session);
+      const transaction = deserialize(job.unsignedTransaction);
+      const feePayer = transactionFeePayer(transaction);
+      if (!feePayer || feePayer !== address) throw new Error('SOLANA_FEE_PAYER_SESSION_WALLET_MISMATCH');
+      const signed = await signer.signTransaction(transaction, address);
+      const serialized = signed.serialize();
+      if (!serialized || !serialized.length) throw new Error('EMPTY_SIGNED_SOLANA_TRANSACTION');
+      return {
+        serializedTransaction: Buffer.from(serialized).toString('base64'),
+        txSignature: transactionSignature(signed)
+      };
+    },
+
+    async broadcast(serializedTransaction) {
+      if (typeof serializedTransaction !== 'string' || !serializedTransaction) {
+        throw new Error('INVALID_SIGNED_SOLANA_TRANSACTION');
+      }
+      const signature = await connection.sendRawTransaction(
+        Buffer.from(serializedTransaction, 'base64'),
+        { skipPreflight: false, maxRetries: 3, preflightCommitment: commitment }
+      );
+      return { signature };
+    },
+
+    async confirm(signature) {
+      required(signature, 'SOLANA_TRANSACTION_SIGNATURE');
+      const confirmation = await connection.confirmTransaction(signature, commitment);
+      if (confirmation && confirmation.value && confirmation.value.err) {
+        return { verified: true, signature, status: 'failed', receipt: confirmation.value };
+      }
+      const response = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+      const status = response && response.value && response.value[0];
+      if (!status || status.err) {
+        return { verified: Boolean(status && status.err), signature, status: status && status.err ? 'failed' : 'processed', receipt: status || null };
+      }
+      const confirmationStatus = status.confirmationStatus;
+      if (!['confirmed', 'finalized'].includes(confirmationStatus)) {
+        return { verified: false, signature, status: 'processed', receipt: status };
+      }
+      return { verified: true, signature, status: confirmationStatus, receipt: status };
+    }
+  };
+}
+
+module.exports = { createSolanaAdapter, encodeBase58, SOLANA_DEVNET_CAIP2 };
