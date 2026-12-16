@@ -133,3 +133,12 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The Turnkey signer helper is a building block only. It does not yet implement the full transaction policy checks (programs, mints, source/destination accounts, amounts, fee recipient and fee amount), wallet provisioning, user-to-wallet binding, or the Jupiter execution adapter.
 - The existing company wallet shown in the Turnkey dashboard is not yet verified as a per-user managed wallet and must not be assigned to users until its wallet/account identifiers and signer policy are verified.
 - Tests and CI have not yet been run for the latest signer and migration commits. No Render settings, production database, or live trading flags have been changed.
+
+
+## Per-user signer selection (2026-12-16)
+
+- Updated `createTurnkeySolanaSigner({ walletAddress })` to accept the wallet address selected by trusted server-side code from the authenticated user's managed-wallet registry. The address is checked against the transaction fee payer and required signer before remote signing.
+- The explicit `walletAddress` argument takes precedence over the legacy single-wallet environment fallback. Never pass a browser/request-body address directly; resolve the authenticated user and active wallet record server-side first.
+- Added a focused test case for selecting and signing with a second wallet address without changing global environment configuration.
+- This change only makes the signer helper multi-wallet capable. It does not provision wallets, verify Turnkey wallet ownership/policies, remove legacy session-secret decryption from worker.js, or implement Solana execution. It is not ready for deployment or live funds.
+- GitHub Actions returned no workflow runs for the latest commit; tests have not been executed in this environment.
