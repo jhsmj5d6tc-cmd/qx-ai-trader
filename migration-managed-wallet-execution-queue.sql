@@ -2379,8 +2379,9 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare v_auth private.qx_trading_authorizations%rowtype;
-declare v_row private.qx_managed_wallet_trading_controls%rowtype;
+declare
+  v_auth private.qx_trading_authorizations%rowtype;
+  v_row private.qx_managed_wallet_trading_controls%rowtype;
 begin
   if p_owner_wallet is null
      or p_owner_wallet !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}
