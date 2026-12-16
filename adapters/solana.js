@@ -58,6 +58,10 @@ function createSolanaAdapter(options = {}) {
   // Signing is a separate, explicit kill-switch. It stays off until the full
   // transaction instruction policy and end-to-end Devnet swap tests are audited.
   const signingEnabled = env.QX_TURNKEY_SIGNING_ENABLED === 'true';
+  // Signing additionally requires an audited, transaction-specific policy validator.
+  // The production worker does not inject one yet, so enabling the env switch alone
+  // can never authorize an unreviewed Raydium transaction.
+  const validateTransactionPolicy = options.validateTransactionPolicy;
   const turnkey = new Turnkey({
     apiBaseUrl: 'https://api.turnkey.com',
     apiPublicKey,
@@ -128,6 +132,13 @@ function createSolanaAdapter(options = {}) {
       const transaction = deserialize(job.unsignedTransaction);
       const feePayer = transactionFeePayer(transaction);
       if (!feePayer || feePayer !== address) throw new Error('SOLANA_FEE_PAYER_SESSION_WALLET_MISMATCH');
+      if (typeof validateTransactionPolicy !== 'function') {
+        throw new Error('SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE');
+      }
+      const policy = await validateTransactionPolicy({ transaction, job, session, walletAddress: address, cluster });
+      if (!policy || policy.allowed !== true) {
+        throw new Error((policy && policy.code) || 'SOLANA_TRANSACTION_POLICY_REJECTED');
+      }
       const signed = await signer.signTransaction(transaction, address);
       const serialized = signed.serialize();
       if (!serialized || !serialized.length) throw new Error('EMPTY_SIGNED_SOLANA_TRANSACTION');
