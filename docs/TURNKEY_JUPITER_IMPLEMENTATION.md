@@ -261,3 +261,9 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The queue v2 migration also replaces the trading-authorization revoke RPC for Solana: revoking authorization changes the managed control state to STOPPED, cancels queued and unbroadcast jobs, and releases their budget reservations. A transaction already past the broadcast marker remains in reconciliation and is never silently retried.
 
 - Website START and trade enqueue now share a multi-flag readiness gate: `QX_MANAGED_EXECUTION_SCHEMA_READY`, `QX_MANAGED_EXECUTION_WORKER_READY`, `QX_MANAGED_TRADING_CONTROL_ENABLED`, `QX_MANAGED_TRADE_ENQUEUE_ENABLED`, `QX_SOLANA_EXECUTION_ENABLED`, and `SOLANA_QX_FEE_SETTLEMENT_READY` must all be explicitly set to `true`. None are enabled by this code change. This prevents a partially configured API or worker from exposing a START control.
+
+## Remaining portfolio-risk work before any live activation
+
+- The authorization `budget_usd` is enforced through per-generation reservations and actual-notional settlement. `max_trade_usd` and `max_slippage_bps` are enforced per job.
+- `max_open_positions` currently acts as a cap on outstanding queue jobs, not a verified count of token positions. A durable on-chain position/cost-basis ledger, realized/unrealized P&L calculation, and `max_daily_loss_usd` enforcement are still required before enabling live trading.
+- No strategy loop is yet allowed to create jobs autonomously. The website enqueue API is a gated server-side entry point; it is not the AI strategy or a production worker.
