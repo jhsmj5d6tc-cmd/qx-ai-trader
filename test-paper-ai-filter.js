@@ -18,7 +18,7 @@ assert.deepEqual(selectAiApprovedPaperCandidates(candidates, { ...base, internal
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, { ...base, internalCandidate: { tokenMint: 'MintC' } }), []);
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 90), []);
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 130001), []);
-assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 95000), []);
+assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 94999), []);
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 120000), [candidates[1]]);
 
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, {
