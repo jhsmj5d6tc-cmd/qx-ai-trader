@@ -185,6 +185,7 @@ async function main() {
   assert.equal(prepared.metadata.feeBps, 50);
   assert.equal(prepared.metadata.feeBaseAmountLamports, amount);
   assert.equal(prepared.metadata.feeAmountLamports, '5000');
+  assert.equal(prepared.metadata.actualNotionalUsd, '0.15000000');
   assert.equal(prepared.metadata.maxTradeUsd, '100');
   assert.equal(prepared.metadata.budgetUsd, '500');
   assert.equal(prepared.metadata.ownerWallet, ownerWallet);
@@ -285,8 +286,7 @@ async function main() {
     job: {
       ownerWallet, network: 'solana', executionMode: 'managed_wallet',
       platformFeeBps: 50, side: 'sell', tokenMint, amountRaw: amount, slippageBps: 50,
-      notionalUsd: '1', maxTradeUsd: '100', budgetUsd: '500',
-      maxTradeUsd: '100', budgetUsd: '500'
+      notionalUsd: '1', maxTradeUsd: '100', budgetUsd: '500'
     },
     managedWallet: { ownerWallet, address: managedAddress },
     signer
@@ -294,6 +294,7 @@ async function main() {
   sellSignature = preparedSell.txSignature;
   assert.equal(preparedSell.metadata.feeBaseAmountLamports, '900000000');
   assert.equal(preparedSell.metadata.feeAmountLamports, '4500000');
+  assert.equal(preparedSell.metadata.actualNotionalUsd, '1.00000000');
   assert.equal(preparedSell.metadata.feeBasis, 'minimum_sol_output_after_slippage');
   assert.ok(sellUrl.includes('nativeDestinationAccount=' + encodeURIComponent(managedAddress)));
   await sellAdapter.broadcast(preparedSell.serializedTransaction);
