@@ -225,3 +225,11 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The worker now claims only networks for which an adapter is loaded, and the managed queue poll is explicitly restricted to Solana. It persists adapter-provided fee metadata with the prepared transaction and passes that metadata to both immediate confirmation and later reconciliation.
 - The queue migration is a proposal and is not applied. The existing worker still has no Solana adapter module or deployed background-worker service, and there is not yet an authenticated producer route/AI strategy that enqueues live jobs. Therefore this work does not start trading.
 - The current `max_open_positions` value is used only as a conservative cap on outstanding queue jobs in this first schema; it is not yet a verified count of on-chain token positions. A proper position ledger and risk reconciliation must be added before relying on that setting as a position limit.
+
+## Website bot controls and STOP semantics
+
+- Added authenticated website routes `GET /api/managed-trading/status` and `POST /api/managed-trading/control`, keyed only by the verified Phantom session address.
+- Added START/STOP controls to the QX wallet panel. The existing signed trading-limits authorization is presented only after a QX wallet exists, and for a managed wallet it is always signed on Solana.
+- START is intentionally unavailable unless `QX_MANAGED_TRADING_CONTROL_ENABLED=true` is explicitly configured after the queue, audited adapter, worker service, and policy checks are complete. It is not enabled in this branch or production.
+- STOP marks queued and unbroadcast processing jobs failed, and the database refuses the broadcast marker unless both the START state and the 120-minute authorization are still active. A transaction that already crossed the durable broadcast boundary may still settle; STOP does not liquidate existing positions.
+- The managed execution queue migration remains an unapplied proposal. Its outstanding-job count is a conservative queue cap, not a full token-position ledger.
