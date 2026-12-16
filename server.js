@@ -509,12 +509,21 @@ app.get('/api/managed-trading/status', requireWalletSession, async (req, res) =>
     return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
   }
   try {
-    const state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
-      p_owner_wallet: req.walletSession.address
-    });
     const readiness = await managedSolanaExecutionReadiness();
+    let state = { state: 'stopped' };
+    if (readiness.checks.databaseSchema) {
+      try {
+        state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
+          p_owner_wallet: req.walletSession.address
+        }) || state;
+      } catch (error) {
+        console.error('[QX managed trading] control state unavailable:', error.code || error.message);
+        readiness.ready = false;
+        readiness.missing.push('managed trading control database RPC');
+      }
+    }
     return res.json({
-      ...(state || { state: 'stopped' }),
+      ...state,
       canStart: readiness.ready,
       readiness: readiness.missing,
       reason: readiness.ready ? null : 'MANAGED_EXECUTION_NOT_READY'
