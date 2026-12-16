@@ -107,3 +107,11 @@ The branch includes `solana-funding.js` with exact decimal-SOL-to-lamports conve
 ## Funding UX constraint (2026-12-16)
 
 The user requires a direct in-site Phantom funding flow, not a visible deposit address. Show the connected Phantom SOL balance, allow the user to choose the transfer amount, request a Phantom signature for a transfer to the internally bound QX trading wallet, confirm it on-chain, refresh balances, and return to the dashboard. Do not add deposit-address, QR, or copy-address UI.
+
+
+## QX deposit and withdrawal charges (2026-12-16)
+
+- Phantom → QX trading wallet: **QX deposit fee = $0**. The user still pays Solana's network fee for the Phantom-signed transaction.
+- QX trading wallet → user's destination: **fixed QX withdrawal fee = $1.00 USD per withdrawal**, separate from the 0.50% per-swap trading fee. Convert the $1.00 to SOL using a trusted fresh SOL/USD quote at withdrawal confirmation, round up to lamports, and show the USD fee, SOL equivalent, network-fee estimate, gross amount, and net amount before signing.
+- Bind a short-lived quote (target 30 seconds) to the authenticated user, QX wallet, destination, amount, fee wallet and quote ID. Recompute/revalidate before signing; fail closed on stale/missing price data. Fee destination is server-configured, never browser supplied. Persist an idempotent fee/withdrawal ledger and verify both the net transfer and fee settlement at finality. Never charge twice on retry.
+- Withdrawal is user-initiated only; the trading worker has no withdrawal permission. Reject a withdrawal that cannot cover the fee and network costs.
