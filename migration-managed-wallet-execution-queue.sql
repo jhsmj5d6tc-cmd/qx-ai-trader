@@ -142,10 +142,12 @@ begin
 
   if p_state='stopped' then
     update private.qx_execution_jobs
-       set status='failed', failure_code='USER_STOPPED_BEFORE_CLAIM',
+       set status='failed', failure_code='USER_STOPPED_BEFORE_BROADCAST',
            result=pg_catalog.jsonb_build_object('stoppedByOwner',true),
-           updated_at=pg_catalog.now()
-     where owner_wallet=p_owner_wallet and status='queued';
+           signed_tx_ciphertext=null,signed_tx_iv=null,signed_tx_auth_tag=null,
+           signed_tx_key_version=null,updated_at=pg_catalog.now()
+     where owner_wallet=p_owner_wallet
+       and (status='queued' or (status='processing' and broadcast_started_at is null));
   end if;
   return pg_catalog.jsonb_build_object('ownerWallet',v_row.owner_wallet,'state',v_row.state,
     'startedAt',v_row.started_at,'stoppedAt',v_row.stopped_at);
@@ -247,16 +249,30 @@ begin
     worker_id=null,locked_until=null,updated_at=pg_catalog.now()
    where status='processing' and locked_until <= pg_catalog.now()
      and broadcast_started_at is not null;
-  update private.qx_execution_jobs
-     set status=case when attempts >= max_attempts then 'failed' else 'queued' end,
+  update private.qx_execution_jobs j
+     set status=case
+           when j.attempts >= j.max_attempts then 'failed'
+           when not exists (select 1 from private.qx_managed_wallet_trading_controls c
+             where c.owner_wallet=j.owner_wallet and c.state='running') then 'failed'
+           when not exists (select 1 from private.qx_trading_authorizations a
+             where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
+               and a.created_at > pg_catalog.now() - interval '120 minutes') then 'failed'
+           else 'queued' end,
          worker_id=null,locked_until=null,
-         failure_code=case when attempts >= max_attempts then 'PRE_BROADCAST_RETRY_LIMIT_REACHED' else null end,
+         failure_code=case
+           when j.attempts >= j.max_attempts then 'PRE_BROADCAST_RETRY_LIMIT_REACHED'
+           when not exists (select 1 from private.qx_managed_wallet_trading_controls c
+             where c.owner_wallet=j.owner_wallet and c.state='running') then 'USER_STOPPED_BEFORE_BROADCAST'
+           when not exists (select 1 from private.qx_trading_authorizations a
+             where a.network='solana' and a.wallet=j.owner_wallet and a.status='active'
+               and a.created_at > pg_catalog.now() - interval '120 minutes') then 'TRADING_AUTHORIZATION_EXPIRED'
+           else null end,
          tx_signature=null,signed_tx_ciphertext=null,signed_tx_iv=null,
          signed_tx_auth_tag=null,signed_tx_key_version=null,
          prepare_metadata='{}'::jsonb,prepared_at=null,
          updated_at=pg_catalog.now()
-   where status='processing' and locked_until <= pg_catalog.now()
-     and broadcast_started_at is null;
+   where j.status='processing' and j.locked_until <= pg_catalog.now()
+     and j.broadcast_started_at is null;
 
   select * into v_job from private.qx_execution_jobs j
    where j.status='queued' and j.network=any(p_networks) and j.attempts < j.max_attempts
