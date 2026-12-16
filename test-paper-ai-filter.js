@@ -7,7 +7,7 @@ const candidates = [
   { tokenAddress: 'MintB', score: 90 }
 ];
 const base = {
-  decision: 'BUY', confidence: 80, riskLevel: 'MEDIUM',
+  decision: 'BUY', confidence: 80, riskLevel: 'MEDIUM', generatedAt: new Date(100000).toISOString(),
   internalCandidate: { tokenMint: 'MintB' }
 };
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base), [candidates[1]]);
@@ -17,6 +17,10 @@ assert.deepEqual(selectAiApprovedPaperCandidates(candidates, { ...base, riskLeve
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, { ...base, internalCandidate: null }), []);
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, { ...base, internalCandidate: { tokenMint: 'MintC' } }), []);
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 90), []);
+assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 130001), []);
+assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 95000), []);
+assert.deepEqual(selectAiApprovedPaperCandidates(candidates, base, 75, () => 120000), [candidates[1]]);
+
 assert.deepEqual(selectAiApprovedPaperCandidates(candidates, {
   ...base, internalCandidate: { tokenMint: 'MintA' }
 }), [candidates[0]]);
