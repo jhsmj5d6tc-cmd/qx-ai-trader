@@ -43,7 +43,7 @@ async function main() {
   test(() => {
     assert.equal(DEVNET_CAIP2, 'solana:EtWTRABZaY6iMfeYKouRu166VU2qa1wcaWoxPkrZBG');
     assert.equal(getTurnkeyConfig({ ...env, TURNKEY_SOLANA_NETWORK: 'devnet' }).caip2, DEVNET_CAIP2);
-  }, 'devnet CAIP-2 matches Turnkey's official Solana Devnet identifier');
+  }, "devnet CAIP-2 matches Turnkey's official Solana Devnet identifier");
 
   test(() => {
     const secondWallet = '11111111111111111111111111111112';
