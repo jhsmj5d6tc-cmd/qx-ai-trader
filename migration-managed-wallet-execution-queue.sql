@@ -201,14 +201,20 @@ begin
      and broadcast_started_at is null;
 
   select * into v_job
-    from private.qx_execution_jobs
-   where status = 'queued' and network = any(p_networks) and attempts < max_attempts
+    from private.qx_execution_jobs j
+   where j.status = 'queued' and j.network = any(p_networks) and j.attempts < j.max_attempts
      and exists (
        select 1 from private.qx_managed_wallet_trading_controls c
-       where c.owner_wallet = qx_execution_jobs.owner_wallet and c.state = 'running'
+       where c.owner_wallet = j.owner_wallet and c.state = 'running'
      )
-   order by created_at
-   for update skip locked
+     and exists (
+       select 1 from private.qx_trading_authorizations a
+       where a.network = 'solana' and a.wallet = j.owner_wallet
+         and a.status = 'active'
+         and a.created_at > pg_catalog.now() - interval '120 minutes'
+     )
+   order by j.created_at
+   for update of j skip locked
    limit 1;
   if not found then return; end if;
 
@@ -286,15 +292,21 @@ set search_path = ''
 as $function$
 declare v_count integer;
 begin
-  update private.qx_execution_jobs
+  update private.qx_execution_jobs j
      set broadcast_started_at = pg_catalog.now(), updated_at = pg_catalog.now()
-   where id = p_job_id and status = 'processing'
-     and worker_id = p_worker_id and locked_until > pg_catalog.now()
-     and prepared_at is not null and tx_signature is not null
-     and broadcast_started_at is null
+   where j.id = p_job_id and j.status = 'processing'
+     and j.worker_id = p_worker_id and j.locked_until > pg_catalog.now()
+     and j.prepared_at is not null and j.tx_signature is not null
+     and j.broadcast_started_at is null
      and exists (
        select 1 from private.qx_managed_wallet_trading_controls c
-       where c.owner_wallet = qx_execution_jobs.owner_wallet and c.state = 'running'
+       where c.owner_wallet = j.owner_wallet and c.state = 'running'
+     )
+     and exists (
+       select 1 from private.qx_trading_authorizations a
+       where a.network = 'solana' and a.wallet = j.owner_wallet
+         and a.status = 'active'
+         and a.created_at > pg_catalog.now() - interval '120 minutes'
      );
   get diagnostics v_count = row_count;
   return v_count = 1;
