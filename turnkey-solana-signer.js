@@ -3,7 +3,7 @@
 const { PublicKey, VersionedTransaction } = require('@solana/web3.js');
 
 const MAINNET_CAIP2 = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
-const DEVNET_CAIP2 = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+const DEVNET_CAIP2 = 'solana:EtWTRABZaY6iMfeYKouRu166VU2qa1wcaWoxPkrZBG';
 
 function requiredEnv(env, name) {
   const value = env[name];
