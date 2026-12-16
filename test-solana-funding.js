@@ -60,7 +60,7 @@ test(() => assert.throws(() => verifyFundingReceipt({
   transaction: { ...tx, transaction: { ...tx.transaction, message: { ...tx.transaction.message, instructions: [...tx.transaction.message.instructions, {
     program: 'system', parsed: { type: 'transfer', info: { source: 'phantom-user', destination: 'attacker', lamports: 1 } }
   }] } } }
-}), { code: 'FUNDING_TRANSFER_NOT_EXACTLY_MATCHED' }));
+}), { code: 'FUNDING_TRANSACTION_INSTRUCTIONS_INVALID' }));
 
 
 
