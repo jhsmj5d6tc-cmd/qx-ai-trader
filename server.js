@@ -635,10 +635,16 @@ app.get('/api/execution/deposit', requireWalletSession, async (req, res) => {
 app.post('/api/execution/session', requireWalletSession, async (req, res) => {
   const external = req.walletSession;
   if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
-  // Wallet provisioning is deposit-only. It does not enable signing or trading.
-  if (!process.env.TURNKEY_API_PUBLIC_KEY || !process.env.TURNKEY_API_PRIVATE_KEY ||
+  // Wallet provisioning is deposit-only. Validate key format without ever logging the secret.
+  const turnkeyPrivateKey = String(process.env.TURNKEY_API_PRIVATE_KEY || '').trim();
+  if (!process.env.TURNKEY_API_PUBLIC_KEY || !turnkeyPrivateKey ||
       !process.env.TURNKEY_ORGANIZATION_ID || !process.env.QX_SESSION_ENCRYPTION_KEY_V1) {
-    return res.status(503).json({ error: 'TURNKEY_WALLET_PROVISIONING_NOT_CONFIGURED' });
+    return res.status(503).json({ error: 'TURNKEY_WALLET_PROVISIONING_NOT_CONFIGURED',
+      message: 'Turnkey server credentials are incomplete. No wallet was created.' });
+  }
+  if (!/^[0-9a-fA-F]{64}$/.test(turnkeyPrivateKey)) {
+    return res.status(503).json({ error: 'TURNKEY_API_PRIVATE_KEY_INVALID_FORMAT',
+      message: 'In Render, set TURNKEY_API_PRIVATE_KEY to the exact 64-character P-256 private-key hex from the same Turnkey API key pair. Do not include quotes, 0x, spaces, or :p256.' });
   }
   let createdWallet = null;
   try {
@@ -653,7 +659,7 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
     const turnkey = new Turnkey({
       apiBaseUrl: 'https://api.turnkey.com',
       apiPublicKey: process.env.TURNKEY_API_PUBLIC_KEY,
-      apiPrivateKey: process.env.TURNKEY_API_PRIVATE_KEY,
+      apiPrivateKey: turnkeyPrivateKey,
       defaultOrganizationId: process.env.TURNKEY_ORGANIZATION_ID
     });
     const walletName = `QX Trading ${external.address.slice(0, 6)}-${external.address.slice(-4)}`;
@@ -697,10 +703,11 @@ app.post('/api/execution/session', requireWalletSession, async (req, res) => {
       message: 'A dedicated Turnkey deposit wallet is provisioned for this authenticated wallet owner. This does not authorize trading; a separate signed trading authorization and execution safety checks are still required.'
     });
   } catch (error) {
-    console.error('Turnkey execution wallet provisioning failed:', error.message);
-    return res.status(error.statusCode || 503).json({
-      error: error.message === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? error.message : 'EXECUTION_WALLET_PROVISIONING_FAILED',
-      message: 'No trading was started. Check Turnkey permissions and execution-session storage, then retry.'
+    // SDK errors may embed credential fragments. Log only a fixed safe event code.
+    console.error('Turnkey execution wallet provisioning failed: EXECUTION_WALLET_PROVISIONING_FAILED');
+    return res.status(503).json({
+      error: 'EXECUTION_WALLET_PROVISIONING_FAILED',
+      message: 'No trading was started. Check Turnkey service-user permissions and execution-session storage, then retry.'
     });
   }
 });
@@ -2314,12 +2321,12 @@ function paperInitialState(req) {
   const body = req.body || {};
   return paperTrading.createAccount(req.walletSession.address, {
     startingBalanceUsd: body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd,
-    maxTradeUsd: body.maxTradeUsd === undefined ? (body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd) : body.maxTradeUsd,
-    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 0 : body.maxDailyLossUsd,
+    maxTradeUsd: body.maxTradeUsd === undefined ? 10 : body.maxTradeUsd,
+    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 10 : body.maxDailyLossUsd,
     maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
-    maxOpenPositions: body.maxOpenPositions === undefined ? 50 : body.maxOpenPositions,
-    stopLossPct: body.stopLossPct === undefined ? 0 : body.stopLossPct,
-    takeProfitPct: body.takeProfitPct === undefined ? 4 : body.takeProfitPct
+    maxOpenPositions: body.maxOpenPositions === undefined ? 3 : body.maxOpenPositions,
+    stopLossPct: body.stopLossPct === undefined ? 5 : body.stopLossPct,
+    takeProfitPct: body.takeProfitPct === undefined ? 10 : body.takeProfitPct
   });
 }
 async function loadPaperAccount(req) {
@@ -2332,18 +2339,26 @@ async function loadPaperAccount(req) {
   const row = Array.isArray(loaded) ? loaded[0] : loaded;
   if (!row || !row.state || !Number.isInteger(Number(row.version))) throw new Error('PAPER_DATABASE_INVALID_RESPONSE');
   const state = row.state;
-  // Migrate older persisted accounts to discretionary sizing with no loss halt.
-  state.maxTradeUsd = Number(state.startingBalanceUsd || 0);
-  state.maxDailyLossUsd = 0;
-  state.maxOpenPositions = 500;
+  // Enforce conservative defaults on every load; never expand limits to account balance.
+  const storedMaxTrade = Number(state.maxTradeUsd);
+  state.maxTradeUsd = Number.isFinite(storedMaxTrade) && storedMaxTrade > 0
+    ? Math.min(storedMaxTrade, 10) : 10;
+  const storedDailyLoss = Number(state.maxDailyLossUsd);
+  state.maxDailyLossUsd = Number.isFinite(storedDailyLoss) && storedDailyLoss > 0
+    ? Math.min(storedDailyLoss, 10) : 10;
+  const storedSlippage = Number(state.maxSlippageBps);
+  state.maxSlippageBps = Number.isFinite(storedSlippage) && storedSlippage > 0
+    ? Math.min(storedSlippage, 50) : 50;
+  const storedPositions = Number(state.maxOpenPositions);
+  state.maxOpenPositions = Number.isInteger(storedPositions) && storedPositions > 0
+    ? Math.min(storedPositions, 3) : 3;
   if (typeof state.botEnabled !== 'boolean') state.botEnabled = false;
-  state.stopLossPct = 0;
-  // A 4% target clears the simulator's round-trip fee/slippage drag more realistically than 10%.
-  state.takeProfitPct = 4;
-  if (state.stopReason === 'DAILY_LOSS_LIMIT_REACHED') {
-    state.status = 'active';
-    state.stopReason = null;
-  }
+  const storedStopLoss = Number(state.stopLossPct);
+  state.stopLossPct = Number.isFinite(storedStopLoss) && storedStopLoss > 0
+    ? Math.min(storedStopLoss, 5) : 5;
+  const storedTakeProfit = Number(state.takeProfitPct);
+  state.takeProfitPct = Number.isFinite(storedTakeProfit) && storedTakeProfit > 0
+    ? Math.min(storedTakeProfit, 10) : 10;
   return { version: Number(row.version), state };
 }
 async function savePaperAccount(req, version, state) {
