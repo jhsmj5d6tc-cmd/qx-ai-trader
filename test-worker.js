@@ -43,6 +43,11 @@ function makeAdapter(overrides = {}) {
       verified: true,
       signature,
       status: 'finalized',
+      feeSettlement: {
+        settled: true, feeBps: 50, feeAmount: '5000',
+        feeAccount: '11111111111111111111111111111113',
+        feeMint: 'So11111111111111111111111111111111111111112'
+      },
       receipt: { test: true }
     }),
     ...overrides
