@@ -41,6 +41,8 @@
    <button class="btn primary" id="managedTradingStartBtn" type="button" disabled>START BOT</button>
    <button class="btn muted-btn" id="managedTradingStopBtn" type="button" disabled>STOP BOT</button>
   </div>
+  <button class="btn muted-btn" id="managedAiDryRunBtn" type="button" disabled>RUN AI DRY-RUN · NO FUNDS MOVED</button>
+  <div class="message" id="managedAiDryRunMessage" aria-live="polite">Dry-run tests the Solana AI signal and records a simulated intent only. It never signs or broadcasts.</div>
   <div class="message" id="managedTradingMessage" aria-live="polite">Authorize your trading limits first. STOP prevents new trades; it does not liquidate existing positions.</div>
  </section>
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
