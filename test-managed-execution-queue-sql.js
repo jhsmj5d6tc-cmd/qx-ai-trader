@@ -71,6 +71,9 @@ function main() {
   assert.ok(sql.includes("'tokenMint',j.job_data->>'tokenMint'"));
   assert.ok(sql.includes('authorization_updated_at=v_auth.updated_at'));
   assert.ok(sql.includes('authorization_updated_at timestamptz not null'));
+  assert.ok(sql.includes("'authorizationUpdatedAt',v_auth.updated_at"));
+  assert.equal((sql.match(/a.updated_at=\(j\.job_data->>'authorizationUpdatedAt'\)::timestamptz/g)||[]).length,5);
+  assert.ok(sql.includes('TRADING_AUTHORIZATION_RENEWED_BEFORE_CLAIM'));
   assert.ok(/on private\.qx_execution_budget_reservations\s*\(authorization_id\s*,\s*authorization_updated_at\s*,\s*status\s*\)/.test(sql), 'budget reservation index scopes authorization renewal generations');
   assert.ok(sql.includes('MANAGED_EXECUTION_BUDGET_RESERVED'));
   assert.ok(sql.includes("status='settled'"));
