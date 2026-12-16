@@ -48,6 +48,15 @@
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
   <div class="message" id="authorizationMessage" aria-live="polite">Connect and authenticate a wallet to authorize bounded trading. This does not enable live execution yet.</div>
  </section>
+ <section class="panel hidden" id="qxDepositPanel" style="display:none">
+  <div class="panel-title">QX TRADING WALLET · DEPOSIT</div>
+  <div class="wallet-summary"><span>YOUR QX DEPOSIT ADDRESS</span><strong id="qxDepositAddress">—</strong></div>
+  <button class="btn muted-btn" id="qxCopyDeposit" type="button">COPY DEPOSIT ADDRESS</button>
+  <div class="wallet-summary"><span>CONFIRMED BALANCE</span><strong id="qxDepositBalance">— SOL</strong></div>
+  <button class="btn muted-btn" id="qxRefreshDeposit" type="button">REFRESH DEPOSIT</button>
+  <div class="message" id="qxDepositMessage" aria-live="polite">Your separate QX wallet appears after autonomous trading authorization.</div>
+  <div class="message">Send Solana Devnet SOL only while the displayed network is Devnet. Live deposits are not enabled yet.</div>
+ </section>
  <section class="panel" id="paperPanel">
   <div class="panel-title">QX AI TRADER <span style="color:var(--green)">· PAPER</span></div>
   <div class="stats">
@@ -104,7 +113,7 @@ function authHeaders(network,extra={}){return {...extra,...(authTokens[network]?
 async function revokeWalletSession(network){const token=authTokens[network];authTokens[network]=null;if(!token)return;try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json'}})}catch(_){}}
 async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;render()}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
 function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';}
-async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();refreshAuthorizationStatus();await paperControl('stop');await refreshPaperAccount();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
+async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();refreshAuthorizationStatus();refreshQxDeposit();await paperControl('stop');await refreshPaperAccount();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
 function chosenProviderFor(n){return connected[n]?.provider||null}
 function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();updateAuthorizationControls();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
@@ -123,6 +132,31 @@ function updateAuthorizationControls(){
  if(panel){panel.classList.toggle('hidden',!showAuthorization);panel.style.display=showAuthorization?'block':'none'}
  $('authorizeBtn').disabled=!authorized;$('revokeBtn').disabled=!authorized;
 }
+async function refreshQxDeposit(){
+ const n=selectedNetwork(),panel=$('qxDepositPanel');
+ if(!panel)return;
+ if(n!=='solana'||!connected.solana||!authTokens.solana){panel.classList.add('hidden');panel.style.display='none';return}
+ panel.classList.remove('hidden');panel.style.display='block';
+ $('qxDepositMessage').textContent='Loading your dedicated QX wallet…';
+ try{
+  const r=await fetch(apiUrl('/api/execution/deposit'),{headers:authHeaders('solana',{accept:'application/json'}),cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'QX deposit wallet is not ready');
+  $('qxDepositAddress').textContent=j.address;
+  $('qxDepositBalance').textContent=Number(j.balanceSol).toFixed(6)+' SOL';
+  $('qxDepositMessage').textContent='Network: '+j.cluster+' · Confirmed balance. Live trading remains disabled.';
+  $('qxCopyDeposit').disabled=false;
+ }catch(e){
+  $('qxDepositAddress').textContent='—';$('qxDepositBalance').textContent='— SOL';
+  $('qxDepositMessage').textContent=e.message;
+  $('qxCopyDeposit').disabled=true;
+ }
+}
+$('qxRefreshDeposit').addEventListener('click',refreshQxDeposit);
+$('qxCopyDeposit').addEventListener('click',async()=>{
+ const address=$('qxDepositAddress').textContent;
+ if(address&&address!=='—'){try{await navigator.clipboard.writeText(address);$('qxDepositMessage').textContent='Deposit address copied.'}catch(_){$('qxDepositMessage').textContent='Copy unavailable; select and copy the address above.'}}
+});
 async function refreshAuthorizationStatus(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n]){updateAuthorizationControls();return}
  try{const r=await fetch(apiUrl('/api/trading-authorization/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Authorization status unavailable');
@@ -156,6 +190,7 @@ async function authorizeTrading(){
    const walletResult=await walletResponse.json().catch(()=>({}));
    if(!walletResponse.ok)throw Error('Authorization saved, but trading wallet setup failed: '+(walletResult.message||walletResult.error||'retry wallet setup'));
    executionWalletMessage=' · Turnkey trading wallet: '+(walletResult.walletAddress||'created');
+   await refreshQxDeposit();
   }
   $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+executionWalletMessage+'. Live swaps remain disabled pending verified Devnet buy/sell tests.';
   $('revokeBtn').disabled=false;
@@ -322,7 +357,7 @@ async function checkBackend(){
  catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
 }
 checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
-$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshPaperAccount()});
+$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshQxDeposit();refreshPaperAccount()});
 discover();
 })();
 </script>
