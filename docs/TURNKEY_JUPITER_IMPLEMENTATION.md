@@ -245,3 +245,10 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - GitHub Actions run `49694298980` passed dependency audit, all tests (including managed Jupiter setup, managed adapter, funding, registry, and queue checks), and `npm run check`.
 
 - The manually created dashboard wallet `QX Trading Wallet` (address beginning `EqSZ…`) is not used as a shared trading wallet for all customers. The website provisioner creates one distinct Turnkey wallet for each authenticated Phantom owner and records the owner-to-wallet mapping; the dashboard wallet remains separate unless explicitly assigned through a reviewed migration.
+
+## Live order notional and token allowlist checks
+
+- Added `solana-notional.js` to independently calculate the actual USD notional from raw token units and a fresh Jupiter Price V3 response. It rejects stale timestamps, excessive slot lag, missing price data, and amounts above the authorized `max_trade_usd` or `budget_usd`.
+- The claimed job carries the authorization limits from the database; the worker does not trust browser-provided limits. The price proof is stored with the prepared transaction for later audit.
+- The website enqueue endpoint requires `QX_MANAGED_TRADE_ENQUEUE_ENABLED=true` and an explicit comma-separated `QX_SOLANA_ALLOWED_TOKEN_MINTS` allowlist. The default allowlist is empty. The database separately checks the active 120-minute authorization, max trade, budget, slippage, and outstanding-job cap.
+- These gates are still disabled in the current environment; they are implementation safeguards, not permission to start live trading.
