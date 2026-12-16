@@ -164,3 +164,10 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - `npm test` passed, including the Turnkey signer tests.
 - `npm run check` passed.
 - This verifies the repository checks for this commit; it does not by itself verify a live Turnkey organization, wallet policy, funding flow, or on-chain swap.
+
+## Canonical Solana Devnet network identifier correction (2026-12-16)
+
+- Corrected the Devnet CAIP-2 value to Turnkey's documented exact identifier: `solana:EtWTRABZaY6iMfeYKouRu166VU2qa1wcaWoxPkrZBG`.
+- The prior literal contained two character substitutions and would have sent Devnet signing requests to an invalid chain identifier.
+- Added a regression assertion against the literal documented by Turnkey, rather than only comparing the config result to the same exported constant.
+- Official reference: Turnkey's Solana signing examples list the Mainnet and Devnet CAIP-2 values and require the wallet address on every `signTransaction` call.
