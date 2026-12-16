@@ -104,16 +104,11 @@ async function main() {
   assert.equal(legacyPrepared.txSignature, signature);
   assert.equal(legacyPrepared.serializedTransaction, Buffer.from('signed-legacy-transaction').toString('base64'));
 
-  const noPolicyAdapter = createSolanaAdapter({
+  assert.throws(() => createSolanaAdapter({
     env,
     Turnkey: FakeTurnkey, TurnkeySigner: FakeTurnkeySigner,
     Connection: FakeConnection, VersionedTransaction: FakeVersionedTransaction,
     Transaction: FakeTransaction, connection
-  });
-  await assert.rejects(() => noPolicyAdapter.prepareAndSign({
-    job: { network: 'solana', unsignedTransaction: Buffer.from('unsigned transaction test data').toString('base64') },
-    session: { wallet_address: wallet },
-    sessionSecret: JSON.stringify({ provider: 'turnkey', walletId: 'wallet-test', walletAddress: wallet })
   }), /SOLANA_TRANSACTION_POLICY_VALIDATOR_UNAVAILABLE/);
 
   const sent = await adapter.broadcast(prepared.serializedTransaction);
