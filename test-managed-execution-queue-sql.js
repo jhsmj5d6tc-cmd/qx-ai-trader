@@ -53,7 +53,7 @@ function main() {
   assert.ok(sql.includes('qx_execution_budget_reservations'));
   assert.ok(sql.includes('authorization_updated_at=v_auth.updated_at'));
   assert.ok(sql.includes('authorization_updated_at timestamptz not null'));
-  assert.ok(sql.includes('on private.qx_execution_budget_reservations(authorization_id,authorization_updated_at,status)'), 'budget reservation index scopes authorization renewal generations');
+  assert.ok(/on private\\.qx_execution_budget_reservations\\s*\\(authorization_id\\s*,\\s*authorization_updated_at\\s*,\\s*status\\s*\\)/.test(sql), 'budget reservation index scopes authorization renewal generations');
   assert.ok(sql.includes('MANAGED_EXECUTION_BUDGET_RESERVED'));
   assert.ok(sql.includes("status='settled'"));
   assert.ok(sql.includes("status='released'"));
