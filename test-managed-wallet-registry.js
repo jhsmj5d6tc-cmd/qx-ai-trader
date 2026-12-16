@@ -69,7 +69,7 @@ async function main() {
   await assert.rejects(() => ambiguous.resolveForJob({ userId: 'user-123', network: 'solana' }),
     /MANAGED_WALLET_RESULT_AMBIGUOUS/);
 
-  console.log('Managed wallet registry tests: 10 assertions passed');
+  console.log('Managed wallet registry tests passed');
 }
 
 main().catch(error => {
