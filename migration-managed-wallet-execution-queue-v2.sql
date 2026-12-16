@@ -53,6 +53,7 @@ create table if not exists private.qx_managed_wallet_trading_controls (
 create table if not exists private.qx_execution_budget_reservations (
   job_id uuid primary key references private.qx_execution_jobs(id) on delete restrict,
   authorization_id uuid not null references private.qx_trading_authorizations(id) on delete restrict,
+  authorization_updated_at timestamptz not null,
   owner_wallet text not null,
   reserved_usd numeric(20,8) not null check (reserved_usd>0),
   actual_usd numeric(20,8),
@@ -211,7 +212,8 @@ begin
     when r.status='settled' then r.actual_usd else 0 end),0)
     into v_reserved
     from private.qx_execution_budget_reservations r
-   where r.authorization_id=v_auth.id and r.status in ('reserved','settled');
+   where r.authorization_id=v_auth.id and r.authorization_updated_at=v_auth.updated_at
+     and r.status in ('reserved','settled');
   if v_reserved+p_notional_usd>v_auth.budget_usd then
     raise exception 'MANAGED_EXECUTION_BUDGET_RESERVED';
   end if;
@@ -221,8 +223,8 @@ begin
     v_data || pg_catalog.jsonb_build_object('maxTradeUsd',v_auth.max_trade_usd::text,
       'budgetUsd',v_auth.budget_usd::text),p_idempotency_key)
   returning * into v_job;
-  insert into private.qx_execution_budget_reservations(job_id,authorization_id,owner_wallet,reserved_usd,status)
-  values(v_job.id,v_auth.id,p_owner_wallet,p_notional_usd,'reserved');
+  insert into private.qx_execution_budget_reservations(job_id,authorization_id,authorization_updated_at,owner_wallet,reserved_usd,status)
+  values(v_job.id,v_auth.id,v_auth.updated_at,p_owner_wallet,p_notional_usd,'reserved');
   return pg_catalog.jsonb_build_object('id',v_job.id,'ownerWallet',v_job.owner_wallet,
     'network',v_job.network,'executionMode',v_job.execution_mode,
     'platformFeeBps',v_job.platform_fee_bps,'status',v_job.status,'createdAt',v_job.created_at);
