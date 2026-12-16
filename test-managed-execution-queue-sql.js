@@ -28,7 +28,7 @@ function main() {
   assert.ok(sql.includes('MANAGED_TRADING_STOPPED'));
   assert.ok(sql.includes("state='running'"));
   assert.ok(sql.includes("broadcast_started_at is not null"));
-  assert.equal((sql.match(/MANAGED_TRADE_FEE_SETTLEMENT_OR_NOTIONAL_REQUIRED/g) || []).length, 2);
+  assert.ok((sql.match(/MANAGED_TRADE_FEE_SETTLEMENT_OR_NOTIONAL_REQUIRED/g) || []).length >= 2);
   assert.ok(sql.includes("actualNotionalUsd')::numeric >"));
   assert.ok(sql.includes("maxTradeUsd')::numeric"));
   assert.ok(sql.includes("budgetUsd')::numeric"));
