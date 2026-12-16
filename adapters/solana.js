@@ -55,6 +55,9 @@ function createSolanaAdapter(options = {}) {
   const apiPrivateKey = required(env.TURNKEY_API_PRIVATE_KEY, 'TURNKEY_API_PRIVATE_KEY');
   const rpcUrl = String(options.rpcUrl || env.SOLANA_RPC_URL || 'https://api.devnet.solana.com').trim();
   const commitment = 'confirmed';
+  // Signing is a separate, explicit kill-switch. It stays off until the full
+  // transaction instruction policy and end-to-end Devnet swap tests are audited.
+  const signingEnabled = env.QX_TURNKEY_SIGNING_ENABLED === 'true';
   const turnkey = new Turnkey({
     apiBaseUrl: 'https://api.turnkey.com',
     apiPublicKey,
@@ -111,9 +114,17 @@ function createSolanaAdapter(options = {}) {
   }
 
   return {
-    async prepareAndSign({ job, session }) {
+    async prepareAndSign({ job, session, sessionSecret }) {
       if (!job || String(job.network).toLowerCase() !== 'solana') throw new Error('UNSUPPORTED_NETWORK');
+      if (!signingEnabled) throw new Error('TURNKEY_SIGNING_DISABLED_PENDING_TRANSACTION_POLICY_AUDIT');
       const address = walletAddress(session);
+      let identity;
+      try { identity = JSON.parse(sessionSecret); } catch { throw new Error('INVALID_TURNKEY_SESSION_IDENTITY'); }
+      if (!identity || identity.provider !== 'turnkey' ||
+          typeof identity.walletId !== 'string' || !identity.walletId.trim() ||
+          identity.walletAddress !== address) {
+        throw new Error('TURNKEY_SESSION_WALLET_IDENTITY_MISMATCH');
+      }
       const transaction = deserialize(job.unsignedTransaction);
       const feePayer = transactionFeePayer(transaction);
       if (!feePayer || feePayer !== address) throw new Error('SOLANA_FEE_PAYER_SESSION_WALLET_MISMATCH');
