@@ -10,7 +10,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
-const { Connection, SystemProgram, VersionedTransaction } = require('@solana/web3.js');
+const { Connection, PublicKey, SystemProgram, VersionedTransaction } = require('@solana/web3.js');
 const { assembleAndSimulateJupiterBuild, DEFAULT_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS } = require('./solana-jupiter-build');
 const { verifyQxFeeSettlement } = require('./solana-fee-settlement');
 const { waitForFinalizedTransaction } = require('./solana-confirmation');
@@ -18,6 +18,9 @@ const { feeMatchesBps } = require('./solana-fees');
 const { buildNativeSolFeeInstruction, calculateNativeSolFeeLamports, verifyNativeSolFeeSettlement } = require('./solana-native-fee');
 const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
+const { selectAiApprovedPaperCandidates } = require('./paper-ai-filter');
+const { buildManagedWalletFundingTransaction } = require('./managed-wallet-funding');
+const { verifyFundingReceipt } = require('./solana-funding');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -79,6 +82,12 @@ function validateDryRunIntent(input, authenticatedWallet) {
 
   const budgetUsd = parsePositiveMoney(input.budgetUsd, 'budgetUsd');
   if (budgetUsd < 50) fail('BUDGET_BELOW_MINIMUM', 'Dry-run budget must be at least 50 USD.');
+  const maxDailyLossUsd = input.maxDailyLossUsd === undefined
+    ? budgetUsd
+    : parsePositiveMoney(input.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (maxDailyLossUsd > budgetUsd) {
+    fail('INVALID_DAILY_LOSS_LIMIT', 'Daily loss limit cannot exceed the dry-run budget.');
+  }
   const notionalUsd = parsePositiveMoney(input.notionalUsd, 'notionalUsd');
   const riskProfile = input.riskProfile;
   if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) {
@@ -107,6 +116,7 @@ function validateDryRunIntent(input, authenticatedWallet) {
     tokenMint: input.tokenMint,
     side: input.side,
     budgetUsd,
+    maxDailyLossUsd,
     notionalUsd,
     riskProfile,
     maxTradeUsd,
@@ -440,6 +450,385 @@ app.post('/api/auth/logout', requireWalletSession, (req, res) => {
   return res.json({ ok: true, revoked: true });
 });
 
+// Return only the current authenticated owner's public managed-wallet metadata.
+app.get('/api/managed-wallet/current', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  try {
+    const rows = await supabaseRpc('qx_managed_wallet_get_for_execution', {
+      p_owner_wallet: req.walletSession.address,
+      p_network: 'solana'
+    });
+    const managed = Array.isArray(rows) ? rows[0] : rows;
+    if (!managed || managed.status !== 'active' ||
+        !validSolanaAddress(managed.public_address)) {
+      return res.status(404).json({ status: 'not_created' });
+    }
+    return res.json({ status: 'active', network: 'solana', address: managed.public_address });
+  } catch (error) {
+    console.error('[QX managed wallet] lookup failed:', error.code || error.message);
+    return res.status(503).json({ error: 'MANAGED_WALLET_LOOKUP_UNAVAILABLE' });
+  }
+});
+
+async function managedSolanaExecutionReadiness() {
+  const checks = {
+    databaseSchema: process.env.QX_MANAGED_EXECUTION_SCHEMA_READY === 'true',
+    workerServiceConfigured: process.env.QX_MANAGED_EXECUTION_WORKER_READY === 'true',
+    websiteControl: process.env.QX_MANAGED_TRADING_CONTROL_ENABLED === 'true',
+    jobQueue: process.env.QX_MANAGED_TRADE_ENQUEUE_ENABLED === 'true',
+    solanaAdapter: process.env.QX_SOLANA_EXECUTION_ENABLED === 'true',
+    feeSettlement: process.env.SOLANA_QX_FEE_SETTLEMENT_READY === 'true',
+    portfolioRisk: process.env.QX_MANAGED_PORTFOLIO_RISK_READY === 'true',
+    dailyLossEnforcement: process.env.QX_MANAGED_DAILY_LOSS_READY === 'true',
+    autonomousStrategy: process.env.QX_MANAGED_STRATEGY_READY === 'true',
+    workerHeartbeat: false
+  };
+  const labels = {
+    databaseSchema: 'database migrations',
+    workerServiceConfigured: 'Render worker configuration',
+    websiteControl: 'website control configuration',
+    jobQueue: 'managed job queue configuration',
+    solanaAdapter: 'Solana adapter configuration',
+    feeSettlement: '0.50% fee settlement verification',
+    portfolioRisk: 'portfolio and position risk controls',
+    dailyLossEnforcement: 'daily PnL and loss-limit enforcement',
+    autonomousStrategy: 'autonomous trading strategy'
+  };
+  if (Object.entries(checks).every(([key, value]) => key === 'workerHeartbeat' || value)) {
+    try {
+      const health = await supabaseRpc('qx_execution_worker_health', {});
+      checks.workerHeartbeat = Boolean(health && health.ready === true);
+    } catch (error) {
+      console.error('[QX managed trading] worker health unavailable:', error.code || error.message);
+    }
+  }
+  if (!checks.workerHeartbeat) labels.workerHeartbeat = 'live worker heartbeat';
+  const missing = Object.entries(checks).filter(([, value]) => value !== true).map(([key]) => labels[key]);
+  return { ready: missing.length === 0, checks, missing };
+}
+
+// Website-only START/STOP control for the managed Solana execution queue.
+// STOP cancels queued jobs and the DB broadcast gate blocks claimed-but-not-broadcast jobs.
+app.get('/api/managed-trading/status', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  try {
+    const readiness = await managedSolanaExecutionReadiness();
+    let state = { state: 'stopped' };
+    if (readiness.checks.databaseSchema) {
+      try {
+        state = await supabaseRpc('qx_managed_wallet_trading_get_state', {
+          p_owner_wallet: req.walletSession.address
+        }) || state;
+      } catch (error) {
+        console.error('[QX managed trading] control state unavailable:', error.code || error.message);
+        readiness.ready = false;
+        readiness.missing.push('managed trading control database RPC');
+      }
+    }
+    return res.json({
+      ...state,
+      canStart: readiness.ready,
+      readiness: readiness.missing,
+      reason: readiness.ready ? null : 'MANAGED_EXECUTION_NOT_READY'
+    });
+  } catch (error) {
+    console.error('[QX managed trading] status failed:', error.code || error.message);
+    return res.status(503).json({ error: 'MANAGED_TRADING_STATUS_UNAVAILABLE' });
+  }
+});
+
+app.post('/api/managed-trading/control', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const state = req.body && req.body.state;
+  if (!['running','stopped'].includes(state)) {
+    return res.status(400).json({ error: 'INVALID_MANAGED_TRADING_STATE' });
+  }
+  if (state === 'running') {
+    const readiness = await managedSolanaExecutionReadiness();
+    if (!readiness.ready) return res.status(503).json({ error: 'MANAGED_EXECUTION_NOT_READY', readiness: readiness.missing });
+  }
+  try {
+    const result = await supabaseRpc('qx_managed_wallet_trading_set_state', {
+      p_owner_wallet: req.walletSession.address,
+      p_state: state
+    });
+    return res.json(result);
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_TRADING_CONTROL_FAILED';
+    console.error('[QX managed trading] control failed:', code);
+    return res.status(409).json({ error: code });
+  }
+});
+
+// Provision one QX-managed Solana wallet for the currently authenticated Phantom owner.
+// The request body is deliberately ignored: owner identity comes only from the verified session.
+app.post('/api/managed-wallet/provision', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return res.status(503).json({ error: 'MANAGED_WALLET_DATABASE_NOT_CONFIGURED' });
+  }
+  const organizationId = process.env.TURNKEY_ORGANIZATION_ID || '';
+  const apiPublicKey = process.env.TURNKEY_API_PUBLIC_KEY || '';
+  const apiPrivateKey = process.env.TURNKEY_API_PRIVATE_KEY || '';
+  if (!organizationId || !apiPublicKey || !apiPrivateKey) {
+    return res.status(503).json({ error: 'TURNKEY_PROVISIONING_NOT_CONFIGURED' });
+  }
+  if (!/^[0-9a-f]+$/i.test(apiPublicKey) || !/^[0-9a-f]+$/i.test(apiPrivateKey)) {
+    return res.status(503).json({ error: 'TURNKEY_API_KEY_FORMAT_INVALID' });
+  }
+
+  try {
+    const { Turnkey } = await import('@turnkey/sdk-server');
+    if (typeof Turnkey !== 'function') throw new Error('TURNKEY_SDK_EXPORTS_UNAVAILABLE');
+    const turnkey = new Turnkey({
+      apiBaseUrl: 'https://api.turnkey.com',
+      apiPublicKey,
+      apiPrivateKey,
+      defaultOrganizationId: organizationId
+    });
+    const { createManagedWalletProvisioner } = require('./managed-wallet-provisioner');
+    const provisioner = createManagedWalletProvisioner({
+      rpc: { call: supabaseRpc },
+      organizationId,
+      createWallet: params => turnkey.apiClient().createWallet(params)
+    });
+    const result = await provisioner.provision(req.walletSession.address);
+    if (result.status === 'active') {
+      return res.status(result.existing ? 200 : 201).json({
+        status: 'active',
+        network: 'solana',
+        address: result.address,
+        existing: result.existing
+      });
+    }
+    if (result.status === 'in_progress') {
+      return res.status(202).json({ status: 'provisioning' });
+    }
+    if (result.status === 'reconciliation_required') {
+      return res.status(409).json({
+        error: 'MANAGED_WALLET_RECONCILIATION_REQUIRED',
+        message: 'Wallet creation needs reconciliation before another create attempt.'
+      });
+    }
+    return res.status(503).json({ error: 'MANAGED_WALLET_PROVISIONING_UNAVAILABLE' });
+  } catch (error) {
+    console.error('[QX managed wallet] provisioning failed:', error.code || error.message);
+    const message = error && error.message;
+    if (message === 'TURNKEY_WALLET_CREATE_OUTCOME_UNCERTAIN' ||
+        message === 'MANAGED_WALLET_CREATED_REGISTRATION_UNCERTAIN') {
+      return res.status(503).json({ error: message });
+    }
+    return res.status(503).json({ error: 'MANAGED_WALLET_PROVISIONING_FAILED' });
+  }
+});
+
+
+// Native SOL funding from the connected Phantom wallet to the user's QX-managed wallet.
+// Recipient is resolved server-side from the active registry; clients cannot choose it.
+app.post('/api/managed-wallet/funding/build', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  if (!SOLANA_RPC_URL || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    return res.status(503).json({ error: 'MANAGED_WALLET_FUNDING_NOT_CONFIGURED' });
+  }
+  try {
+    const ownerWallet = req.walletSession.address;
+    const rows = await supabaseRpc('qx_managed_wallet_get_for_execution', {
+      p_owner_wallet: ownerWallet,
+      p_network: 'solana'
+    });
+    const managed = Array.isArray(rows) ? rows[0] : rows;
+    if (!managed || managed.status !== 'active' || !validSolanaAddress(managed.public_address)) {
+      return res.status(404).json({ error: 'MANAGED_WALLET_NOT_ACTIVE' });
+    }
+    const amountSol = req.body && req.body.amountSol;
+    const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+    const [confirmedBalanceLamports, latest] = await Promise.all([
+      connection.getBalance(new PublicKey(ownerWallet), 'confirmed'),
+      connection.getLatestBlockhash('confirmed')
+    ]);
+    const feeReserveLamports = process.env.QX_SOLANA_FUNDING_FEE_RESERVE_LAMPORTS || '10000';
+    if (!/^(0|[1-9][0-9]*)$/.test(feeReserveLamports)) {
+      return res.status(503).json({ error: 'SOLANA_FUNDING_FEE_RESERVE_INVALID' });
+    }
+    const built = buildManagedWalletFundingTransaction({
+      ownerWallet,
+      managedWalletAddress: managed.public_address,
+      amountSol,
+      confirmedBalanceLamports: String(confirmedBalanceLamports),
+      feeReserveLamports,
+      recentBlockhash: latest.blockhash,
+      lastValidBlockHeight: latest.lastValidBlockHeight
+    });
+    const requestId = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    await supabaseRpc('qx_managed_wallet_funding_create', {
+      p_request_id: requestId,
+      p_owner_wallet: ownerWallet,
+      p_sender_wallet: ownerWallet,
+      p_amount_lamports: built.lamports,
+      p_expires_at: expiresAt.toISOString()
+    });
+    return res.json({
+      requestId,
+      transaction: built.serializedTransaction,
+      amountLamports: built.lamports,
+      expiresAt: expiresAt.toISOString(),
+      lastValidBlockHeight: built.lastValidBlockHeight,
+      feeReserveLamports
+    });
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_WALLET_FUNDING_BUILD_FAILED';
+    const status = code.startsWith('FUNDING_') || code.startsWith('MANAGED_FUNDING_') ? 400 : 503;
+    return res.status(status).json({ error: code });
+  }
+});
+
+app.post('/api/managed-wallet/funding/confirm', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const { requestId, signature } = req.body || {};
+  if (typeof requestId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId) ||
+      typeof signature !== 'string' || signature.length < 80 || signature.length > 100 ||
+      !/^[1-9A-HJ-NP-Za-km-z]+$/.test(signature)) {
+    return res.status(400).json({ error: 'INVALID_MANAGED_FUNDING_CONFIRMATION' });
+  }
+  try {
+    const ownerWallet = req.walletSession.address;
+    const request = await supabaseRpc('qx_managed_wallet_funding_get', {
+      p_request_id: requestId,
+      p_owner_wallet: ownerWallet
+    });
+    if (!request) return res.status(404).json({ error: 'MANAGED_WALLET_FUNDING_NOT_FOUND' });
+    if (request.status === 'confirmed') {
+      if (request.txSignature !== signature) {
+        return res.status(409).json({ error: 'MANAGED_WALLET_FUNDING_ALREADY_CONFIRMED' });
+      }
+      return res.json({ status: 'confirmed', signature, slot: request.confirmedSlot, idempotent: true });
+    }
+    if (request.senderWallet !== ownerWallet || request.ownerWallet !== ownerWallet ||
+        typeof request.recipientWallet !== 'string' || typeof request.amountLamports !== 'string') {
+      return res.status(403).json({ error: 'MANAGED_WALLET_FUNDING_OWNERSHIP_MISMATCH' });
+    }
+    const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+    const [statuses, transaction] = await Promise.all([
+      connection.getSignatureStatuses([signature], { searchTransactionHistory: true }),
+      connection.getTransaction(signature, {
+        commitment: 'finalized',
+        maxSupportedTransactionVersion: 0,
+        encoding: 'jsonParsed'
+      })
+    ]);
+    const signatureStatus = statuses && statuses.value && statuses.value[0];
+    if (!signatureStatus || signatureStatus.confirmationStatus !== 'finalized' || !transaction) {
+      return res.status(202).json({ status: 'pending', message: 'Waiting for finalized Solana confirmation.' });
+    }
+    const verified = verifyFundingReceipt({
+      transaction,
+      signatureStatus,
+      expectedSignature: signature,
+      expectedSender: request.senderWallet,
+      expectedRecipient: request.recipientWallet,
+      expectedLamports: request.amountLamports
+    });
+    await supabaseRpc('qx_managed_wallet_funding_confirm', {
+      p_request_id: requestId,
+      p_owner_wallet: ownerWallet,
+      p_tx_signature: signature,
+      p_confirmed_slot: verified.slot
+    });
+    return res.json({ status: 'confirmed', signature, slot: verified.slot, amountLamports: verified.lamports });
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_WALLET_FUNDING_CONFIRM_FAILED';
+    if (code === 'FUNDING_TRANSACTION_NOT_CONFIRMED') {
+      return res.status(400).json({ error: 'FUNDING_TRANSACTION_NOT_CONFIRMED' });
+    }
+    console.error('[QX managed wallet] funding confirmation failed:', code);
+    return res.status(503).json({ error: 'MANAGED_WALLET_FUNDING_CONFIRM_UNAVAILABLE' });
+  }
+});
+
+// Authenticated producer for managed Solana execution jobs.
+// Owner identity is taken only from the verified wallet session. Token mints
+// must be explicitly allowlisted by the operator; an empty list keeps enqueue closed.
+app.post('/api/managed-trading/jobs', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(403).json({ error: 'SOLANA_WALLET_SESSION_REQUIRED' });
+  }
+  const readiness = await managedSolanaExecutionReadiness();
+  if (!readiness.ready) return res.status(503).json({ error: 'MANAGED_TRADE_ENQUEUE_DISABLED', readiness: readiness.missing });
+  const allowedMints = new Set(
+    String(process.env.QX_SOLANA_ALLOWED_TOKEN_MINTS || '')
+      .split(',').map(value => value.trim()).filter(Boolean)
+  );
+  const body = req.body || {};
+  const tokenMint = body.tokenMint;
+  const side = body.side;
+  const amountRaw = body.amountRaw;
+  const slippageBps = Number(body.slippageBps);
+  const idempotencyKey = body.idempotencyKey;
+  let notionalUsd;
+  try {
+    if (!validSolanaAddress(tokenMint) || !allowedMints.has(tokenMint)) {
+      throw Object.assign(new Error('TOKEN_MINT_NOT_ALLOWLISTED'), { code: 'TOKEN_MINT_NOT_ALLOWLISTED' });
+    }
+    if (!['buy', 'sell'].includes(side)) {
+      throw Object.assign(new Error('INVALID_TRADE_SIDE'), { code: 'INVALID_TRADE_SIDE' });
+    }
+    if (typeof amountRaw !== 'string' || !/^[1-9][0-9]{0,19}$/.test(amountRaw) ||
+        BigInt(amountRaw) > 18446744073709551615n) {
+      throw Object.assign(new Error('INVALID_TRADE_AMOUNT'), { code: 'INVALID_TRADE_AMOUNT' });
+    }
+    if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 100) {
+      throw Object.assign(new Error('INVALID_TRADE_SLIPPAGE'), { code: 'INVALID_TRADE_SLIPPAGE' });
+    }
+    if (typeof idempotencyKey !== 'string' ||
+        !/^[A-Za-z0-9:_-]{16,128}$/.test(idempotencyKey)) {
+      throw Object.assign(new Error('INVALID_TRADE_IDEMPOTENCY_KEY'), { code: 'INVALID_TRADE_IDEMPOTENCY_KEY' });
+    }
+    notionalUsd = parsePositiveMoney(body.notionalUsd, 'notionalUsd');
+    const rows = await supabaseRpc('qx_managed_wallet_get_for_execution', {
+      p_owner_wallet: req.walletSession.address,
+      p_network: 'solana'
+    });
+    const managed = Array.isArray(rows) ? rows[0] : rows;
+    if (!managed || managed.status !== 'active' || !validSolanaAddress(managed.public_address)) {
+      return res.status(409).json({ error: 'MANAGED_WALLET_NOT_ACTIVE' });
+    }
+    const result = await supabaseRpc('qx_execution_job_enqueue_managed', {
+      p_owner_wallet: req.walletSession.address,
+      p_token_mint: tokenMint,
+      p_side: side,
+      p_amount_raw: amountRaw,
+      p_notional_usd: notionalUsd,
+      p_slippage_bps: slippageBps,
+      p_idempotency_key: idempotencyKey
+    });
+    return res.status(202).json({ ...result, accepted: true, executionMode: 'managed_wallet' });
+  } catch (error) {
+    const code = error.code || error.message || 'MANAGED_TRADE_ENQUEUE_FAILED';
+    const clientErrors = new Set([
+      'TOKEN_MINT_NOT_ALLOWLISTED', 'INVALID_TRADE_SIDE', 'INVALID_TRADE_AMOUNT',
+      'INVALID_TRADE_SLIPPAGE', 'INVALID_TRADE_IDEMPOTENCY_KEY',
+      'MANAGED_TRADING_STOPPED', 'TRADING_AUTHORIZATION_MISSING_OR_EXPIRED',
+      'MANAGED_EXECUTION_LIMIT_EXCEEDED', 'MANAGED_EXECUTION_OPEN_JOB_LIMIT_REACHED',
+      'MANAGED_EXECUTION_IDEMPOTENCY_CONFLICT', 'MANAGED_WALLET_NOT_ACTIVE'
+    ]);
+    console.error('[QX managed trading] enqueue failed:', code);
+    return res.status(clientErrors.has(code) ? 409 : 503).json({ error: code });
+  }
+});
 
 // A separate, explicit wallet signature authorizes bounded autonomous trading.
 // It is deliberately distinct from the dashboard-login signature above.
@@ -450,6 +839,8 @@ function validateTradingAuthorizationInput(body) {
   const riskProfile = body && body.riskProfile;
   if (!Object.prototype.hasOwnProperty.call(RISK_LIMITS, riskProfile)) fail('INVALID_RISK_PROFILE', 'Risk profile must be low, medium, or high.');
   const maxTradeUsd = parsePositiveMoney(body && body.maxTradeUsd, 'maxTradeUsd');
+  const maxDailyLossUsd = parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd');
+  if (maxDailyLossUsd > budgetUsd) fail('INVALID_DAILY_LOSS_LIMIT', 'Daily loss limit cannot exceed the trading budget.');
   const riskCap = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
   if (maxTradeUsd > riskCap) fail('INVALID_MAX_TRADE', `Maximum trade exceeds the ${riskProfile} risk cap of $${riskCap.toFixed(2)}.`);
   const maxSlippageBps = Number(body && body.maxSlippageBps);
@@ -461,7 +852,7 @@ function validateTradingAuthorizationInput(body) {
   const maxOpenPositions = Number(body && body.maxOpenPositions);
   if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 20.');
   if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
-  return { budgetUsd, maxTradeUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
+  return { budgetUsd, maxTradeUsd, maxDailyLossUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
 }
 function tradingAuthorizationMessage(challenge) {
   const c = challenge.config;
@@ -471,6 +862,7 @@ function tradingAuthorizationMessage(challenge) {
     `Wallet: ${challenge.address}`,
     `Budget USD: ${c.budgetUsd.toFixed(2)}`,
     `Maximum trade USD: ${c.maxTradeUsd.toFixed(2)}`,
+    `Maximum daily loss USD: ${c.maxDailyLossUsd.toFixed(2)}`,
     `Risk profile: ${c.riskProfile}`,
 
     `Maximum slippage bps: ${c.maxSlippageBps}`,
@@ -534,8 +926,7 @@ app.post('/api/trading-authorization/verify', requireWalletSession, async (req, 
       p_budget_usd: c.budgetUsd,
       p_max_trade_usd: c.maxTradeUsd,
       p_risk_profile: c.riskProfile,
-      // Legacy DB column only: full budget preserves compatibility; no separate daily-loss stop is configured.
-      p_max_daily_loss_usd: c.budgetUsd,
+      p_max_daily_loss_usd: c.maxDailyLossUsd,
       p_max_slippage_bps: c.maxSlippageBps,
       p_stop_loss_pct: c.stopLossPct,
       p_take_profit_pct: c.takeProfitPct,
@@ -1683,7 +2074,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       return res.status(400).json({ error: 'INVALID_DRY_RUN_CONFIGURATION', message: 'Provide budgetUsd (50-100000), tradeSizeUsd, and riskProfile (low, medium, high).' });
     }
 
-    const analysis = await runInternalAiAnalysis();
+    const analysis = await runInternalAiAnalysis(null, 'solana');
     if (analysis.decision !== 'BUY' || analysis.confidence < 70 || analysis.riskLevel === 'HIGH') {
       return res.json({
         ok: true, decision: analysis.decision, confidence: analysis.confidence,
@@ -1692,7 +2083,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       });
     }
     const candidate = analysis.internalCandidate;
-    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenAddress)) {
+    if (!candidate || candidate.network !== 'solana' || !validSolanaAddress(candidate.tokenMint)) {
       return res.json({
         ok: true, decision: analysis.decision, confidence: analysis.confidence,
         riskLevel: analysis.riskLevel, intentCreated: false,
@@ -1702,11 +2093,12 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
 
     const cycleBucket = Math.floor(Date.now() / (10 * 60 * 1000));
     const idempotencyKey = makeIdempotencyKey(
-      req.walletSession.address, candidate.tokenAddress, 'buy', notionalUsd, cycleBucket
+      req.walletSession.address, candidate.tokenMint, 'buy', notionalUsd, cycleBucket
     );
     const intent = validateDryRunIntent({
       network: 'solana', wallet: req.walletSession.address,
-      tokenMint: candidate.tokenAddress, side: 'buy', budgetUsd,
+      tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
+      maxDailyLossUsd: body.maxDailyLossUsd === undefined ? budgetUsd : body.maxDailyLossUsd,
       notionalUsd, riskProfile,
       maxSlippageBps: body.maxSlippageBps,
       idempotencyKey, feeWallet: OWNER_FEE_WALLETS.solana
@@ -1719,8 +2111,7 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       p_notional_usd: intent.notionalUsd,
       p_budget_usd: intent.budgetUsd,
       p_max_trade_usd: intent.maxTradeUsd,
-      // Legacy database field only; set to full budget, not a daily stop.
-      p_max_daily_loss_usd: intent.budgetUsd,
+      p_max_daily_loss_usd: intent.maxDailyLossUsd,
       p_max_slippage_bps: intent.maxSlippageBps,
       p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
       p_fee_wallet: OWNER_FEE_WALLETS.solana,
@@ -2531,6 +2922,23 @@ async function runPaperAutoCycle(session, engine) {
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
+    let entryCandidates = candidates;
+    if (process.env.QX_PAPER_AI_FILTER_ENABLED === 'true') {
+      const ai = await runInternalAiAnalysis({ ...scan, results: candidates }, session.network);
+      engine.lastAiDecision = ai.decision;
+      engine.lastAiConfidence = ai.confidence;
+      engine.lastAiRiskLevel = ai.riskLevel;
+      engine.lastAiReason = ai.reason;
+      engine.lastAiAt = ai.generatedAt;
+      entryCandidates = selectAiApprovedPaperCandidates(candidates, ai, 75);
+      if (!entryCandidates.length) {
+        engine.lastAction = ai.decision === 'BUY' ? 'AI_HOLD_CANDIDATE_STALE_OR_UNQUALIFIED' :
+          'AI_HOLD:' + String(ai.riskLevel || 'HIGH') + ':' + String(ai.confidence || 0);
+        engine.lastDecisionAt = new Date().toISOString();
+        return;
+      }
+      engine.lastAction = 'AI_APPROVED_PAPER_ENTRY';
+    }
     if (selectedTier === 'STRICT') engine.lastAction = 'STRICT_MARKET_FILTER_ACTIVE:candidates=' + strictCandidates.length;
     if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE:candidates=' + fallbackCandidates.length;
     if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
@@ -2544,7 +2952,7 @@ async function runPaperAutoCycle(session, engine) {
     // liquidity and activity. Reuse that timestamped quote for entries instead
     // of requesting the same token again from Jupiter/DexScreener/GeckoTerminal.
     // This avoids duplicate provider traffic and rate-limit failures per cycle.
-    const quotedCandidates = candidates.map(candidate => {
+    const quotedCandidates = entryCandidates.map(candidate => {
       const priceUsd = Number(candidate.priceUsd);
       const liquidityUsd = Number(candidate.liquidityUsd);
       const observedAt = Date.parse(candidate.observedAt || scan.scannedAt || '');
@@ -2679,7 +3087,8 @@ async function restorePaperAutoEngines() {
   } catch (error) {
     console.error('QX paper engine recovery failed; retrying in 15 seconds:', error.message);
     // A temporary database/network outage during startup must not permanently
-    // lose a previously enabled paper run. Retry recovery until storage returns.    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
+    // lose a previously enabled paper run. Retry recovery until storage returns.
+    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
     if (retry.unref) retry.unref();
   }
 }

@@ -78,6 +78,8 @@ function snapshot(account, marks = {}) {
       exitSignal: mark >= p.averageEntryPriceUsd * (1 + account.takeProfitPct / 100) ? 'TAKE_PROFIT' : null };
   });
   const equityUsd = equity(account, marks);
+  const dailyPnlUsd = round(equityUsd - account.dayStartEquityUsd);
+  const dailyLossPaused = account.maxDailyLossUsd > 0 && dailyPnlUsd <= -account.maxDailyLossUsd;
   return {
     mode: 'PAPER', status: account.status, stopReason: account.stopReason || null, wallet: account.wallet,
     virtualStartingBalanceUsd: account.startingBalanceUsd, cashUsd: round(account.cashUsd),
@@ -86,7 +88,7 @@ function snapshot(account, marks = {}) {
     totalPnlUsd: round(account.realizedPnlUsd + positions.reduce((s,p)=>s+p.unrealizedPnlUsd,0)),
     feesPaidUsd: round(account.feesPaidUsd), dailyLossLimitUsd: account.maxDailyLossUsd,
     dayStartEquityUsd: account.dayStartEquityUsd,
-    dailyPnlUsd: round(equityUsd - account.dayStartEquityUsd),
+    dailyPnlUsd, dailyLossPaused,
     maxTradeUsd: account.maxTradeUsd, maxOpenPositions: account.maxOpenPositions,
     stopLossPct: account.stopLossPct, takeProfitPct: account.takeProfitPct,
     realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
@@ -122,6 +124,11 @@ function placeOrder(account, input, now = new Date()) {
   // Hard per-order ceiling: 10% of current marked portfolio equity.
   // Full-position exits are exempt so the bot can close an existing holding.
   const currentEquityUsd = equity(account);
+  const dailyPnlUsd = round(currentEquityUsd - account.dayStartEquityUsd);
+  if (side === 'buy' && account.maxDailyLossUsd > 0 &&
+      dailyPnlUsd <= -account.maxDailyLossUsd) {
+    fail('DAILY_LOSS_LIMIT_REACHED', 'Daily loss limit reached. New exposure is paused; existing positions may still be sold.');
+  }
   const perTradeCapUsd = round(currentEquityUsd * 0.10);
   if (!closingPosition && notionalUsd > perTradeCapUsd) {
     fail('TRADE_EXCEEDS_10_PERCENT_CAP', 'Each order is limited to 10% of current portfolio value.');

@@ -7,6 +7,7 @@ const POLL_INTERVAL_MS = Number(process.env.QX_WORKER_POLL_MS || 1200);
 const LEASE_SECONDS = Math.min(300, Math.max(30, Number(process.env.QX_WORKER_LEASE_SECONDS || 120)));
 const WORKER_ID = process.env.QX_WORKER_ID || `qx-worker-${crypto.randomUUID()}`;
 const NETWORKS = ['solana', 'bsc'];
+const QUEUE_NETWORKS = ['solana'];
 
 function requiredEnv(name) {
   const value = process.env[name];
@@ -41,6 +42,21 @@ function decryptAesGcm(bundle, key) {
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
+function validManagedPositionChange(change, job) {
+  if (!change || typeof change !== 'object' ||
+      change.tokenMint !== job.tokenMint || change.side !== job.side ||
+      !/^[0-9]{1,40}$/.test(String(change.preBalanceRaw || '')) ||
+      !/^[0-9]{1,40}$/.test(String(change.balanceRaw || '')) ||
+      !/^-?[1-9][0-9]{0,40}$/.test(String(change.deltaRaw || ''))) return false;
+  const pre = BigInt(change.preBalanceRaw);
+  const delta = BigInt(change.deltaRaw);
+  const balance = BigInt(change.balanceRaw);
+  if (pre + delta !== balance || balance < 0n) return false;
+  if (job.side === 'buy') return delta > 0n;
+  if (job.side === 'sell') return delta < 0n && -delta === BigInt(job.amountRaw);
+  return false;
 }
 
 function safeJson(value) {
@@ -95,8 +111,9 @@ function assertAdapter(adapter, network) {
   }
 }
 
-function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, workerId = WORKER_ID, logger = console }) {
+function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey, managedWalletResolver = null, workerId = WORKER_ID, logger = console, workerHeartbeatEnabled = false }) {
   let stopping = false;
+  let lastWorkerHeartbeatAt = 0;
 
   function keyForSession(session) {
     const key = encryptionKeys[String(session.encryption_key_version)];
@@ -123,17 +140,38 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
 
     let broadcastMarkerWritten = false;
     try {
-      const secretRows = await rpc.call('qx_execution_session_get_secret', { p_session_id: job.sessionId });
-      const session = Array.isArray(secretRows) ? secretRows[0] : secretRows;
-      if (!session || session.status !== 'active') throw new Error('SESSION_NOT_ACTIVE');
-      if (session.network !== network) throw new Error('SESSION_NETWORK_MISMATCH');
-
-      const sessionSecret = decryptAesGcm(session, keyForSession(session));
+      let session = null;
+      let platformFeeBps = Number(job.platformFeeBps || 50);
       let prepared;
-      try {
-        prepared = await adapter.prepareAndSign({ job, session, sessionSecret });
-      } finally {
-        // Best-effort memory hygiene. JS strings cannot be reliably zeroized.
+
+      if (job.executionMode === 'managed_wallet') {
+        if (network !== 'solana' || !managedWalletResolver ||
+            typeof managedWalletResolver.resolveForJob !== 'function') {
+          throw new Error('MANAGED_WALLET_EXECUTION_NOT_CONFIGURED');
+        }
+        const managedWallet = await managedWalletResolver.resolveForJob(job);
+        if (!managedWallet || managedWallet.ownerWallet !== job.ownerWallet ||
+            managedWallet.network !== network || managedWallet.provider !== 'turnkey' ||
+            !managedWallet.signer || managedWallet.signer.walletAddress !== managedWallet.address) {
+          throw new Error('MANAGED_WALLET_RESOLUTION_INVALID');
+        }
+        prepared = await adapter.prepareAndSign({ job, managedWallet, signer: managedWallet.signer });
+      } else {
+        const secretRows = await rpc.call('qx_execution_session_get_secret', { p_session_id: job.sessionId });
+        session = Array.isArray(secretRows) ? secretRows[0] : secretRows;
+        if (!session || session.status !== 'active') throw new Error('SESSION_NOT_ACTIVE');
+        if (session.network !== network) throw new Error('SESSION_NETWORK_MISMATCH');
+
+        platformFeeBps = Number(session.platform_fee_bps || 50);
+        const sessionSecret = decryptAesGcm(session, keyForSession(session));
+        try {
+          prepared = await adapter.prepareAndSign({ job, session, sessionSecret });
+        } finally {
+          // Best-effort memory hygiene. JS strings cannot be reliably zeroized.
+        }
+      }
+      if (!Number.isInteger(platformFeeBps) || platformFeeBps < 0 || platformFeeBps > 1000) {
+        throw new Error('INVALID_PLATFORM_FEE_BPS');
       }
       if (!prepared || typeof prepared.serializedTransaction !== 'string' || !prepared.serializedTransaction ||
           typeof prepared.txSignature !== 'string' || prepared.txSignature.length < 16) {
@@ -141,6 +179,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
       }
 
       const encryptedTx = encryptAesGcm(prepared.serializedTransaction, txEncryptionKey, '1');
+      const prepareMetadata = safeJson(prepared.metadata);
       const stored = await rpc.call('qx_execution_job_prepare', {
         p_job_id: job.id,
         p_worker_id: workerId,
@@ -148,7 +187,8 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         p_signed_tx_ciphertext: encryptedTx.ciphertext,
         p_signed_tx_iv: encryptedTx.iv,
         p_signed_tx_auth_tag: encryptedTx.authTag,
-        p_signed_tx_key_version: encryptedTx.keyVersion
+        p_signed_tx_key_version: encryptedTx.keyVersion,
+        p_prepare_metadata: prepareMetadata
       });
       if (stored !== true) throw new Error('JOB_PREPARE_REJECTED');
 
@@ -169,10 +209,23 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
         throw new Error('BROADCAST_SIGNATURE_MISMATCH_REQUIRES_RECONCILIATION');
       }
 
-      const confirmation = await adapter.confirm(prepared.txSignature);
+      const confirmation = await adapter.confirm(prepared.txSignature, { ...job, prepareMetadata });
+      const feeSettlement = confirmation && confirmation.feeSettlement;
+      const managedFeeVerified = job.executionMode !== 'managed_wallet' || Boolean(
+        feeSettlement && feeSettlement.settled === true &&
+        feeSettlement.feeBps === 50 &&
+        feeSettlement.feeAmount === prepareMetadata.feeAmountLamports &&
+        feeSettlement.feeAccount === prepareMetadata.feeWallet &&
+        feeSettlement.feePayer === prepareMetadata.feePayer &&
+        feeSettlement.feeMint === 'So11111111111111111111111111111111111111112'
+      );
+      const positionChange = confirmation && confirmation.positionChange;
+      const managedPositionVerified = job.executionMode !== 'managed_wallet' ||
+        validManagedPositionChange(positionChange, job);
       if (confirmation && confirmation.verified === true &&
           confirmation.signature === prepared.txSignature &&
-          ['confirmed', 'finalized'].includes(confirmation.status)) {
+          ['confirmed', 'finalized'].includes(confirmation.status) &&
+          managedFeeVerified && managedPositionVerified) {
         return rpc.call('qx_execution_job_finish', {
           p_job_id: job.id,
           p_worker_id: workerId,
@@ -183,8 +236,9 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             verifiedTxSignature: confirmation.signature,
             confirmationStatus: confirmation.status,
             network,
-            feeBps: Number(session.platform_fee_bps || 50),
-            adapterReceipt: safeJson(confirmation.receipt)
+            feeBps: platformFeeBps,
+            ...(job.executionMode === 'managed_wallet' ? { feeSettlement, positionChange } : {}),
+            adapterReceipt: safeJson(confirmation.receipt), prepareMetadata
           }
         });
       }
@@ -223,20 +277,30 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   async function runOnce() {
     if (stopping) return { status: 'stopping' };
     // Do not claim jobs until at least one fully implemented chain adapter is loaded.
-    const readyNetworks = NETWORKS.filter(network => {
+    const readyNetworks = QUEUE_NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (readyNetworks.length !== NETWORKS.length) return { status: 'idle_waiting_for_both_chain_adapters' };
+    if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
+    if (workerHeartbeatEnabled &&
+        (!lastWorkerHeartbeatAt || Date.now() - lastWorkerHeartbeatAt >= 15000)) {
+      const heartbeat = await rpc.call('qx_execution_worker_heartbeat', {
+        p_worker_id: workerId,
+        p_networks: readyNetworks
+      });
+      if (heartbeat !== true) throw new Error('EXECUTION_WORKER_HEARTBEAT_FAILED');
+      lastWorkerHeartbeatAt = Date.now();
+    }
 
     const claimed = await rpc.call('qx_execution_job_claim', {
       p_worker_id: workerId,
-      p_lease_seconds: LEASE_SECONDS
+      p_lease_seconds: LEASE_SECONDS,
+      p_networks: readyNetworks
     });
     const jobs = Array.isArray(claimed) ? claimed : claimed ? [claimed] : [];
     if (!jobs.length) return { status: 'idle' };
     const job = jobs[0];
     if (!readyNetworks.includes(String(job.network).toLowerCase())) {
-      // This should be unreachable because both adapters are required before claiming.
+      // This should be unreachable because the claim RPC is scoped to ready networks.
       await finishFailure(job, 'CHAIN_ADAPTER_NOT_CONFIGURED');
       return { status: 'failed', jobId: job.id, code: 'CHAIN_ADAPTER_NOT_CONFIGURED' };
     }
@@ -244,21 +308,41 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
   }
 
   async function reconcileOnce() {
-    const ready = NETWORKS.every(network => {
+    const readyNetworks = QUEUE_NETWORKS.filter(network => {
       try { assertAdapter(adapters[network], network); return true; } catch { return false; }
     });
-    if (!ready) return { status: 'idle_waiting_for_both_chain_adapters' };
-    const rows = await rpc.call('qx_execution_job_list_reconciliation', { p_limit: 25 });
+    if (!readyNetworks.length) return { status: 'idle_waiting_for_chain_adapter' };
+    const rows = await rpc.call('qx_execution_job_list_reconciliation', {
+      p_limit: 1, p_networks: readyNetworks
+    });
     const jobs = Array.isArray(rows) ? rows : rows ? [rows] : [];
     let reconciled = 0;
     for (const job of jobs) {
       const network = String(job.network || '').toLowerCase();
-      if (!NETWORKS.includes(network)) continue;
+      if (!readyNetworks.includes(network)) continue;
       try {
-        const confirmation = await adapters[network].confirm(job.txSignature);
+        const confirmation = await adapters[network].confirm(job.txSignature, job);
         if (!confirmation || confirmation.verified !== true || confirmation.signature !== job.txSignature) continue;
         if (!['confirmed', 'finalized', 'failed'].includes(confirmation.status)) continue;
         const resolution = confirmation.status === 'failed' ? 'failed' : 'confirmed';
+        const feeSettlement = confirmation.feeSettlement;
+        const prepared = safeJson(job.prepareMetadata || job.prepare_metadata);
+        const positionChange = confirmation.positionChange;
+        const positionJob = {
+          ...job,
+          tokenMint: job.tokenMint || prepared.tokenMint,
+          side: job.side || prepared.side,
+          amountRaw: job.amountRaw || prepared.amountRaw
+        };
+        if (resolution === 'confirmed' && job.executionMode === 'managed_wallet' && !(
+          feeSettlement && feeSettlement.settled === true &&
+          feeSettlement.feeBps === 50 &&
+          feeSettlement.feeAmount === prepared.feeAmountLamports &&
+          feeSettlement.feeAccount === prepared.feeWallet &&
+          feeSettlement.feePayer === prepared.feePayer &&
+          feeSettlement.feeMint === 'So11111111111111111111111111111111111111112' &&
+          validManagedPositionChange(positionChange, positionJob)
+        )) continue;
         const result = await rpc.call('qx_execution_job_reconcile', {
           p_job_id: job.id,
           p_worker_id: workerId,
@@ -269,6 +353,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
             verifiedTxSignature: confirmation.signature,
             confirmationStatus: confirmation.status,
             network,
+            ...(resolution === 'confirmed' ? { feeSettlement, ...(job.executionMode === 'managed_wallet' ? { positionChange } : {}) } : {}),
             adapterReceipt: safeJson(confirmation.receipt)
           }
         });
@@ -304,18 +389,41 @@ async function main() {
     url: requiredEnv('SUPABASE_URL'),
     serviceRoleKey: requiredEnv('SUPABASE_SERVICE_ROLE_KEY')
   });
-  const encryptionKeys = {
-    '1': decodeKey('QX_SESSION_ENCRYPTION_KEY_V1')
-  };
+  const encryptionKeys = {};
+  if (process.env.QX_SESSION_ENCRYPTION_KEY_V1) {
+    encryptionKeys['1'] = decodeKey('QX_SESSION_ENCRYPTION_KEY_V1');
+  }
   const txEncryptionKey = decodeKey('QX_TX_ENCRYPTION_KEY_V1');
-  const worker = createWorker({ rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey });
 
-  const shutdown = async () => { await worker.stop(); process.exit(0); };
+  let managedWalletResolver = null;
+  if (process.env.TURNKEY_ORGANIZATION_ID &&
+      process.env.TURNKEY_API_PUBLIC_KEY &&
+      process.env.TURNKEY_API_PRIVATE_KEY) {
+    const { createManagedWalletResolver } = require('./managed-wallet-registry');
+    const { createTurnkeySolanaSigner } = require('./turnkey-solana-signer');
+    managedWalletResolver = createManagedWalletResolver({
+      rpc,
+      createSigner: ({ walletAddress }) => createTurnkeySolanaSigner({ walletAddress })
+    });
+  }
+
+  const worker = createWorker({
+    rpc, adapters: loadAdapters(), encryptionKeys, txEncryptionKey, managedWalletResolver,
+    workerHeartbeatEnabled: true
+  });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void worker.stop();
+    console.log('[QX worker] shutdown requested; finishing the in-flight operation');
+  };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 
   console.log(`[QX worker] started ${worker.workerId}`);
-  while (true) {
+  while (!shuttingDown) {
     try {
       await worker.reconcileOnce();
       const result = await worker.runOnce();

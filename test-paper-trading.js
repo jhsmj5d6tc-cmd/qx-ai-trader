@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createAccount, snapshot, updateMarks, placeOrder, stopAccount, resumeAccount, listOrders } = require('./paper-trading');
 let passed = 0;
 function test(fn, label) { fn(); passed++; console.log('PASS', label); }
@@ -135,5 +137,45 @@ test(() => {
   assert.equal(exit.created, true);
   assert.equal(exit.account.positions.length, 0);
 }, 'losses never halt buys or sells');
+
+
+test(() => {
+  const a = createAccount(wallet, { startingBalanceUsd:100, maxTradeUsd:50, maxDailyLossUsd:2 }, now);
+  placeOrder(a, { asset:'TOKEN-DAILY-LOSS', side:'buy', referencePriceUsd:10,
+    notionalUsd:10, slippageBps:0, idempotencyKey:key(18) }, now);
+  const marked = updateMarks(a, { 'TOKEN-DAILY-LOSS':7.9 }, now);
+  assert.ok(marked.dailyPnlUsd <= -2);
+  assert.equal(marked.dailyLossPaused, true);
+  assert.throws(() => placeOrder(a, { asset:'TOKEN-NEW-AFTER-LOSS', side:'buy',
+    referencePriceUsd:1, notionalUsd:5, slippageBps:0, idempotencyKey:key(19) }, now),
+    e => e.code === 'DAILY_LOSS_LIMIT_REACHED');
+  const exit = placeOrder(a, { asset:'TOKEN-DAILY-LOSS', side:'sell',
+    referencePriceUsd:7.9, notionalUsd:1, slippageBps:0,
+    closePosition:true, idempotencyKey:key(20) }, now);
+  assert.equal(exit.created, true);
+  assert.equal(exit.account.positions.length, 0);
+}, 'daily loss limit blocks new paper exposure but permits full exits');
+
+const paperSql = fs.readFileSync(path.join(__dirname, 'migration-paper-ledger.sql'), 'utf8');
+for (const rpc of ['qx_paper_engine_acquire','qx_paper_engine_release','qx_paper_enabled_accounts']) {
+  assert.ok(paperSql.includes('function public.' + rpc), 'paper ledger migration defines ' + rpc);
+}
+assert.ok(paperSql.includes('create table if not exists private.qx_paper_engine_leases'));
+assert.ok(paperSql.includes('lease_expires_at<=pg_catalog.now()'), 'expired leases can be taken over');
+assert.ok(paperSql.includes('private.qx_paper_engine_leases.owner_id=excluded.owner_id'), 'only the current owner can renew a live lease');
+assert.ok(paperSql.includes("state->>'botEnabled'='true'"), 'startup recovery restores only explicitly enabled paper accounts');
+assert.ok(paperSql.includes('to service_role;'), 'paper engine RPCs are service-role only');
+const compactPaperSql = paperSql.replace(/\s+/g, '');
+for (const signature of [
+  'qx_paper_engine_acquire(text,text,uuid,integer)',
+  'qx_paper_engine_release(text,text,uuid)',
+  'qx_paper_enabled_accounts()'
+]) {
+  assert.ok(compactPaperSql.includes('revokeallonfunctionpublic.' + signature + 'frompublic,anon,authenticated;'), 'browser roles cannot call ' + signature);
+  assert.ok(compactPaperSql.includes('grantexecuteonfunctionpublic.' + signature + 'toservice_role;'), 'only service_role can call ' + signature);
+}
+
+passed++;
+console.log('PASS paper engine lease and recovery SQL contract');
 
 console.log('QX paper trading tests:', passed, 'passed');

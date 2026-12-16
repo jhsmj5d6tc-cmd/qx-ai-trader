@@ -27,6 +27,24 @@
   <div class="message" id="qxWalletMessage" aria-live="polite">Choose your network and wallet.</div>
   <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
  </section>
+ <section class="panel hidden" id="managedWalletPanel">
+  <div class="panel-title">QX TRADING WALLET · SOLANA</div>
+  <div class="wallet-summary"><span>QX WALLET</span><strong id="managedWalletAddress">NOT CREATED</strong></div>
+  <div class="wallet-summary"><span>AVAILABLE BALANCE</span><strong id="managedWalletBalance">— SOL</strong></div>
+  <button class="btn primary" id="managedWalletBtn" type="button" disabled style="margin-top:12px">CREATE QX TRADING WALLET</button>
+  <div class="message" id="managedWalletMessage" aria-live="polite">Connect and authenticate Phantom to create your separate QX trading wallet. Your Phantom recovery phrase and private key are never requested.</div>
+  <div class="field"><label for="managedFundingAmount">ADD SOL FROM PHANTOM</label><input id="managedFundingAmount" type="text" inputmode="decimal" value="0.1" autocomplete="off" spellcheck="false"></div>
+  <button class="btn muted-btn" id="managedFundingBtn" type="button" disabled>ADD SOL FROM PHANTOM</button>
+  <div class="message" id="managedFundingMessage" aria-live="polite">After creating your QX wallet, choose an amount and approve the transfer in Phantom. QX does not display a manual deposit address.</div>
+  <div class="wallet-summary"><span>BOT STATUS</span><strong id="managedTradingStatus">STOPPED</strong></div>
+  <div class="grid" style="margin-top:12px">
+   <button class="btn primary" id="managedTradingStartBtn" type="button" disabled>START BOT</button>
+   <button class="btn muted-btn" id="managedTradingStopBtn" type="button" disabled>STOP BOT</button>
+  </div>
+  <button class="btn muted-btn" id="managedAiDryRunBtn" type="button" disabled>RUN AI DRY-RUN · NO FUNDS MOVED</button>
+  <div class="message" id="managedAiDryRunMessage" aria-live="polite">Dry-run tests the Solana AI signal and records a simulated intent only. It never signs or broadcasts.</div>
+  <div class="message" id="managedTradingMessage" aria-live="polite">Authorize your trading limits first. STOP prevents new trades; it does not liquidate existing positions.</div>
+ </section>
  <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
   <div class="panel-title">Trading Overview</div>
   <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="1" step="1" placeholder="Enter amount" inputmode="decimal"></div>
@@ -37,6 +55,8 @@
   </div>
   <div class="wallet-summary"><span>OPEN POSITIONS</span><strong>—</strong></div>
   <div class="field"><label for="maxTradeUsd">MAXIMUM TRADE (USD)</label><input id="maxTradeUsd" type="number" min="1" step="0.01" value="2.50" inputmode="decimal"></div>
+   <div class="field"><label for="maxDailyLossUsd">MAXIMUM DAILY LOSS (USD)</label><input id="maxDailyLossUsd" type="number" min="1" step="0.01" value="10" inputmode="decimal"></div>
+   <div class="message">Daily-loss, stop-loss, and take-profit limits are included in your signed authorization, but live P&amp;L and automatic exits are not enforced yet. Live START stays locked until verified.</div>
   <div class="grid">
    <div class="field"><label for="maxSlippageBps">MAX SLIPPAGE (BPS)</label><select id="maxSlippageBps"><option value="10">0.10%</option><option value="25">0.25%</option><option value="50" selected>0.50%</option><option value="75">0.75%</option><option value="100">1.00%</option></select></div>
    <div class="field"><label for="stopLossPct">STOP LOSS (%)</label><input id="stopLossPct" type="number" min="0.5" max="50" step="0.5" value="5"></div>
@@ -87,7 +107,7 @@
 <script>
 
 (()=>{'use strict';
-const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;
+const API_BASE='https://qx-ai-trader.onrender.com';const apiUrl=path=>API_BASE+path;const authTokens={solana:null,bsc:null};let manualSwapServerEnabled=false;let managedWallet=null;let managedFundingPending=null;let managedTradingState='stopped';let managedTradingCanStart=false;let managedTradingAuthorized=false;let managedAiDryRunInFlight=false;let tradingAuthorized=false;
 const $=id=>document.getElementById(id),providers={solana:[],bsc:[]},connected={solana:null,bsc:null},balances={solana:null,bsc:null};
 const short=a=>a?a.slice(0,6)+'…'+a.slice(-5):'—';
 function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.some(x=>x.provider===p))return;providers.solana.push({id:'sol-'+providers.solana.length,name,provider:p})}
@@ -116,11 +136,201 @@ async function authenticateWallet(network,provider,address){
 function activeAuthNetwork(){return authTokens.bsc?'bsc':authTokens.solana?'solana':null}
 function authHeaders(network,extra={}){return {...extra,...(authTokens[network]?{authorization:'Bearer '+authTokens[network]}:{})}}
 async function revokeWalletSession(network){const token=authTokens[network];authTokens[network]=null;if(!token)return;try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json'}})}catch(_){}}
+function signatureToBase58(value){
+ if(typeof value==='string')return value;
+ const bytes=value instanceof Uint8Array?value:(value instanceof ArrayBuffer?new Uint8Array(value):null);
+ if(!bytes||!bytes.length)throw Error('Phantom did not return a transaction signature');
+ const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+ let number=0n;for(const byte of bytes)number=number*256n+BigInt(byte);
+ let encoded='';while(number>0n){const remainder=Number(number%58n);encoded=alphabet[remainder]+encoded;number/=58n}
+ let zeros=0;while(zeros<bytes.length&&bytes[zeros]===0)zeros++;
+ return '1'.repeat(zeros)+(encoded||'');
+}
+async function confirmManagedFunding(){
+ const pending=managedFundingPending;if(!pending)return null;
+ const r=await fetch(apiUrl('/api/managed-wallet/funding/confirm'),{
+  method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+  body:JSON.stringify(pending)
+ });
+ const j=await r.json().catch(()=>({}));
+ if(r.status===202){$('managedFundingMessage').textContent='Transfer sent. Waiting for finalized Solana confirmation…';return null}
+ if(!r.ok)throw Error(j.message||j.error||'Could not verify the funding transaction');
+ managedFundingPending=null;
+ $('managedFundingMessage').textContent='SOL deposit confirmed on Solana.';
+ await refreshManagedWalletBalance();
+ return j;
+}
+async function addManagedWalletFunds(){
+ const button=$('managedFundingBtn'),message=$('managedFundingMessage');
+ if(!managedWallet||!connected.solana||!authTokens.solana){message.textContent='Connect Phantom and create your QX trading wallet first.';return}
+ button.disabled=true;
+ try{
+  if(managedFundingPending){await confirmManagedFunding();return}
+  const amountSol=$('managedFundingAmount').value.trim();
+  message.textContent='Preparing a transfer from your connected Phantom wallet…';
+  const buildResponse=await fetch(apiUrl('/api/managed-wallet/funding/build'),{
+   method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({amountSol})
+  });
+  const build=await buildResponse.json().catch(()=>({}));
+  if(!buildResponse.ok)throw Error(build.message||build.error||'Could not prepare the SOL deposit');
+  const provider=connected.solana.provider;
+  if(typeof provider.signAndSendTransaction!=='function')throw Error('This wallet does not support signAndSendTransaction. Use Phantom to approve the deposit.');
+  const bytes=Uint8Array.from(atob(build.transaction),ch=>ch.charCodeAt(0));
+  const transaction=window.solanaWeb3.VersionedTransaction.deserialize(bytes);
+  message.textContent='Review the exact SOL amount in Phantom and approve the transfer to your QX trading wallet.';
+  const sent=await provider.signAndSendTransaction(transaction,{preflightCommitment:'confirmed'});
+  const signature=signatureToBase58(sent?.signature||sent);
+  managedFundingPending={requestId:build.requestId,signature};
+  message.textContent='Transfer submitted. Waiting for finalized confirmation…';
+  await confirmManagedFunding();
+ }catch(e){message.textContent=e.message||'SOL deposit failed.'}
+ finally{button.disabled=!(managedWallet&&connected.solana&&authTokens.solana);button.textContent=managedFundingPending?'VERIFY DEPOSIT':'ADD SOL FROM PHANTOM'}
+}
+async function refreshManagedWalletBalance(){
+ if(!managedWallet)return;
+ const message=$('managedWalletMessage');
+ try{
+  const r=await fetch(apiUrl('/api/wallet/solana/'+encodeURIComponent(managedWallet.address)),{cache:'no-store',headers:{accept:'application/json'}});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'QX wallet balance unavailable');
+  $('managedWalletBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;
+  message.textContent='Your separate QX Solana trading wallet is ready.';
+ }catch(e){$('managedWalletBalance').textContent='Balance unavailable';message.textContent=e.message}
+}
+async function refreshManagedTradingStatus(){
+ if(!connected.solana||!authTokens.solana){managedTradingAuthorized=false;managedTradingCanStart=false;updateManagedWalletPanel();return}
+ try{
+  const [stateResponse,authResponse]=await Promise.all([
+   fetch(apiUrl('/api/managed-trading/status'),{cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})}),
+   fetch(apiUrl('/api/trading-authorization/status'),{cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})})
+  ]);
+  const j=await stateResponse.json().catch(()=>({}));
+  const auth=await authResponse.json().catch(()=>({}));
+  if(!stateResponse.ok)throw Error(j.message||j.error||'Managed trading status unavailable');
+  if(!authResponse.ok)throw Error(auth.message||auth.error||'Trading authorization status unavailable');
+  managedTradingState=j.state==='running'?'running':'stopped';
+  managedTradingCanStart=j.canStart===true;
+  managedTradingAuthorized=auth.authorized===true;
+  if(!managedTradingAuthorized)$('managedTradingMessage').textContent='Authorize your trading limits before starting the bot.';
+  else if(!managedTradingCanStart){
+   const blockers=Array.isArray(j.readiness)?j.readiness:[];
+   $('managedTradingMessage').textContent=blockers.length
+    ?'NOT READY · '+blockers.join(' · ')
+    :'Execution worker setup is not complete. The bot cannot start yet.';
+  }
+  updateManagedWalletPanel();
+ }catch(e){managedTradingCanStart=false;managedTradingAuthorized=false;$('managedTradingMessage').textContent=e.message;updateManagedWalletPanel()}
+}
+async function setManagedTradingState(state){
+ const message=$('managedTradingMessage');
+ if(!connected.solana||!authTokens.solana||!managedWallet){message.textContent='Connect Phantom and create your QX trading wallet first.';return}
+ if(state==='running'&&!managedTradingAuthorized){message.textContent='Authorize your trading limits first.';return}
+ const button=state==='running'?$('managedTradingStartBtn'):$('managedTradingStopBtn');
+ button.disabled=true;message.textContent=state==='running'?'Checking trading authorization and execution readiness…':'Stopping new trades…';
+ try{
+  const r=await fetch(apiUrl('/api/managed-trading/control'),{
+   method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({state})
+  });
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||(Array.isArray(j.readiness)&&j.readiness.length?'NOT READY · '+j.readiness.join(' · '):j.error)||'Could not update bot status');
+  managedTradingState=j.state==='running'?'running':'stopped';
+  message.textContent=managedTradingState==='running'?'BOT STARTED · New managed trades may be queued.':'BOT STOPPED · No new trades will be started. Existing positions are unchanged.';
+ }catch(e){message.textContent=e.message}
+ finally{updateManagedWalletPanel()}
+}
+async function runManagedAiDryRun(){
+ const message=$('managedAiDryRunMessage'),button=$('managedAiDryRunBtn');
+ if(!connected.solana||!authTokens.solana||!managedWallet){message.textContent='Connect Phantom and create your QX trading wallet first.';return}
+ const config=authorizationConfig();
+ const tradeSizeUsd=Math.min(config.maxTradeUsd,config.budgetUsd);
+ if(!Number.isFinite(config.budgetUsd)||config.budgetUsd<50||
+    !Number.isFinite(tradeSizeUsd)||tradeSizeUsd<=0){
+  message.textContent='Enter a valid trading capital of at least $50 and a positive maximum trade size.';return;
+ }
+ managedAiDryRunInFlight=true;button.disabled=true;
+ message.textContent='Running one Solana AI assessment. This is a dry-run only; no transaction will be signed or broadcast.';
+ try{
+  const r=await fetch(apiUrl('/api/ai/internal-dry-run'),{
+   method:'POST',
+   headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
+   body:JSON.stringify({
+    budgetUsd:config.budgetUsd,maxDailyLossUsd:config.maxDailyLossUsd,tradeSizeUsd,riskProfile:config.riskProfile,
+    maxSlippageBps:config.maxSlippageBps
+   })
+  });
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'AI dry-run unavailable');
+  if(j.status==='no_trade'){
+   message.textContent='AI decision: HOLD. '+(j.reason||'No qualifying Solana opportunity. No intent or transaction created.');
+  }else if(j.status==='network_not_ready'){
+   message.textContent='No Solana candidate passed the AI assessment. No intent or transaction created.';
+  }else if(j.status==='dry_run'){
+   message.textContent='DRY-RUN INTENT SAVED · '+(j.tradeId||'')+' · Estimated '+Number(j.estimatedNotionalUsd||0).toFixed(2)+'. No signing, broadcast, or funds moved.';
+  }else{
+   message.textContent='AI dry-run completed. No funds moved.';
+  }
+ }catch(error){
+  message.textContent=String(error&&error.message||'AI dry-run failed');
+ }finally{
+  managedAiDryRunInFlight=false;
+  updateManagedWalletPanel();
+ }
+}
+
+async function loadManagedWallet(){
+ if(!connected.solana||!authTokens.solana)return;
+ try{
+  const r=await fetch(apiUrl('/api/managed-wallet/current'),{
+   cache:'no-store',headers:authHeaders('solana',{accept:'application/json'})
+  });
+  if(r.status===404){managedWallet=null;render();return}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'QX wallet lookup failed');
+  if(j.status!=='active'||!j.address)throw Error('QX wallet lookup response was incomplete');
+  managedWallet={address:j.address};
+  render();
+  await refreshManagedWalletBalance();await refreshManagedTradingStatus();
+ }catch(e){$('managedWalletMessage').textContent=e.message}
+}
+async function provisionManagedWallet(){
+ const button=$('managedWalletBtn'),message=$('managedWalletMessage');
+ if(!connected.solana||!authTokens.solana){message.textContent='Connect and authenticate Phantom first.';return}
+ button.disabled=true;message.textContent='Creating or retrieving your separate QX trading wallet…';
+ try{
+  const r=await fetch(apiUrl('/api/managed-wallet/provision'),{method:'POST',headers:authHeaders('solana',{accept:'application/json','content-type':'application/json'}),body:'{}'});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===202){message.textContent='Wallet creation is already in progress. Try refresh shortly.';return}
+  if(r.status===409){message.textContent=j.message||'Wallet creation needs safe reconciliation before retrying.';return}
+  if(!r.ok)throw Error(j.message||j.error||'QX trading wallet creation failed');
+  if(j.status!=='active'||!j.address)throw Error('QX wallet response was incomplete');
+  managedWallet={address:j.address};$('managedWalletAddress').textContent=short(j.address);
+  await refreshManagedWalletBalance();await refreshManagedTradingStatus();
+ }catch(e){message.textContent=e.message}
+ finally{button.disabled=!(connected.solana&&authTokens.solana);button.textContent=managedWallet?'REFRESH QX WALLET BALANCE':'CREATE QX TRADING WALLET'}
+}
 async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;render()}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
-function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';}
-async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();updateManualSwapControls();refreshAuthorizationStatus();await paperControl('stop');await refreshPaperAccount();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();updateManualSwapControls();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
+function updateManagedWalletPanel(){
+ const visible=Boolean(connected.solana&&authTokens.solana),walletReady=Boolean(visible&&managedWallet);
+ $('managedWalletPanel').classList.toggle('hidden',!visible);
+ $('managedWalletBtn').disabled=!visible;$('managedFundingBtn').disabled=!walletReady;
+ const tradingPanel=$('liveAuthorizationPanel');
+ tradingPanel.classList.toggle('hidden',!walletReady);
+ tradingPanel.style.display=walletReady?'block':'none';
+ $('managedTradingStatus').textContent=managedTradingState.toUpperCase();
+ $('managedTradingStartBtn').disabled=!(walletReady&&managedTradingAuthorized&&managedTradingCanStart&&managedTradingState!=='running');
+ $('managedTradingStopBtn').disabled=!(walletReady&&managedTradingState==='running');
+ $('managedAiDryRunBtn').disabled=!walletReady||managedAiDryRunInFlight;
+ if(!managedTradingCanStart)$('managedTradingMessage').textContent='The managed execution worker has not passed its final checks yet. START will become available after that setup is complete. STOP prevents new trades and does not liquidate positions.';
+ if(managedWallet){$('managedWalletAddress').textContent=short(managedWallet.address);$('managedWalletBtn').textContent='REFRESH QX WALLET BALANCE'}
+ else {$('managedWalletAddress').textContent='NOT CREATED';$('managedWalletBalance').textContent='— SOL';$('managedWalletBtn').textContent='CREATE QX TRADING WALLET'}
+ $('managedFundingBtn').textContent=managedFundingPending?'VERIFY DEPOSIT':'ADD SOL FROM PHANTOM';
+}
+function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';updateManagedWalletPanel();}
+async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}if(n==='solana'&&connected[n]?.address!==address){managedWallet=null;managedFundingPending=null;}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);if(n==='solana')await loadManagedWallet();$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();updateManualSwapControls();refreshAuthorizationStatus();await paperControl('stop');await refreshPaperAccount();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;if(n==='solana'){managedWallet=null;managedFundingPending=null;}revokeWalletSession(n);authTokens[n]=null;render();updateManualSwapControls();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(async()=>{await loadManagedWallet();await readBalance(n)}).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
 function chosenProviderFor(n){return connected[n]?.provider||null}
-function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();updateManualSwapControls();$('qxWalletMessage').textContent='Wallet disconnected.'}
+function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;if(n==='solana')managedWallet=null;render();updateManualSwapControls();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
 
@@ -129,7 +339,7 @@ function selectedNetwork(){return $('qxNetwork').value}
 function authorizationConfig(){
  const budgetUsd=Number($('tradeCapital').value),riskProfile=$('riskLevel').value;
  const maxTradeUsd=Number($('maxTradeUsd').value);
- return {budgetUsd,maxTradeUsd,riskProfile,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
+ return {budgetUsd,maxTradeUsd,maxDailyLossUsd:Number($('maxDailyLossUsd').value),riskProfile,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
 }
 function updateAuthorizationControls(){
  const n=selectedNetwork(),connectedWallet=connected[n],authorized=Boolean(authTokens[n]&&connectedWallet);
@@ -138,13 +348,14 @@ function updateAuthorizationControls(){
 async function refreshAuthorizationStatus(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n]){updateAuthorizationControls();return}
  try{const r=await fetch(apiUrl('/api/trading-authorization/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Authorization status unavailable');
-  $('authorizationMessage').textContent=j.authorized?('AUTHORIZED UNTIL '+new Date(j.expiresAt).toLocaleString()+' · Live execution remains disabled.'): 'No active delegated trading authorization.';
-  $('revokeBtn').disabled=!j.authorized;
- }catch(e){$('authorizationMessage').textContent=e.message}
+  tradingAuthorized=Boolean(j.authorized);
+  $('authorizationMessage').textContent=j.authorized?('AUTHORIZED UNTIL '+new Date(j.expiresAt).toLocaleString()+' · Execution start remains subject to worker readiness.'): 'No active delegated trading authorization.';
+  $('revokeBtn').disabled=!j.authorized;updateManagedWalletPanel();
+ }catch(e){tradingAuthorized=false;$('authorizationMessage').textContent=e.message;updateManagedWalletPanel()}
  updateAuthorizationControls();
 }
 async function authorizeTrading(){
- const n=selectedNetwork(),w=connected[n],config=authorizationConfig();
+ const n=managedWallet?'solana':selectedNetwork(),w=connected[n],config=authorizationConfig();
  if(!w||!authTokens[n]){ $('authorizationMessage').textContent='Connect and authenticate the selected network first.';return }
  try{
   $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
@@ -158,19 +369,24 @@ async function authorizeTrading(){
   }else signature=await w.provider.request({method:'personal_sign',params:[challenge.message,w.address]});
   const verifyResponse=await fetch(apiUrl('/api/trading-authorization/verify'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({challengeId:challenge.challengeId,signature})});
   const result=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(result.message||result.error||'Authorization verification failed');
-  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Live execution is still disabled.';
+  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Bot START remains disabled until execution worker checks pass.';
   $('revokeBtn').disabled=false;
  }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
  finally{updateAuthorizationControls()}
+ await refreshManagedTradingStatus();
 }
 async function revokeAuthorization(){
- const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
+ const n=managedWallet?'solana':selectedNetwork();if(!connected[n]||!authTokens[n])return;
  try{$('revokeBtn').disabled=true;$('authorizationMessage').textContent='Revoking authorization…';
   const r=await fetch(apiUrl('/api/trading-authorization/revoke'),{method:'POST',headers:authHeaders(n,{accept:'application/json'})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Revocation failed');
   $('authorizationMessage').textContent='Authorization revoked. No further autonomous trading authorization is active.';
+  if(n==='solana'){
+   await fetch(apiUrl('/api/managed-trading/control'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({state:'stopped'})}).catch(()=>null);
+   await refreshManagedTradingStatus();
+  }
  }catch(e){$('authorizationMessage').textContent=e.message;$('revokeBtn').disabled=false}
 }
-$('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);
+$('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);$('managedTradingStartBtn').addEventListener('click',()=>setManagedTradingState('running'));$('managedTradingStopBtn').addEventListener('click',()=>setManagedTradingState('stopped'));$('managedAiDryRunBtn').addEventListener('click',runManagedAiDryRun);$('managedWalletBtn').addEventListener('click',provisionManagedWallet);$('managedFundingBtn').addEventListener('click',addManagedWalletFunds);
 $('tradeCapital').addEventListener('input',()=>{const b=Number($('tradeCapital').value);const cap=b*({low:.02,medium:.05,high:.10}[$('riskLevel').value]||.05);if(Number.isFinite(cap)&&cap>0)$('maxTradeUsd').value=Math.max(.01,Math.floor(cap*100)/100).toFixed(2)});
 $('riskLevel').addEventListener('change',()=>{$('tradeCapital').dispatchEvent(new Event('input'))});
 

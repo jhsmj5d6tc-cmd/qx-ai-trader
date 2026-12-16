@@ -43,6 +43,12 @@ function makeAdapter(overrides = {}) {
       verified: true,
       signature,
       status: 'finalized',
+      feeSettlement: {
+        settled: true, feeBps: 50, feeAmount: '5000',
+        feeAccount: '11111111111111111111111111111113',
+        feeMint: 'So11111111111111111111111111111111111111112',
+        feePayer: '11111111111111111111111111111112'
+      },
       receipt: { test: true }
     }),
     ...overrides
@@ -98,13 +104,40 @@ async function main() {
   const noAdapterResult = await noAdapterWorker.runOnce();
 
   test(
-    noAdapterResult.status === 'idle_waiting_for_both_chain_adapters',
+    noAdapterResult.status === 'idle_waiting_for_chain_adapter',
     'No adapters must keep worker idle'
   );
 
   test(calls.length === 0, 'No job claim without adapters');
 
-  // 4. One adapter only: worker must not claim jobs
+  // 4. A production worker must publish health before claiming jobs.
+  const heartbeatCalls = [];
+  const heartbeatRpc = {
+    call: async (name, args) => {
+      heartbeatCalls.push({ name, args });
+      if (name === 'qx_execution_worker_heartbeat') return true;
+      if (name === 'qx_execution_job_claim') return [];
+      throw new Error('Unexpected heartbeat RPC: ' + name);
+    }
+  };
+  const heartbeatWorker = createWorker({
+    rpc: heartbeatRpc,
+    adapters: { solana: makeAdapter() },
+    encryptionKeys: { '1': key },
+    txEncryptionKey: key,
+    workerId: 'qx-worker-test-heartbeat',
+    workerHeartbeatEnabled: true,
+    logger: { error() {} }
+  });
+  const heartbeatResult = await heartbeatWorker.runOnce();
+  test(heartbeatResult.status === 'idle', 'Heartbeat-enabled worker can run an empty queue');
+  test(
+    heartbeatCalls[0]?.name === 'qx_execution_worker_heartbeat' &&
+    heartbeatCalls[1]?.name === 'qx_execution_job_claim',
+    'Worker health is published before queue claims'
+  );
+
+  // 4. One adapter only: worker claims only that configured network
   const partialWorker = createWorker({
     rpc: idleRpc,
     adapters: {
@@ -119,8 +152,14 @@ async function main() {
   const partialResult = await partialWorker.runOnce();
 
   test(
-    partialResult.status === 'idle_waiting_for_both_chain_adapters',
-    'One adapter must not enable execution'
+    partialResult.status === 'idle',
+    'One ready adapter may claim only its network'
+  );
+  test(
+    calls.at(-1).name === 'qx_execution_job_claim' &&
+    calls.at(-1).args.p_networks.length === 1 &&
+    calls.at(-1).args.p_networks[0] === 'solana',
+    'Worker claim is scoped to the configured adapter network'
   );
 
   // 5. Rejected broadcast marker: broadcast must never happen
@@ -238,7 +277,133 @@ async function main() {
     'Never mark uncertain broadcast as failed'
   );
 
-  // 7. Confirmed reconciliation must match exact signature
+  // 7. Managed-wallet jobs resolve the wallet by trusted user ID and never load legacy secrets.
+  const managedCalls = [];
+  let managedSignerPassed = false;
+  const managedRpc = {
+    call: async (name, args) => {
+      managedCalls.push({ name, args });
+      if (name === 'qx_execution_job_prepare' || name === 'qx_execution_job_mark_broadcast' ||
+          name === 'qx_execution_job_finish') return true;
+      if (name === 'qx_execution_session_get_secret') {
+        throw new Error('Managed-wallet job must not load a legacy session secret');
+      }
+      throw new Error(`Unexpected managed-wallet RPC: ${name}`);
+    }
+  };
+  const managedWallet = {
+    ownerWallet: '11111111111111111111111111111112',
+    network: 'solana',
+    provider: 'turnkey',
+    walletId: 'turnkey-wallet-001',
+    accountId: 'turnkey-account-001',
+    address: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+    signer: {
+      walletAddress: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+      async signVersionedTransaction(tx) { return tx; }
+    }
+  };
+  const managedConfirmContexts = [];
+  const managedAdapter = makeAdapter({
+    prepareAndSign: async ({ job, managedWallet: resolved, signer }) => {
+      managedSignerPassed = job.ownerWallet === resolved.ownerWallet &&
+        signer === resolved.signer && signer.walletAddress === resolved.address;
+      return {
+        serializedTransaction: 'managed-signed-transaction-bytes',
+        txSignature: 'managed-signature-1234567890',
+        metadata: {
+          feeBps: 50, feeAmountLamports: '5000',
+          feeWallet: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+          feePayer: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh'
+        }
+      };
+    },
+    broadcast: async () => ({ signature: 'managed-signature-1234567890' }),
+    confirm: async (signature, context) => {
+      managedConfirmContexts.push(context);
+      return {
+        verified: true, signature, status: 'finalized', receipt: { managed: true },
+        feeSettlement: {
+          settled: true, feeBps: 50, feeAmount: '5000',
+          feeAccount: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh',
+          feeMint: 'So11111111111111111111111111111111111111112',
+          feePayer: 'EqSZsoz4JkbUr7tp3Uuu9wpK9Co82X59fUoS7dTmZ9Hh'
+        },
+        positionChange: {
+          tokenMint: context.tokenMint, side: context.side,
+          preBalanceRaw: '0', deltaRaw: '100', balanceRaw: '100'
+        }
+      };
+    }
+  });
+  const managedWorker = createWorker({
+    rpc: managedRpc,
+    adapters: { solana: managedAdapter },
+    managedWalletResolver: {
+      resolveForJob: async job => {
+        assert.equal(job.ownerWallet, '11111111111111111111111111111112');
+        return managedWallet;
+      }
+    },
+    encryptionKeys: {},
+    txEncryptionKey: key,
+    workerId: 'qx-worker-managed',
+    logger: { error() {} }
+  });
+  const managedResult = await managedWorker.processJob({
+    id: 'job-managed',
+    ownerWallet: '11111111111111111111111111111112',
+    executionMode: 'managed_wallet',
+    network: 'solana',
+    platformFeeBps: 50,
+    tokenMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    side: 'buy',
+    amountRaw: '1000',
+    notionalUsd: '1'
+  });
+  test(managedResult === true, 'Managed-wallet transaction completes through the durable worker path');
+  test(managedSignerPassed, 'Managed-wallet signer is passed to the Solana adapter');
+  test(
+    managedConfirmContexts[0].prepareMetadata.feeBps === 50 &&
+    managedConfirmContexts[0].prepareMetadata.feeAmountLamports === '5000',
+    'Prepared fee metadata is passed into immediate chain confirmation'
+  );
+  const noFeeProofAdapter = makeAdapter({
+    prepareAndSign: async () => ({
+      serializedTransaction: 'managed-signed-transaction-without-fee-proof',
+      txSignature: 'managed-signature-no-fee-proof'
+    }),
+    broadcast: async () => ({ signature: 'managed-signature-no-fee-proof' }),
+    confirm: async signature => ({
+      verified: true, signature, status: 'finalized', receipt: { managed: true }
+    })
+  });
+  const noFeeProofWorker = createWorker({
+    rpc: managedRpc,
+    adapters: { solana: noFeeProofAdapter },
+    managedWalletResolver: { resolveForJob: async () => managedWallet },
+    encryptionKeys: {},
+    txEncryptionKey: key,
+    workerId: 'qx-worker-managed',
+    logger: { error() {} }
+  });
+  await noFeeProofWorker.processJob({
+    id: 'job-managed-no-fee-proof',
+    ownerWallet: '11111111111111111111111111111112',
+    executionMode: 'managed_wallet',
+    network: 'solana',
+    platformFeeBps: 50
+  });
+  const noFeeFinish = managedCalls.filter(call =>
+    call.name === 'qx_execution_job_finish' &&
+    call.args.p_job_id === 'job-managed-no-fee-proof'
+  ).at(-1);
+  test(noFeeFinish && noFeeFinish.args.p_status === 'submitted',
+    'Managed trade without on-chain fee proof cannot be marked confirmed');
+  test(!managedCalls.some(call => call.name === 'qx_execution_session_get_secret'),
+    'Managed-wallet execution never decrypts or fetches legacy session secrets');
+
+  // 8. Confirmed reconciliation must match exact signature
   const reconciliationCalls = [];
 
   const reconciliationRpc = {
@@ -248,8 +413,21 @@ async function main() {
       if (name === 'qx_execution_job_list_reconciliation') {
         return [{
           id: 'job-reconcile',
+          ownerWallet: '11111111111111111111111111111112',
           network: 'solana',
-          txSignature: 'abcdefghijklmnop1234'
+          executionMode: 'managed_wallet',
+          txSignature: 'abcdefghijklmnop1234',
+          prepareMetadata: {
+            feeBps: 50,
+            ownerWallet: '11111111111111111111111111111112',
+            walletAddress: '11111111111111111111111111111112',
+            feePayer: '11111111111111111111111111111112',
+            feeWallet: '11111111111111111111111111111113',
+            feeAmountLamports: '5000',
+            side: 'buy',
+            tokenMint: '11111111111111111111111111111114',
+            amountRaw: '1000'
+          }
         }];
       }
 
@@ -261,7 +439,27 @@ async function main() {
     }
   };
 
-  const reconciliationAdapter = makeAdapter();
+  const reconciliationAdapter = makeAdapter({
+    confirm: async signature => ({
+      verified: true,
+      signature,
+      status: 'finalized',
+      feeSettlement: {
+        settled: true, feeBps: 50, feeAmount: '5000',
+        feeAccount: '11111111111111111111111111111113',
+        feeMint: 'So11111111111111111111111111111111111111112',
+        feePayer: '11111111111111111111111111111112'
+      },
+      positionChange: {
+        tokenMint: '11111111111111111111111111111114',
+        side: 'buy',
+        preBalanceRaw: '0',
+        deltaRaw: '100',
+        balanceRaw: '100'
+      },
+      receipt: { test: true }
+    })
+  });
 
   const reconciliationWorker = createWorker({
     rpc: reconciliationRpc,
@@ -292,6 +490,10 @@ async function main() {
     reconcileCall.args.p_result.verifiedTxSignature ===
       'abcdefghijklmnop1234',
     'Reconciliation must carry exact verified signature'
+  );
+  test(
+    reconcileCall.args.p_result.positionChange.tokenMint === '11111111111111111111111111111114',
+    'Managed reconciliation derives token identity and amount from persisted prepare metadata'
   );
 
   // 8. STOP must prevent new job claims
