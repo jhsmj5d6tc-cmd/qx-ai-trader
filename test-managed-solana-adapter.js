@@ -95,7 +95,7 @@ function buildResponse() {
     swapInstruction: {
       programId: JUPITER_V6_PROGRAM_ID,
       accounts: [],
-      data: 'AA=='
+      data: '5RfLl3rjrSo='
     },
     cleanupInstruction: raw(closeWsol()),
     otherInstructions: [],
@@ -281,7 +281,7 @@ async function main() {
             computeBudgetInstructions: [], setupInstructions: [],
             swapInstruction: {
               programId: JUPITER_V6_PROGRAM_ID,
-              accounts: [], data: 'AA=='
+              accounts: [], data: '5RfLl3rjrSo='
             },
             cleanupInstruction: null, otherInstructions: [], tipInstruction: null
           };
