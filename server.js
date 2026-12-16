@@ -18,6 +18,7 @@ const { feeMatchesBps } = require('./solana-fees');
 const { buildNativeSolFeeInstruction, calculateNativeSolFeeLamports, verifyNativeSolFeeSettlement } = require('./solana-native-fee');
 const { findExistingFeeTokenAccount, inspectExistingFeeTokenAccountInfo } = require('./solana-fee-account-discovery');
 const paperTrading = require('./paper-trading');
+const { selectAiApprovedPaperCandidates } = require('./paper-ai-filter');
 const { buildManagedWalletFundingTransaction } = require('./managed-wallet-funding');
 const { verifyFundingReceipt } = require('./solana-funding');
 
@@ -2905,6 +2906,23 @@ async function runPaperAutoCycle(session, engine) {
       engine.lastDecisionAt = new Date().toISOString();
       return;
     }
+    let entryCandidates = candidates;
+    if (process.env.QX_PAPER_AI_FILTER_ENABLED === 'true') {
+      const ai = await runInternalAiAnalysis({ ...scan, results: candidates }, session.network);
+      engine.lastAiDecision = ai.decision;
+      engine.lastAiConfidence = ai.confidence;
+      engine.lastAiRiskLevel = ai.riskLevel;
+      engine.lastAiReason = ai.reason;
+      engine.lastAiAt = ai.generatedAt;
+      entryCandidates = selectAiApprovedPaperCandidates(candidates, ai, 75);
+      if (!entryCandidates.length) {
+        engine.lastAction = ai.decision === 'BUY' ? 'AI_HOLD_CANDIDATE_STALE_OR_UNQUALIFIED' :
+          'AI_HOLD:' + String(ai.riskLevel || 'HIGH') + ':' + String(ai.confidence || 0);
+        engine.lastDecisionAt = new Date().toISOString();
+        return;
+      }
+      engine.lastAction = 'AI_APPROVED_PAPER_ENTRY';
+    }
     if (selectedTier === 'STRICT') engine.lastAction = 'STRICT_MARKET_FILTER_ACTIVE:candidates=' + strictCandidates.length;
     if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE:candidates=' + fallbackCandidates.length;
     if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
@@ -2918,7 +2936,7 @@ async function runPaperAutoCycle(session, engine) {
     // liquidity and activity. Reuse that timestamped quote for entries instead
     // of requesting the same token again from Jupiter/DexScreener/GeckoTerminal.
     // This avoids duplicate provider traffic and rate-limit failures per cycle.
-    const quotedCandidates = candidates.map(candidate => {
+    const quotedCandidates = entryCandidates.map(candidate => {
       const priceUsd = Number(candidate.priceUsd);
       const liquidityUsd = Number(candidate.liquidityUsd);
       const observedAt = Date.parse(candidate.observedAt || scan.scannedAt || '');
