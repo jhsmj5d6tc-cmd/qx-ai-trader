@@ -259,3 +259,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - Authorization expiry is measured from `updated_at`, which advances on each new signed authorization. Budget reservations are scoped to that authorization generation, so a renewal starts a fresh budget window. Unresolved jobs remain recorded against their original generation until reconciled.
 
 - The queue v2 migration also replaces the trading-authorization revoke RPC for Solana: revoking authorization changes the managed control state to STOPPED, cancels queued and unbroadcast jobs, and releases their budget reservations. A transaction already past the broadcast marker remains in reconciliation and is never silently retried.
+
+- Website START and trade enqueue now share a multi-flag readiness gate: `QX_MANAGED_EXECUTION_SCHEMA_READY`, `QX_MANAGED_EXECUTION_WORKER_READY`, `QX_MANAGED_TRADING_CONTROL_ENABLED`, `QX_MANAGED_TRADE_ENQUEUE_ENABLED`, `QX_SOLANA_EXECUTION_ENABLED`, and `SOLANA_QX_FEE_SETTLEMENT_READY` must all be explicitly set to `true`. None are enabled by this code change. This prevents a partially configured API or worker from exposing a START control.
