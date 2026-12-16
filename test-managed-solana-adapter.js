@@ -175,6 +175,7 @@ async function main() {
     job: {
       ownerWallet, network: 'solana', executionMode: 'managed_wallet',
       platformFeeBps: 50, side: 'buy', tokenMint, amountRaw: amount, slippageBps: 50,
+      notionalUsd: '0.15', maxTradeUsd: '100', budgetUsd: '500',
       notionalUsd: '1', notionalUsd: '0.15', notionalUsd: '1', maxTradeUsd: '100', budgetUsd: '500'
     },
     managedWallet: { ownerWallet, address: managedAddress },
@@ -284,6 +285,7 @@ async function main() {
     job: {
       ownerWallet, network: 'solana', executionMode: 'managed_wallet',
       platformFeeBps: 50, side: 'sell', tokenMint, amountRaw: amount, slippageBps: 50,
+      notionalUsd: '1', maxTradeUsd: '100', budgetUsd: '500',
       maxTradeUsd: '100', budgetUsd: '500'
     },
     managedWallet: { ownerWallet, address: managedAddress },
