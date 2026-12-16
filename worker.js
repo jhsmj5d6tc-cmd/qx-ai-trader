@@ -133,7 +133,7 @@ function createWorker({ rpc, adapters = {}, encryptionKeys = {}, txEncryptionKey
           throw new Error('MANAGED_WALLET_EXECUTION_NOT_CONFIGURED');
         }
         const managedWallet = await managedWalletResolver.resolveForJob(job);
-        if (!managedWallet || managedWallet.userId !== job.userId ||
+        if (!managedWallet || managedWallet.ownerWallet !== job.ownerWallet ||
             managedWallet.network !== network || managedWallet.provider !== 'turnkey' ||
             !managedWallet.signer || managedWallet.signer.walletAddress !== managedWallet.address) {
           throw new Error('MANAGED_WALLET_RESOLUTION_INVALID');
