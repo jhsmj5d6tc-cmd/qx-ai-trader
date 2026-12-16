@@ -187,7 +187,7 @@ async function refreshPaperAccount(){
   renderPaper(data);renderPaperEngine(data.engine||{});
   if(h.ok){const history=await h.json().catch(()=>({}));renderPaperHistory(history.orders||[]);}
  }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
- const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled;
+ const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled||$('paperStatus').textContent==='STOPPED · DATA QUARANTINE';
 }
 let paperLivePollBusy=false;
 let paperLiveLastOrdersAt=0;
@@ -227,7 +227,7 @@ async function pollPaperLive(){
      const history=await historyResponse.json();
      renderPaperHistory(history.orders||[]);
      const liveTradeCount=Number(history.totalTradeCount);
-     if(Number.isFinite(liveTradeCount))$('paperTradeCount').textContent=String(liveTradeCount);
+     if(Number.isFinite(liveTradeCount))$('paperTradeCount').textContent=String(liveTradeCount)+( $('paperStatus').textContent==='STOPPED · DATA QUARANTINE'?' · archived':'');
      paperLiveLastOrdersAt=Date.now();
     }
    }finally{clearTimeout(historyTimeout)}
@@ -258,6 +258,15 @@ function renderPaper(d){
  if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
  $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
  if(d&&d.engine)renderPaperEngine(d.engine);
+ if(d&&d.stopReason==='DATA_INTEGRITY_GUARD'){
+  $('paperEquity').textContent='QUARANTINED';
+  $('paperPnl').textContent='—';
+  $('paperTradeCount').textContent=(Number.isFinite(count)?String(count):'—')+' · archived';
+  $('paperStatus').textContent='STOPPED · DATA QUARANTINE';
+  $('paperToggleBtn').textContent='BOT PAUSED';
+  $('paperToggleBtn').disabled=true;
+  $('paperMessage').textContent='Abnormal paper sell quote detected. Trading is paused; historical simulated orders are retained for review.';
+ }
 }
 function renderPaperHistory(orders){
  const host=$('paperHistory');host.textContent='';
