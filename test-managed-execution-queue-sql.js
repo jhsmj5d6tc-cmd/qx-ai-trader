@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue-v2.sql'), 'utf8');
+const sql = fs.readFileSync(require('node:path').join(__dirname, 'migration-managed-wallet-execution-queue-v3.sql'), 'utf8');
 const foundation = fs.readFileSync(require('node:path').join(__dirname, 'migration-foundation.sql'), 'utf8');
 const server = fs.readFileSync(require('node:path').join(__dirname, 'server.js'), 'utf8');
 
@@ -53,6 +53,10 @@ function main() {
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'maxTradeUsd')::numeric"));
   assert.ok(sql.includes("v_actual>(v_job.prepare_metadata->>'budgetUsd')::numeric"));
   assert.ok(sql.includes('qx_execution_budget_reservations'));
+  assert.ok(sql.includes('qx_execution_positions'));
+  assert.equal((sql.match(/MANAGED_TRADE_POSITION_BALANCE_PROOF_REQUIRED/g)||[]).length,2);
+  assert.ok(sql.includes('MANAGED_EXECUTION_OPEN_POSITION_LIMIT_REACHED'));
+  assert.ok(sql.includes("'tokenMint',j.job_data->>'tokenMint'"));
   assert.ok(sql.includes('authorization_updated_at=v_auth.updated_at'));
   assert.ok(sql.includes('authorization_updated_at timestamptz not null'));
   assert.ok(/on private\.qx_execution_budget_reservations\s*\(authorization_id\s*,\s*authorization_updated_at\s*,\s*status\s*\)/.test(sql), 'budget reservation index scopes authorization renewal generations');
