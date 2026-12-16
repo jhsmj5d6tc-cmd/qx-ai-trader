@@ -69,6 +69,8 @@ begin
     raise exception 'INVALID_MANAGED_WALLET_REGISTRATION';
   end if;
 
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(p_owner_wallet));
+
   select * into v_row
     from private.qx_managed_wallets
    where owner_wallet = p_owner_wallet and network = 'solana'
