@@ -256,7 +256,7 @@ async function runManagedAiDryRun(){
    method:'POST',
    headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),
    body:JSON.stringify({
-    budgetUsd:config.budgetUsd,tradeSizeUsd,riskProfile:config.riskProfile,
+    budgetUsd:config.budgetUsd,maxDailyLossUsd:config.maxDailyLossUsd,tradeSizeUsd,riskProfile:config.riskProfile,
     maxSlippageBps:config.maxSlippageBps
    })
   });
