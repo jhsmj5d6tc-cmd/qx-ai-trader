@@ -221,11 +221,11 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 
 ## Managed Solana execution queue proposal
 
-- Added `migration-managed-wallet-execution-queue.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
+- Added `migration-managed-wallet-execution-queue-v2.sql` as a separate, unapplied migration. It defines the managed-only queue, idempotent enqueue RPC, network-scoped lease claim, prepare metadata persistence, durable pre-broadcast marker, finish, and reconciliation RPCs.
 - Queue creation requires an active QX managed wallet and a signed Solana trading authorization created within the preceding 120 minutes. The QX trading fee is fixed at 50 bps in the database; clients cannot set it.
 - The worker now claims only networks for which an adapter is loaded, and the managed queue poll is explicitly restricted to Solana. It persists adapter-provided fee metadata with the prepared transaction and passes that metadata to both immediate confirmation and later reconciliation.
 - The queue migration is a proposal and is not applied. The existing worker still has no Solana adapter module or deployed background-worker service, and there is not yet an authenticated producer route/AI strategy that enqueues live jobs. Therefore this work does not start trading.
-- The current `max_open_positions` value is used only as a conservative cap on outstanding queue jobs in this first schema; it is not yet a verified count of on-chain token positions. A proper position ledger and risk reconciliation must be added before relying on that setting as a position limit.
+- The current `max_open_positions` value is used only as a conservative cap on outstanding queue jobs in this schema; it is not yet a verified count of on-chain token positions. A proper position ledger and risk reconciliation must be added before relying on that setting as a position limit.
 
 ## Website bot controls and STOP semantics
 
@@ -253,3 +253,5 @@ The user requires a direct in-site Phantom funding flow, not a visible deposit a
 - The claimed job carries the authorization limits from the database; the worker does not trust browser-provided limits. The price proof is stored with the prepared transaction for later audit.
 - The website enqueue endpoint requires `QX_MANAGED_TRADE_ENQUEUE_ENABLED=true` and an explicit comma-separated `QX_SOLANA_ALLOWED_TOKEN_MINTS` allowlist. The default allowlist is empty. The database separately checks the active 120-minute authorization, max trade, budget, slippage, and outstanding-job cap.
 - These gates are still disabled in the current environment; they are implementation safeguards, not permission to start live trading.
+
+- Queue v2 adds an idempotent USD budget reservation ledger keyed to the signed authorization. Each queued job reserves its declared notional; actual notional is independently verified before signing and must not exceed the reservation, per-trade limit, or authorization budget. Confirmed trades settle the reservation to actual spend; failed or stopped unbroadcast jobs release it. Submitted or ambiguous jobs retain their reservation until chain reconciliation.
