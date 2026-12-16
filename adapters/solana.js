@@ -264,6 +264,10 @@ function createSolanaManagedAdapter({
 }
 
 function fromEnvironment(env = process.env) {
+  if (env.SOLANA_QX_FEE_SETTLEMENT_READY !== 'true' ||
+      !env.TURNKEY_ORGANIZATION_ID || !env.TURNKEY_API_PUBLIC_KEY || !env.TURNKEY_API_PRIVATE_KEY) {
+    throw new Error('MANAGED_SOLANA_EXECUTION_PREREQUISITES_NOT_READY');
+  }
   const configuredCap = Number(env.SOLANA_MAX_COMPUTE_UNIT_PRICE_MICROLAMPORTS);
   return createSolanaManagedAdapter({
     rpcUrl: env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
