@@ -1,73 +1,69 @@
-QX AI TRADER
+# QX AI TRADER
 
-Autonomous AI Crypto Trading Bot
+QX AI Trader is a development-stage trading dashboard and API for market analysis, wallet authentication, risk configuration, and paper-trading workflows across Solana and BNB Chain.
 
-QX AI is an intelligent automated cryptocurrency trading platform designed to analyze markets and execute trades across Solana and BNB Chain.
+## Current implementation status
 
-Core Features
+- Wallet ownership authentication uses one-time challenges and wallet signatures.
+- Trading authorization is separate from basic wallet authentication and is stored through Supabase RPCs.
+- AI budget reservations and settlement are stored through Supabase RPCs.
+- The server now exposes authenticated paper-account, quote, simulated-order, order-history, stop, and resume endpoints. The paper ledger is persisted through a versioned Supabase RPC migration.
+- The paper engine simulates fills, slippage, virtual fees, positions, cash, realized/unrealized P&L, idempotency, per-trade limits, open-position limits, stop-loss/take-profit signals, and a daily-loss halt.
+- The dashboard includes a separate PAPER / DEMO panel. Live-trading authorization controls are hidden during the demo phase.
+- The execution worker includes encrypted session/transaction handling, a durable pre-broadcast marker, and reconciliation guards.
+- GitHub Actions runs the worker safety tests and JavaScript syntax checks.
 
-* AI-powered market analysis.
-* Automated buying and selling.
-* Continuous market monitoring.
-* Live wallet balance.
-* Real-time profit and loss tracking.
-* Automatic trade execution records.
-* Transaction history.
-* Automated risk management.
-* Start and stop controls.
-* No subscription fees.
+## Important: live trading is not enabled
 
-Supported Networks
+This repository does **not** currently contain audited Solana or BNB Chain execution adapters. The worker intentionally refuses to claim jobs unless both adapters are present and pass its interface checks. The server also reports server-side signing and broadcasting as disabled.
 
-* Solana
-* BNB Chain
+Do not treat a successful CI run, wallet connection, or trading authorization as evidence that a real trade can execute. No production trade should be enabled until:
+1. The Supabase schema and all RPC migrations have been reviewed and applied to the dedicated QX AI Trader project.
+2. Queue/session schema and worker RPCs are complete and integration-tested.
+3. Solana and BNB adapters are implemented against pinned SDK versions and reviewed for transaction-level policy enforcement.
+4. Devnet/testnet, revocation, stale-job, duplicate-submit, and reconciliation tests pass.
+5. An independent security review is complete.
 
-Trading Dashboard
+## Supabase migrations
 
-* Total portfolio balance.
-* Available trading balance.
-* Realized profit and loss.
-* Unrealized profit and loss.
-* Active positions.
-* Executed trades.
-* Recent trading activity.
-* AI engine status.
+- `migration-foundation.sql` is a **review-only proposal** for the current API's budget, authorization, and dry-run RPCs.
+- `migration-reconciliation.sql` is a **review-only proposal** for selected execution reconciliation and session proof RPCs. It assumes execution tables already exist.
+- `migration-paper-ledger.sql` is a **review-only proposal** for the persistent demo ledger and versioned compare-and-swap RPCs. It has not been applied or integration-tested.
+- No migration file has been applied or validated against the live Supabase schema. The worker queue/session tables and all worker RPCs are not yet provisioned by these files.
+- Apply nothing until the SQL has been reviewed against the dedicated project's live schema and a backup/rollback plan is ready.
 
-Revenue Model
+## Environment
 
-* No monthly subscriptions.
-* 0.05% fee on executed buy transactions.
-* 0.05% fee on executed sell transactions.
-* Fees must be disclosed before trading authorization.
+Configure secrets only in the relevant private hosting environment. Never paste service-role keys, API keys, wallet private keys, or seed phrases into chat or commit them to Git.
 
-Security
+The API requires its configured Supabase and AI-provider environment variables. The worker additionally expects:
 
-* Never request wallet seed phrases.
-* Never expose private keys.
-* Secure delegated transaction authorization.
-* Limited trading permissions.
-* Authorization revocation.
-* Transaction validation.
-* Automated risk controls.
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `QX_SESSION_ENCRYPTION_KEY_V1` (base64-encoded 32-byte key)
+- `QX_TX_ENCRYPTION_KEY_V1` (base64-encoded 32-byte key)
+- `QX_WORKER_ID` (optional)
+- `QX_WORKER_POLL_MS` (optional; default 1200)
+- `QX_WORKER_LEASE_SECONDS` (optional; default 120)
+- `QX_RPC_TIMEOUT_MS` (optional; default 12000)
 
-Development Roadmap
+Execution enable flags must remain unset/false until the corresponding audited adapters and their integration tests are complete.
 
-1. Core backend development.
-2. Trading dashboard.
-3. Market data integration.
-4. AI analysis engine.
-5. Paper trading and simulation.
-6. Solana integration.
-7. BNB Chain integration.
-8. Security testing.
-9. Controlled real trading launch.
+## Local checks
 
-Trading Safety
+```sh
+npm install
+npm test
+npm run check
+npm start
+```
 
-The initial version operates in paper trading mode. Real-money trading will only be enabled after testing, security reviews, and proper wallet authorization.
+Run the worker only after its database schema and audited adapters have been installed and reviewed:
 
-Project
+```sh
+npm run worker
+```
 
-QX AI TRADER
+## Project direction
 
-Autonomous intelligence. Smarter crypto trading.
+The agreed delivery order is **demo/paper trading first, real trading later**. See [`DEMO_READINESS.md`](./DEMO_READINESS.md) for the demo scope, acceptance checks, and remaining blockers. The paper-trading engine and authenticated API/UI are implemented on the review branch, but they remain unavailable until the paper-ledger migration is reviewed and applied to the dedicated Supabase project and a deployed API version is verified. Demo quote/fill behavior still needs integration testing and acceptance testing. The current branch is not a production-ready live trading release.

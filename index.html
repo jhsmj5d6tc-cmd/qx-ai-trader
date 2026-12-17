@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -7,16 +7,16 @@
 <title>QX AI TRADER</title>
 <style>
 :root{color-scheme:dark;--bg:#080811;--panel:#11111f;--panel2:#19172b;--line:#29263d;--purple:#9b70ff;--muted:#a5a1b7;--green:#39d7a1;--white:#fff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#21163b 0,transparent 48%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{max-width:760px;margin:auto;padding:0 18px}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand{font-size:21px;font-weight:850;letter-spacing:1.3px}.brand span{color:var(--purple)}.pill{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:8px 11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}main{padding:30px 0 48px}.intro{text-align:center;margin:8px 0 25px}.intro h1{font-size:27px;margin:0 0 8px;letter-spacing:.3px}.intro p{margin:0;color:var(--muted);font-size:13px}.panel{background:linear-gradient(145deg,#151326,#10101a);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}.panel-title{font-size:13px;font-weight:750;margin-bottom:16px}.field{display:flex;flex-direction:column;gap:8px;margin:12px 0}.field label{font-size:10px;letter-spacing:.7px;color:var(--muted)}select,input{width:100%;background:#0b0b15;color:white;border:1px solid #343049;border-radius:10px;padding:14px 13px;min-width:0;outline:none}select:focus,input:focus{border-color:var(--purple)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btn{width:100%;border:0;border-radius:11px;padding:15px 16px;font-size:12px;font-weight:800;letter-spacing:.3px}.primary{background:linear-gradient(100deg,#8654ee,#a276ff);color:white}.muted-btn{background:#262338;color:#fff;border:1px solid #39344f}.btn:disabled{opacity:.45;cursor:not-allowed}.wallet-summary{border:1px solid var(--line);background:#0b0b14;border-radius:11px;padding:13px;margin-top:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:11px}.wallet-summary span:first-child{color:var(--muted)}.message{min-height:18px;color:#c9b8ff;font-size:11px;line-height:1.6;margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat{background:#0c0c16;border:1px solid var(--line);border-radius:13px;padding:15px}.stat-label{font-size:10px;color:var(--muted);margin-bottom:9px}.stat-value{font-size:22px;font-weight:800}.notice{font-size:11px;color:var(--muted);line-height:1.65;text-align:center;margin:18px 8px 0}footer{text-align:center;border-top:1px solid var(--line);padding:20px;color:#77738a;font-size:10px}.hidden{display:none!important}@media(max-width:480px){.app{padding:0 13px}header{height:66px}.brand{font-size:19px}.intro h1{font-size:24px}.panel{padding:16px}.stat-value{font-size:20px}}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#21163b 0,transparent 48%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif}button,input,select{font:inherit}button{cursor:pointer}.app{max-width:760px;margin:auto;padding:0 18px}header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand{font-size:21px;font-weight:850;letter-spacing:1.3px}.brand span{color:var(--purple)}.pill{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:30px;padding:8px 11px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:7px}main{padding:30px 0 48px}.intro{text-align:center;margin:8px 0 25px}.intro h1{font-size:27px;margin:0 0 8px;letter-spacing:.3px}.intro p{margin:0;color:var(--muted);font-size:13px}.panel{background:linear-gradient(145deg,#151326,#10101a);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}.panel-title{font-size:13px;font-weight:750;margin-bottom:16px}.field{display:flex;flex-direction:column;gap:8px;margin:12px 0}.field label{font-size:10px;letter-spacing:.7px;color:var(--muted)}select,input{width:100%;background:#0b0b15;color:white;border:1px solid #343049;border-radius:10px;padding:14px 13px;min-width:0;outline:none}select:focus,input:focus{border-color:var(--purple)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btn{width:100%;border:0;border-radius:11px;padding:15px 16px;font-size:12px;font-weight:800;letter-spacing:.3px}.primary{background:linear-gradient(100deg,#8654ee,#a276ff);color:white}.muted-btn{background:#262338;color:#fff;border:1px solid #39344f}.btn:disabled{opacity:.45;cursor:not-allowed}.wallet-summary{border:1px solid var(--line);background:#0b0b14;border-radius:11px;padding:13px;margin-top:13px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:11px}.wallet-summary span:first-child{color:var(--muted)}.message{min-height:18px;color:#c9b8ff;font-size:11px;line-height:1.6;margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat{background:#0c0c16;border:1px solid var(--line);border-radius:13px;padding:15px}.stat-label{font-size:10px;color:var(--muted);margin-bottom:9px}.stat-value{font-size:22px;font-weight:800}.stat-value.positive{color:#39d7a1}.stat-value.negative{color:#ff5b68}.notice{font-size:11px;color:var(--muted);line-height:1.65;text-align:center;margin:18px 8px 0}footer{text-align:center;border-top:1px solid var(--line);padding:20px;color:#77738a;font-size:10px}.hidden{display:none!important}@media(max-width:480px){.app{padding:0 13px}header{height:66px}.brand{font-size:19px}.intro h1{font-size:24px}.panel{padding:16px}.stat-value{font-size:20px}}
 </style>
 
 </head>
 <body>
 <div class="app">
-<header><div class="brand">QX <span>AI TRADER</span></div><div class="pill"><span class="dot"></span><span id="systemState">CONNECTING</span></div></header>
+<header><div class="brand">QX <span>AI TRADER</span></div><button class="btn muted-btn" id="quickConnect" type="button" style="width:auto;padding:10px 14px">CONNECT WALLET</button><div class="pill"><span class="dot"></span><span id="systemState">CONNECTING</span></div></header>
 <main>
- <div class="intro"><h1>Automated Trading</h1><p>Your AI trading assistant, managed from one simple screen.</p></div>
- <section class="panel" id="qxWalletPanel">
+
+ <section class="panel hidden" id="qxWalletPanel">
   <div class="panel-title">Connect Wallet</div>
   <div class="grid">
    <div class="field"><label for="qxNetwork">NETWORK</label><select id="qxNetwork"><option value="solana">Solana</option><option value="bsc">BNB Chain</option></select></div>
@@ -27,29 +27,43 @@
   <div class="message" id="qxWalletMessage" aria-live="polite">Choose your network and wallet.</div>
   <div class="hidden"><button id="qxRefresh" type="button"></button><p id="qxSolState"></p><p id="qxSolAddress"></p><p id="qxSolBalance"></p><button id="qxSolDisconnect"></button><p id="qxBscState"></p><p id="qxBscAddress"></p><p id="qxBscBalance"></p><button id="qxBscDisconnect"></button><p id="qxApiState"></p></div>
  </section>
- <section class="panel">
-  <div class="panel-title">Trading Overview</div>
-  <div class="field"><label for="tradeCapital">TRADING CAPITAL (USD)</label><input id="tradeCapital" type="number" min="1" step="1" placeholder="Enter amount" inputmode="decimal"></div>
-  <div class="field"><label for="riskLevel">RISK LEVEL</label><select id="riskLevel"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
-  <div class="stats">
-   <div class="stat"><div class="stat-label">PROFIT / LOSS</div><div class="stat-value">—</div></div>
-   <div class="stat"><div class="stat-label">EXECUTED TRADES</div><div class="stat-value">—</div></div>
-  </div>
-  <div class="wallet-summary"><span>OPEN POSITIONS</span><strong>—</strong></div>
-  <div class="field"><label for="maxTradeUsd">MAXIMUM TRADE (USD)</label><input id="maxTradeUsd" type="number" min="1" step="0.01" value="2.50" inputmode="decimal"></div>
-  <div class="grid">
-   <div class="field"><label for="maxDailyLossUsd">MAX DAILY LOSS (USD)</label><input id="maxDailyLossUsd" type="number" min="1" step="0.01" value="5" inputmode="decimal"></div>
-   <div class="field"><label for="maxSlippageBps">MAX SLIPPAGE (BPS)</label><select id="maxSlippageBps"><option value="10">0.10%</option><option value="25">0.25%</option><option value="50" selected>0.50%</option><option value="75">0.75%</option><option value="100">1.00%</option></select></div>
-   <div class="field"><label for="stopLossPct">STOP LOSS (%)</label><input id="stopLossPct" type="number" min="0.5" max="50" step="0.5" value="5"></div>
-   <div class="field"><label for="takeProfitPct">TAKE PROFIT (%)</label><input id="takeProfitPct" type="number" min="0.5" max="500" step="0.5" value="10"></div>
-  </div>
-  <div class="field"><label for="maxOpenPositions">MAXIMUM OPEN POSITIONS</label><select id="maxOpenPositions"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select></div>
+ <section class="panel hidden" id="liveAuthorizationPanel" style="display:none">
+  <div class="panel-title">AUTOMATIC TRADING · BUILT-IN PROTECTION</div>
+  <div class="message">QX applies its own conservative trading limits automatically. You do not need to set trade size, risk level, stop loss, take profit, slippage, or open-position limits.</div>
+  <div class="message">Built-in policy: $500 authorization budget cap, maximum $10 per trade, 0.50% maximum slippage, 5% stop loss, 10% take profit, up to 3 open positions, and a $10 daily-loss cap. The $500 is a policy cap, not a claim about your deposit; available wallet funds remain a separate limit.</div>
   <label style="display:flex;gap:10px;align-items:flex-start;font-size:11px;line-height:1.6;color:var(--muted);margin:14px 0"><input id="feeConsent" type="checkbox" style="width:auto;margin-top:2px"><span>I explicitly approve a 0.50% QX platform fee on each executed buy and each executed sell. No monthly bot fee. This authorization lasts 120 minutes and can be revoked.</span></label>
-  <button class="btn primary" id="authorizeBtn" type="button" disabled style="margin-top:10px">AUTHORIZE TRADING LIMITS</button>
+  <button class="btn primary" id="authorizeBtn" type="button" disabled style="margin-top:10px">ENABLE AUTOMATIC TRADING</button>
   <button class="btn muted-btn" id="revokeBtn" type="button" disabled style="margin-top:9px">REVOKE AUTHORIZATION</button>
-  <div class="message" id="authorizationMessage" aria-live="polite">Connect and authenticate a wallet to authorize bounded trading. This does not enable live execution yet.</div>
+  <div class="message" id="authorizationMessage" aria-live="polite">Connect your wallet to enable autonomous trading. This signature authorizes the stated fee and bounded trading policy; it does not itself move funds.</div>
  </section>
- <p class="notice">A separate wallet signature is required to approve the exact limits and 0.50% fee. Live trading remains disabled until the secure execution engine is installed and tested.</p>
+ <section class="panel hidden" id="qxDepositPanel" style="display:none">
+  <div class="panel-title">QX TRADING WALLET · DEPOSIT</div>
+  <div class="wallet-summary"><span>YOUR QX DEPOSIT ADDRESS</span><strong id="qxDepositAddress">—</strong></div>
+  <button class="btn muted-btn" id="qxCopyDeposit" type="button">COPY DEPOSIT ADDRESS</button>
+  <div class="wallet-summary"><span>CONFIRMED BALANCE</span><strong id="qxDepositBalance">— SOL</strong></div>
+  <button class="btn muted-btn" id="qxRefreshDeposit" type="button">REFRESH DEPOSIT</button>
+  <div class="message" id="qxDepositMessage" aria-live="polite">Your separate QX deposit wallet is created after you connect and authenticate your wallet. Trading still needs a separate approval.</div>
+  <div class="message">Send Solana Devnet SOL only while the displayed network is Devnet. Live deposits are not enabled yet.</div>
+ </section>
+ <section class="panel" id="paperPanel">
+  <div class="panel-title">QX AI TRADER <span style="color:var(--green)">· PAPER</span></div>
+  <div class="stats">
+   <div class="stat"><div class="stat-label">Wallet Value</div><div class="stat-value" id="paperEquity">—</div></div>
+   <div class="stat"><div class="stat-label">Profit / Loss</div><div class="stat-value" id="paperPnl">—</div></div>
+   <div class="stat"><div class="stat-label">Trade Count</div><div class="stat-value" id="paperTradeCount">—</div></div>
+  </div>
+  <div class="wallet-summary"><span>Bot Status</span><strong id="paperStatus">Connect wallet first</strong></div>
+  <button class="btn primary" id="paperToggleBtn" type="button" disabled style="margin-top:14px">START BOT</button>
+  <div class="message" id="paperMessage" aria-live="polite">Paper trading only. No real funds are used.</div>
+  <div class="hidden">
+   <span id="paperCash">—</span><span id="paperPositions">—</span>
+   <input id="paperAsset"><select id="paperSide"><option value="buy">BUY</option></select><input id="paperNotional">
+   <button id="paperOrderBtn" type="button"></button><button id="paperRefreshBtn" type="button"></button>
+   <button id="paperStopBtn" type="button"></button><button id="paperResumeBtn" type="button"></button>
+   <div id="paperHistory"></div>
+  </div>
+ </section>
+<p class="notice">Paper mode only. No real trades are executed and no wallet funds are used.</p>
 </main>
 <footer>QX AI TRADER</footer>
 </div>
@@ -63,7 +77,7 @@ function addSol(name,p){if(!p||typeof p.connect!=='function'||providers.solana.s
 function addEvm(name,p){if(!p||typeof p.request!=='function'||providers.bsc.some(x=>x.provider===p))return;providers.bsc.push({id:'evm-'+providers.bsc.length,name,provider:p})}
 function scanSol(){providers.solana.length=0;const w=window;addSol('Phantom',w.phantom?.solana);addSol('Solflare',w.solflare);addSol('Backpack',w.backpack);addSol('Glow',w.glowSolana);addSol('Coin98',w.coin98?.solana);addSol('OKX Wallet',w.okxwallet?.solana);addSol('Trust Wallet',w.trustwallet?.solana);addSol('Solana Wallet',w.solana);if(Array.isArray(w.solana?.providers))w.solana.providers.forEach((p,i)=>addSol(p.name||'Solana provider '+(i+1),p))}
 function scanEvm(){providers.bsc.length=0;const w=window,root=w.ethereum;if(root?.providers?.length)root.providers.forEach((p,i)=>addEvm(p.isMetaMask?'MetaMask':p.isCoinbaseWallet?'Coinbase Wallet':p.isRabby?'Rabby':p.isTrust?'Trust Wallet':p.isBinance?'Binance Wallet':p.isBraveWallet?'Brave Wallet':'EVM wallet '+(i+1),p));addEvm('MetaMask',root?.isMetaMask?root:null);addEvm('Coinbase Wallet',w.coinbaseWalletExtension);addEvm('Trust Wallet',w.trustwallet?.ethereum);addEvm('Binance Wallet',w.BinanceChain);addEvm('OKX Wallet',w.okxwallet?.ethereum||w.okxwallet);addEvm('Rabby',w.rabby);addEvm('Brave Wallet',root?.isBraveWallet?root:null)}
-function registerStandardWallet(wallet){if(!wallet||!Array.isArray(wallet.accounts)||!wallet.features?.['standard:connect'])return;const adapter={connect:async()=>{const result=await wallet.features['standard:connect'].connect();const account=result?.accounts?.[0]||wallet.accounts?.[0];return{publicKey:{toString:()=>account?.address||''}}},disconnect:async()=>{try{await wallet.features['standard:disconnect']?.disconnect()}catch(_){}}};addSol(wallet.name||'Solana wallet',adapter);if($('qxNetwork').value==='solana')renderChoices()}
+function registerStandardWallet(wallet){if(!wallet||!Array.isArray(wallet.accounts)||!wallet.features?.['standard:connect'])return;let activeAccount=null;const adapter={connect:async()=>{const result=await wallet.features['standard:connect'].connect();activeAccount=result?.accounts?.[0]||wallet.accounts?.[0]||null;if(!activeAccount?.address)throw Error('Wallet Standard did not return an account address');return{publicKey:{toString:()=>activeAccount.address}}},signMessage:async(message)=>{const feature=wallet.features?.['solana:signMessage'];if(!feature||typeof feature.signMessage!=='function')throw Error('This wallet does not support Solana message signing. Choose Phantom, Solflare, or another wallet with signMessage support.');if(!activeAccount)activeAccount=wallet.accounts?.[0]||null;if(!activeAccount)throw Error('Connect the wallet account again before signing.');const results=await feature.signMessage({account:activeAccount,message});const signed=Array.isArray(results)?results[0]:results;const signature=signed?.signature;if(!signature)throw Error('Wallet did not return a message signature');return{signature}},disconnect:async()=>{try{await wallet.features['standard:disconnect']?.disconnect()}catch(_){}activeAccount=null}};addSol(wallet.name||'Solana wallet',adapter);if($('qxNetwork').value==='solana')renderChoices()}
 function renderChoices(){const n=$('qxNetwork').value,list=providers[n],sel=$('qxProvider'),old=sel.value;sel.innerHTML='';if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No compatible wallet detected';sel.append(o);return}list.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.append(o)});if(list.some(p=>p.id===old))sel.value=old}
 function discover(){scanSol();scanEvm();renderChoices();window.dispatchEvent(new Event('eip6963:requestProvider'));setTimeout(renderChoices,450)}
 async function authenticateWallet(network,provider,address){
@@ -87,23 +101,65 @@ function authHeaders(network,extra={}){return {...extra,...(authTokens[network]?
 async function revokeWalletSession(network){const token=authTokens[network];authTokens[network]=null;if(!token)return;try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json'}})}catch(_){}}
 async function readBalance(n){const w=connected[n];if(!w)return;try{const r=await fetch(apiUrl('/api/wallet/'+(n==='solana'?'solana':'bsc')+'/'+encodeURIComponent(w.address)),{cache:'no-store',headers:{accept:'application/json'}}),j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Balance unavailable');balances[n]=j;$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent=Number(j.balance).toFixed(6)+' '+j.unit;render()}catch(e){$(n==='solana'?'qxSolBalance':'qxBscBalance').textContent='Balance unavailable';$('qxWalletMessage').textContent=e.message}}
 function render(){for(const n of ['solana','bsc']){const w=connected[n],pre=n==='solana'?'qxSol':'qxBsc';$(pre+'State').textContent=w?'CONNECTED · '+w.name:'NOT CONNECTED';$(pre+'Address').textContent=w?short(w.address):'—';$(pre+'Balance').textContent=balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:(n==='solana'?'— SOL':'— BNB')}const n=$('qxNetwork').value,w=connected[n];$('walletSummary').textContent=w?short(w.address)+' · '+(balances[n]?Number(balances[n].balance).toFixed(6)+' '+balances[n].unit:'Balance loading…'):'No wallet connected';$('walletDot').textContent=w?'CONNECTED':'NOT CONNECTED';}
-async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();refreshAuthorizationStatus();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
+async function connect(){const n=$('qxNetwork').value,chosen=providers[n].find(x=>x.id===$('qxProvider').value);if(!chosen){$('qxWalletMessage').textContent='No compatible wallet found. Open the wallet browser or extension, then refresh.';return}try{let address='';if(n==='solana'){const result=await chosen.provider.connect();address=result?.publicKey?.toString?.()||chosen.provider.publicKey?.toString?.();if(!address)throw Error('Wallet did not return a public address')}else{const accounts=await chosen.provider.request({method:'eth_requestAccounts'});address=accounts?.[0];if(!address)throw Error('Wallet did not return an account');let chain=await chosen.provider.request({method:'eth_chainId'});if(chain!=='0x38'){try{await chosen.provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x38'}]})}catch(e){if(e.code===4902)throw Error('Add BNB Smart Chain to this wallet, then reconnect.');throw e}chain=await chosen.provider.request({method:'eth_chainId'})}if(chain!=='0x38')throw Error('Switch wallet to BNB Chain to continue')}connected[n]={provider:chosen.provider,name:chosen.name,address};balances[n]=null;render();$('qxWalletMessage').textContent='Verifying wallet ownership with a one-time signature…';await authenticateWallet(n,chosen.provider,address);$('qxWalletMessage').textContent='Wallet authenticated. Reading native balance…';await readBalance(n);$('qxWalletMessage').textContent='Wallet connected successfully.';render();updateAuthorizationControls();refreshAuthorizationStatus();if(n==='solana'){const qxReady=await ensureQxDepositWallet();if(qxReady)await refreshQxDeposit()}await paperControl('stop');await refreshPaperAccount();if(chosen.provider.on){chosen.provider.on('accountsChanged',accounts=>{if(connected[n]?.provider!==chosen.provider)return;if(!accounts?.length){disconnect(n);return}connected[n].address=accounts[0];balances[n]=null;revokeWalletSession(n);authTokens[n]=null;render();authenticateWallet(n,chosenProviderFor(n),accounts[0]).then(()=>readBalance(n)).catch(e=>$('qxWalletMessage').textContent=e.message)});if(n==='bsc')chosen.provider.on('chainChanged',chain=>{if(chain!=='0x38'&&connected[n]?.provider===chosen.provider)disconnect(n)})}}catch(e){$('qxWalletMessage').textContent=e.code===4001?'Connection request rejected.':(e.message||'Wallet connection failed')}}
 function chosenProviderFor(n){return connected[n]?.provider||null}
-function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();$('qxWalletMessage').textContent='Wallet disconnected.'}
+function disconnect(n){const old=connected[n];revokeWalletSession(n);if(n==='solana'&&old?.provider?.disconnect){try{old.provider.disconnect()}catch(_){}}connected[n]=null;balances[n]=null;render();updateAuthorizationControls();$('qxWalletMessage').textContent='Wallet disconnected.'}
 window.addEventListener('eip6963:announceProvider',e=>{if(e.detail?.provider?.request){addEvm(e.detail.info?.name||'EVM wallet',e.detail.provider);if($('qxNetwork').value==='bsc')renderChoices()}});
 window.addEventListener('wallet-standard:register-wallet',e=>registerStandardWallet(e.detail));window.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:registerStandardWallet}));
 
 
 function selectedNetwork(){return $('qxNetwork').value}
 function authorizationConfig(){
- const budgetUsd=Number($('tradeCapital').value),riskProfile=$('riskLevel').value;
- const maxTradeUsd=Number($('maxTradeUsd').value),maxDailyLossUsd=Number($('maxDailyLossUsd').value);
- return {budgetUsd,maxTradeUsd,riskProfile,maxDailyLossUsd,maxSlippageBps:Number($('maxSlippageBps').value),stopLossPct:Number($('stopLossPct').value),takeProfitPct:Number($('takeProfitPct').value),maxOpenPositions:Number($('maxOpenPositions').value),feeConsent:$('feeConsent').checked};
+ return {budgetUsd:500,maxTradeUsd:10,riskProfile:'low',maxSlippageBps:50,stopLossPct:5,takeProfitPct:10,maxOpenPositions:3,feeConsent:$('feeConsent').checked};
 }
 function updateAuthorizationControls(){
  const n=selectedNetwork(),connectedWallet=connected[n],authorized=Boolean(authTokens[n]&&connectedWallet);
+ const panel=$('liveAuthorizationPanel'),showAuthorization=n==='solana'&&Boolean(authTokens.solana&&connected.solana);
+ if(panel){panel.classList.toggle('hidden',!showAuthorization);panel.style.display=showAuthorization?'block':'none'}
  $('authorizeBtn').disabled=!authorized;$('revokeBtn').disabled=!authorized;
 }
+async function ensureQxDepositWallet(){
+ const n=selectedNetwork();
+ if(n!=='solana'||!connected.solana||!authTokens.solana)return false;
+ $('qxDepositPanel').classList.remove('hidden');$('qxDepositPanel').style.display='block';
+ $('qxDepositMessage').textContent='Creating or checking your dedicated QX deposit wallet…';
+ try{
+  const r=await fetch(apiUrl('/api/execution/session'),{method:'POST',headers:authHeaders('solana',{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'QX deposit wallet could not be created');
+  $('qxDepositAddress').textContent=j.walletAddress||'—';
+  $('qxDepositMessage').textContent=j.created?'Your dedicated QX wallet is ready. No trading authorization has been granted.':'Your existing dedicated QX wallet is ready.';
+  return Boolean(j.walletAddress);
+ }catch(e){
+  $('qxDepositAddress').textContent='—';$('qxDepositMessage').textContent=e.message||'QX deposit wallet unavailable';
+  return false;
+ }
+}
+async function refreshQxDeposit(){
+ const n=selectedNetwork(),panel=$('qxDepositPanel');
+ if(!panel)return;
+ if(n!=='solana'||!connected.solana||!authTokens.solana){panel.classList.add('hidden');panel.style.display='none';return}
+ panel.classList.remove('hidden');panel.style.display='block';
+ $('qxDepositMessage').textContent='Loading your dedicated QX wallet…';
+ try{
+  const r=await fetch(apiUrl('/api/execution/deposit'),{headers:authHeaders('solana',{accept:'application/json'}),cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'QX deposit wallet is not ready');
+  $('qxDepositAddress').textContent=j.address;
+  $('qxDepositBalance').textContent=Number(j.balanceSol).toFixed(6)+' SOL';
+  $('qxDepositMessage').textContent='Network: '+j.cluster+' · Confirmed balance. Live trading remains disabled.';
+  $('qxCopyDeposit').disabled=false;
+ }catch(e){
+  $('qxDepositAddress').textContent='—';$('qxDepositBalance').textContent='— SOL';
+  $('qxDepositMessage').textContent=e.message;
+  $('qxCopyDeposit').disabled=true;
+ }
+}
+$('qxRefreshDeposit').addEventListener('click',refreshQxDeposit);
+$('qxCopyDeposit').addEventListener('click',async()=>{
+ const address=$('qxDepositAddress').textContent;
+ if(address&&address!=='—'){try{await navigator.clipboard.writeText(address);$('qxDepositMessage').textContent='Deposit address copied.'}catch(_){$('qxDepositMessage').textContent='Copy unavailable; select and copy the address above.'}}
+});
 async function refreshAuthorizationStatus(){
  const n=selectedNetwork();if(!connected[n]||!authTokens[n]){updateAuthorizationControls();return}
  try{const r=await fetch(apiUrl('/api/trading-authorization/status'),{headers:authHeaders(n,{accept:'application/json'}),cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.message||j.error||'Authorization status unavailable');
@@ -115,6 +171,7 @@ async function refreshAuthorizationStatus(){
 async function authorizeTrading(){
  const n=selectedNetwork(),w=connected[n],config=authorizationConfig();
  if(!w||!authTokens[n]){ $('authorizationMessage').textContent='Connect and authenticate the selected network first.';return }
+ if(!config.feeConsent){$('authorizationMessage').textContent='Please approve the 0.50% fee on each executed buy and sell.';$('feeConsent').focus();return}
  try{
   $('authorizeBtn').disabled=true;$('authorizationMessage').textContent='Preparing the exact authorization terms…';
   const challengeResponse=await fetch(apiUrl('/api/trading-authorization/challenge'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify(config)});
@@ -127,7 +184,8 @@ async function authorizeTrading(){
   }else signature=await w.provider.request({method:'personal_sign',params:[challenge.message,w.address]});
   const verifyResponse=await fetch(apiUrl('/api/trading-authorization/verify'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({challengeId:challenge.challengeId,signature})});
   const result=await verifyResponse.json().catch(()=>({}));if(!verifyResponse.ok)throw Error(result.message||result.error||'Authorization verification failed');
-  $('authorizationMessage').textContent='Trading limits authorized until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Live execution is still disabled.';
+  $('authorizationMessage').textContent='Trading authorization saved until '+new Date(result.authorization.expiresAt).toLocaleString()+'. Your QX deposit wallet is separate. Live swaps remain disabled pending verified Devnet buy/sell tests.';
+  await refreshQxDeposit();
   $('revokeBtn').disabled=false;
  }catch(e){$('authorizationMessage').textContent=e.code===4001?'Wallet signature rejected.':(e.message||'Authorization failed')}
  finally{updateAuthorizationControls()}
@@ -140,26 +198,160 @@ async function revokeAuthorization(){
  }catch(e){$('authorizationMessage').textContent=e.message;$('revokeBtn').disabled=false}
 }
 $('authorizeBtn').addEventListener('click',authorizeTrading);$('revokeBtn').addEventListener('click',revokeAuthorization);
-$('tradeCapital').addEventListener('input',()=>{const b=Number($('tradeCapital').value);const cap=b*({low:.02,medium:.05,high:.10}[$('riskLevel').value]||.05);if(Number.isFinite(cap)&&cap>0)$('maxTradeUsd').value=Math.max(.01,Math.floor(cap*100)/100).toFixed(2)});
-$('riskLevel').addEventListener('change',()=>{$('tradeCapital').dispatchEvent(new Event('input'))});
 
-async function checkBackend(){
- const state=$('systemState');
+
+async function refreshPaperAccount(){
+ const n=selectedNetwork();if(!connected[n]||!authTokens[n])return;
+ $('paperMessage').textContent='Syncing demo account…';
  try{
-  const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});
-  if(!response.ok)throw Error('HTTP '+response.status);
-  const data=await response.json();
-  if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');
-  state.textContent='SYSTEM ONLINE';
-  $('qxWalletMessage').textContent='Connect your wallet to continue.';
- }catch(error){
-  state.textContent='API OFFLINE';
-  $('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.';
+  const headers=authHeaders(n,{accept:'application/json'});
+  const create=await fetch(apiUrl('/api/paper/account'),{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({startingBalanceUsd:10000,maxTradeUsd:10,maxDailyLossUsd:10,maxSlippageBps:50,maxOpenPositions:3,stopLossPct:5,takeProfitPct:10})});
+  const created=await create.json().catch(()=>({}));if(!create.ok)throw Error(created.message||created.error||'Paper account unavailable');
+  // One dashboard snapshot includes account + engine status; fetch it alongside order history.
+  const [latest,h]=await Promise.all([
+   fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store'}),
+   fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store'})
+  ]);
+  const data=await latest.json().catch(()=>({}));if(!latest.ok)throw Error(data.message||data.error||'Paper account unavailable');
+  renderPaper(data);
+  if(h.ok){const history=await h.json().catch(()=>({}));renderPaperHistory(history.orders||[]);}
+ }catch(e){$('paperMessage').textContent=e.message||'Paper account unavailable';$('paperStatus').textContent='NOT READY'}
+ const enabled=Boolean(authTokens[n]&&connected[n]);$('paperOrderBtn').disabled=true;$('paperRefreshBtn').disabled=!enabled;$('paperStopBtn').disabled=true;$('paperResumeBtn').disabled=true;$('paperToggleBtn').disabled=!enabled||$('paperStatus').textContent==='STOPPED · DATA QUARANTINE';
+}
+let paperLivePollBusy=false;
+let paperLiveLastOrdersAt=0;
+// Prevent an older account response from overwriting a newer dashboard snapshot.
+let paperRenderedVersion=-1;
+function renderPaperEngine(engine){
+ const running=Boolean(engine&&engine.running);
+ const toggle=$('paperToggleBtn');
+ if(toggle){toggle.textContent=running?'STOP BOT':'START BOT';toggle.dataset.action=running?'stop':'start';}
+ $('paperStatus').textContent=running?'RUNNING · PAPER':'READY · PAPER';
+ if(!running){$('paperMessage').textContent='Virtual account ready. Press START BOT to begin automated paper trading.';return;}
+ const action=String(engine&&engine.lastAction||'STARTING');
+ const error=String(engine&&engine.lastError||'');
+ $('paperMessage').textContent=error?'ENGINE ISSUE · '+error:'ENGINE · '+action+' · Simulated orders only.';
+}
+async function pollPaperLive(){
+ const n=selectedNetwork();
+ if(paperLivePollBusy||!connected[n]||!authTokens[n]||document.hidden)return;
+ paperLivePollBusy=true;
+ try{
+  const headers=authHeaders(n,{accept:'application/json'});
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6500);
+  let response;
+  try{response=await fetch(apiUrl('/api/paper/account?view=dashboard'),{headers,cache:'no-store',signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  if(response.ok){
+   const data=await response.json();
+   renderPaper(data);
+  }
+  if(Date.now()-paperLiveLastOrdersAt>=2000){
+   const historyController=new AbortController();
+   const historyTimeout=setTimeout(()=>historyController.abort(),5000);
+   try{
+    const historyResponse=await fetch(apiUrl('/api/paper/orders?limit=30'),{headers,cache:'no-store',signal:historyController.signal});
+    if(historyResponse.ok){
+     const history=await historyResponse.json();
+     renderPaperHistory(history.orders||[]);
+     const liveTradeCount=Number(history.totalTradeCount);
+     if(Number.isFinite(liveTradeCount))$('paperTradeCount').textContent=String(liveTradeCount)+( $('paperStatus').textContent==='STOPPED · DATA QUARANTINE'?' · archived':'');
+     paperLiveLastOrdersAt=Date.now();
+    }
+   }finally{clearTimeout(historyTimeout)}
+  }
+ }catch(_){}
+ finally{paperLivePollBusy=false;}
+}
+let walletLiveLastAt=0;
+// Market scanning stays server-side; the website receives account and executed-order updates only.
+$('paperMessage').textContent='ACCOUNT LIVE · Bot updates enabled';
+setInterval(pollPaperLive,2000);
+setInterval(()=>{if(!document.hidden){const n=selectedNetwork();if(connected[n]){walletLiveLastAt=Date.now();readBalance(n)}}},10000);
+setInterval(refreshAuthorizationStatus,15000);
+setInterval(()=>{if(!document.hidden&&connected.solana&&authTokens.solana)refreshQxDeposit()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollPaperLive();const n=selectedNetwork();if(connected[n])readBalance(n)}});
+
+function renderPaper(d){
+ const version=Number(d&&d.version);
+ if(Number.isFinite(version)&&version>0){if(version<paperRenderedVersion)return;paperRenderedVersion=version;}
+ const count=Number(d&&d.totalTradeCount),equity=Number(d&&d.equityUsd),pnl=Number(d&&d.totalPnlUsd),cash=Number(d&&d.cashUsd);
+ if(Number.isFinite(count))$('paperTradeCount').textContent=String(count);
+ if(Number.isFinite(equity))$('paperEquity').textContent='$'+equity.toFixed(2);
+ if(Number.isFinite(pnl)){
+  const pnlNode=$('paperPnl');
+  pnlNode.textContent=(pnl>0?'+':pnl<0?'-':'')+'$'+Math.abs(pnl).toFixed(2);
+  pnlNode.classList.toggle('positive',pnl>0);
+  pnlNode.classList.toggle('negative',pnl<0);
+ }
+ if(Number.isFinite(cash))$('paperCash').textContent='$'+cash.toFixed(2);
+ $('paperPositions').textContent=String(Array.isArray(d&&d.positions)?d.positions.length:0);
+ if(d&&d.engine)renderPaperEngine(d.engine);
+ if(d&&d.stopReason==='DATA_INTEGRITY_GUARD'){
+  $('paperEquity').textContent='QUARANTINED';
+  $('paperPnl').textContent='—';
+  $('paperTradeCount').textContent=(Number.isFinite(count)?String(count):'—')+' · archived';
+  $('paperStatus').textContent='STOPPED · DATA QUARANTINE';
+  $('paperToggleBtn').textContent='BOT PAUSED';
+  $('paperToggleBtn').disabled=true;
+  $('paperMessage').textContent='Abnormal paper sell quote detected. Trading is paused; historical simulated orders are retained for review.';
  }
 }
-checkBackend();
-$('qxConnect').addEventListener('click',connect);$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus()});discover();
+function renderPaperHistory(orders){
+ const host=$('paperHistory');host.textContent='';
+ if(!Array.isArray(orders)||!orders.length){host.textContent='No paper orders yet.';return}
+ orders.forEach(o=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-bottom:1px solid var(--line)';row.textContent=(o.side||'').toUpperCase()+' '+String(o.asset||'').slice(0,8)+'… · $'+Number(o.notionalUsd||0).toFixed(2)+' · '+(o.status||'PAPER');host.appendChild(row)});
+}
+async function submitPaperOrder(){
+ const n=selectedNetwork(),asset=$('paperAsset').value.trim(),side=$('paperSide').value,notionalUsd=Number($('paperNotional').value);
+ if(!asset||!Number.isFinite(notionalUsd)||notionalUsd<=0){$('paperMessage').textContent='Enter a token address and valid USD order size.';return}
+ $('paperOrderBtn').disabled=true;$('paperMessage').textContent='Fetching verified market quote and simulating fill…';
+ try{
+  const r=await fetch(apiUrl('/api/paper/order'),{method:'POST',headers:authHeaders(n,{'content-type':'application/json',accept:'application/json'}),body:JSON.stringify({asset,side,notionalUsd,idempotencyKey:crypto.randomUUID()})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.message||j.error||'Paper order failed');
+  $('paperMessage').textContent='PAPER FILL ONLY · '+side.toUpperCase()+' · quote $'+Number(j.quote.priceUsd).toFixed(8)+' · no funds moved.';await refreshPaperAccount();
+ }catch(e){$('paperMessage').textContent=e.message||'Paper order failed'}finally{$('paperOrderBtn').disabled=!authTokens[n]}
+}
+async function paperControl(action){
+ const n=selectedNetwork();
+ try{
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),30000);
+  let r;
+  try{r=await fetch(apiUrl('/api/paper/'+action),{method:'POST',headers:authHeaders(n,{accept:'application/json'}),signal:controller.signal})}
+  finally{clearTimeout(timeout)}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(j.message||j.error||'Paper account update failed');
+  renderPaper(j);
+  $('paperMessage').textContent=j.message||('Paper trading '+action+' complete.');
+  return true;
+ }catch(e){
+  $('paperMessage').textContent=e.name==='AbortError'?'Stop request timed out. The engine was halted locally; check status after reconnecting.':(e.message||'Paper account update failed');
+  return false;
+ }
+}
+$('paperOrderBtn').addEventListener('click',submitPaperOrder);$('paperRefreshBtn').addEventListener('click',refreshPaperAccount);
+$('paperStopBtn').addEventListener('click',()=>paperControl('stop'));$('paperResumeBtn').addEventListener('click',()=>paperControl('resume'));
+$('paperToggleBtn').addEventListener('click',async()=>{
+ const toggle=$('paperToggleBtn'),action=toggle.dataset.action||'start';
+ toggle.disabled=true;
+ if(action==='stop'){$('paperMessage').textContent='STOP REQUESTED · Halting the paper engine now…';toggle.textContent='STOPPING…'}
+ else $('paperMessage').textContent='Starting paper engine…';
+ const ok=await paperControl(action);
+ // Release the main control as soon as the start/stop API confirms its action.
+ // Dashboard refresh is background work and must never keep START/STOP disabled.
+ toggle.disabled=!Boolean(authTokens[selectedNetwork()]&&connected[selectedNetwork()]);
+ if(ok)refreshPaperAccount().catch(()=>{});
+});
+async function checkBackend(){
+ const state=$('systemState');
+ try{const response=await fetch(apiUrl('/api/status'),{cache:'no-store',headers:{accept:'application/json'}});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(data.project!=='QX AI TRADER'||data.status!=='online')throw Error('Unexpected API response');state.textContent='SYSTEM ONLINE';$('qxWalletMessage').textContent='Connect your wallet to continue.'}
+ catch(error){state.textContent='API OFFLINE';$('qxWalletMessage').textContent='Connection service is temporarily unavailable. Please try again later.'}
+}
+checkBackend();$('qxConnect').addEventListener('click',connect);$('quickConnect').addEventListener('click',()=>$('qxWalletPanel').classList.toggle('hidden'));
+$('qxNetwork').addEventListener('change',()=>{renderChoices();render();updateAuthorizationControls();refreshAuthorizationStatus();refreshQxDeposit();refreshPaperAccount()});
+discover();
 })();
-
 </script>
 </body></html>

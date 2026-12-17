@@ -1,0 +1,21 @@
+name: QX AI Trader checks
+
+on:
+  pull_request:
+    branches: [main, "fix/**"]
+  push:
+    branches: [main, "fix/**", "security/**"]
+
+jobs:
+  node-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Audit production and transitive dependencies
+        run: npm audit --audit-level=moderate
+      - run: npm test
+      - run: npm run check

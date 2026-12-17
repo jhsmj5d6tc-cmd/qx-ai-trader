@@ -1,14 +1,17 @@
 'use strict';
 
 // QX AI TRADER API
-// Wallet connection + balance reads + verified unsigned Solana/BNB swap builds.
-// This server NEVER stores wallet private keys, signs transactions, broadcasts
-// swaps, or transfers platform fees. The connected wallet must review and sign.
+// Wallet authentication, isolated Turnkey execution sessions, quote construction,
+// and guarded Devnet queueing. The worker owns signing and broadcast behind
+// separate kill-switches and strict transaction-policy validation.
 
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { verifyMessage } = require('ethers');
+const paperTrading = require('./paper-trading');
+const { startWorker } = require('./worker');
+const { buildRaydiumDevnetSwap } = require('./adapters/raydium-devnet');
 
 const DRY_RUN_PLATFORM_FEE_BPS = 50;
 const BPS_DENOMINATOR = 10000;
@@ -80,12 +83,6 @@ function validateDryRunIntent(input, authenticatedWallet) {
     fail('TRADE_EXCEEDS_RISK_CAP', `Trade exceeds the ${riskProfile} risk cap of ${maxTradeUsd.toFixed(2)} USD.`);
   }
 
-  const dailyLossUsd = input.maxDailyLossUsd === undefined
-    ? Math.round(budgetUsd * 0.03 * 100) / 100
-    : parsePositiveMoney(input.maxDailyLossUsd, 'maxDailyLossUsd');
-  if (dailyLossUsd > budgetUsd) {
-    fail('DAILY_LOSS_EXCEEDS_BUDGET', 'Maximum daily loss cannot exceed the configured budget.');
-  }
 
   const slippageBps = input.maxSlippageBps === undefined ? 50 : Number(input.maxSlippageBps);
   if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > MAX_SLIPPAGE_BPS) {
@@ -107,7 +104,6 @@ function validateDryRunIntent(input, authenticatedWallet) {
     notionalUsd,
     riskProfile,
     maxTradeUsd,
-    maxDailyLossUsd: dailyLossUsd,
     maxSlippageBps: slippageBps,
     platformFeeBps: DRY_RUN_PLATFORM_FEE_BPS,
     estimatedPlatformFeeUsd: fee.amountUsd,
@@ -130,7 +126,7 @@ function makeIdempotencyKey(wallet, tokenMint, side, notionalUsd, cycleId) {
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
+const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.devnet.solana.com';
 const BSC_RPC_URL = process.env.BSC_RPC_URL || 'https://bsc-dataseed.binance.org';
 const JUPITER_API_KEY = process.env.JUPITER_API_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
@@ -447,8 +443,6 @@ function validateTradingAuthorizationInput(body) {
   const maxTradeUsd = parsePositiveMoney(body && body.maxTradeUsd, 'maxTradeUsd');
   const riskCap = Math.floor(budgetUsd * RISK_LIMITS[riskProfile] * 100) / 100;
   if (maxTradeUsd > riskCap) fail('INVALID_MAX_TRADE', `Maximum trade exceeds the ${riskProfile} risk cap of $${riskCap.toFixed(2)}.`);
-  const maxDailyLossUsd = parsePositiveMoney(body && body.maxDailyLossUsd, 'maxDailyLossUsd');
-  if (maxDailyLossUsd > budgetUsd) fail('INVALID_DAILY_LOSS', 'Maximum daily loss cannot exceed the budget.');
   const maxSlippageBps = Number(body && body.maxSlippageBps);
   if (!Number.isInteger(maxSlippageBps) || maxSlippageBps < 10 || maxSlippageBps > 100) fail('INVALID_SLIPPAGE', 'Slippage must be between 10 and 100 bps.');
   const stopLossPct = parsePositiveMoney(body && body.stopLossPct, 'stopLossPct');
@@ -458,7 +452,7 @@ function validateTradingAuthorizationInput(body) {
   const maxOpenPositions = Number(body && body.maxOpenPositions);
   if (!Number.isInteger(maxOpenPositions) || maxOpenPositions < 1 || maxOpenPositions > 20) fail('INVALID_OPEN_POSITIONS', 'Open positions must be between 1 and 20.');
   if (!body || body.feeConsent !== true) fail('FEE_CONSENT_REQUIRED', 'Explicit consent to the 0.50% fee on each executed buy and sell is required.');
-  return { budgetUsd, maxTradeUsd, riskProfile, maxDailyLossUsd, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
+  return { budgetUsd, maxTradeUsd, riskProfile, maxSlippageBps, stopLossPct, takeProfitPct, maxOpenPositions };
 }
 function tradingAuthorizationMessage(challenge) {
   const c = challenge.config;
@@ -469,7 +463,7 @@ function tradingAuthorizationMessage(challenge) {
     `Budget USD: ${c.budgetUsd.toFixed(2)}`,
     `Maximum trade USD: ${c.maxTradeUsd.toFixed(2)}`,
     `Risk profile: ${c.riskProfile}`,
-    `Maximum daily loss USD: ${c.maxDailyLossUsd.toFixed(2)}`,
+
     `Maximum slippage bps: ${c.maxSlippageBps}`,
     `Stop loss percent: ${c.stopLossPct}`,
     `Take profit percent: ${c.takeProfitPct}`,
@@ -496,8 +490,7 @@ function verifyWalletMessage(network, address, message, signature) {
 }
 function pruneTradingAuthorizationChallenges() {
   const now = Date.now();
-  for (const [id, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(id);
-  while (tradingAuthorizationChallenges.size > 2000) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
+  for (const [id, item] of tradingAuthorizationChallenges) if (item.expiresAt <= now) tradingAuthorizationChallenges.delete(id);  while (tradingAuthorizationChallenges.size > 2000) tradingAuthorizationChallenges.delete(tradingAuthorizationChallenges.keys().next().value);
 }
 app.post('/api/trading-authorization/challenge', requireWalletSession, (req, res) => {
   try {
@@ -532,7 +525,8 @@ app.post('/api/trading-authorization/verify', requireWalletSession, async (req, 
       p_budget_usd: c.budgetUsd,
       p_max_trade_usd: c.maxTradeUsd,
       p_risk_profile: c.riskProfile,
-      p_max_daily_loss_usd: c.maxDailyLossUsd,
+      // Keep the legacy daily-loss column conservative and aligned with the fixed per-trade ceiling.
+      p_max_daily_loss_usd: Math.min(c.budgetUsd, c.maxTradeUsd),
       p_max_slippage_bps: c.maxSlippageBps,
       p_stop_loss_pct: c.stopLossPct,
       p_take_profit_pct: c.takeProfitPct,
@@ -557,6 +551,296 @@ app.get('/api/trading-authorization/status', requireWalletSession, async (req, r
     return res.status(503).json({ error: 'TRADING_AUTHORIZATION_STATUS_UNAVAILABLE' });
   }
 });
+// Provision one isolated Turnkey Solana trading wallet for the authenticated
+// external wallet. The external wallet remains the identity/authorization key;
+// it is never imported and its private key is never requested or stored.
+function encryptExecutionSessionSecret(value) {
+  const raw = process.env.QX_SESSION_ENCRYPTION_KEY_V1 || '';
+  const key = Buffer.from(raw, 'base64');
+  if (key.length !== 32) throw new Error('EXECUTION_SESSION_ENCRYPTION_KEY_UNAVAILABLE');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(Buffer.from(value, 'utf8')), cipher.final()]);
+  return {
+    secret_ciphertext: ciphertext.toString('base64'),
+    secret_iv: iv.toString('base64'),
+    secret_auth_tag: cipher.getAuthTag().toString('base64')
+  };
+}
+function executionUserId(session) {
+  return `${session.network}:${session.address}`;
+}
+async function requireActiveTradingAuthorization(network, wallet) {
+  const authorization = await supabaseRpc('qx_get_trading_authorization', {
+    p_network: network,
+    p_wallet: wallet
+  });
+  const createdAt = authorization && Date.parse(authorization.createdAt);
+  if (!authorization || authorization.authorized !== true || authorization.status !== 'active' ||
+      !Number.isFinite(createdAt) || createdAt > Date.now() + 30_000 ||
+      Date.now() - createdAt > 120 * 60 * 1000) {
+    const error = new Error('ACTIVE_TRADING_AUTHORIZATION_REQUIRED');
+    error.statusCode = 403;
+    throw error;
+  }
+  return authorization;
+}
+app.get('/api/execution/session', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') {
+    return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  }
+  try {
+    const result = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: executionUserId(req.walletSession),
+      p_network: 'solana'
+    });
+    return res.json({ ...result, network: 'solana', executionEnabled: false });
+  } catch (error) {
+    console.error('Execution session status failed:', error.message);
+    return res.status(503).json({ error: 'EXECUTION_SESSION_STATUS_UNAVAILABLE' });
+  }
+});
+// Authenticated deposit view for the user's isolated Turnkey Solana wallet.
+app.get('/api/execution/deposit', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  try {
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: executionUserId(req.walletSession),
+      p_network: 'solana'
+    });
+    if (!session || session.active !== true || !isSolanaAddress(session.walletAddress)) {
+      return res.status(404).json({ error: 'TURNKEY_DEPOSIT_WALLET_NOT_READY', message: 'Connect and authenticate your Solana wallet to provision your dedicated QX deposit wallet.' });
+    }
+    const balance = await rpcRequest(SOLANA_RPC_URL, 'getBalance', [
+      session.walletAddress, { commitment: 'confirmed' }
+    ]);
+    const lamports = Number(balance && balance.value);
+    if (!Number.isSafeInteger(lamports) || lamports < 0) throw new Error('INVALID_SOLANA_BALANCE_RESPONSE');
+    return res.json({
+      network: 'Solana',
+      cluster: process.env.QX_SOLANA_CLUSTER || 'devnet',
+      address: session.walletAddress,
+      lamports,
+      balanceSol: lamports / 1e9,
+      unit: 'SOL',
+      confirmation: 'confirmed',
+      liveTradingEnabled: false
+    });
+  } catch (error) {
+    console.error('Execution deposit balance lookup failed:', error.message);
+    return res.status(502).json({ error: 'EXECUTION_DEPOSIT_STATUS_UNAVAILABLE' });
+  }
+});
+
+app.post('/api/execution/session', requireWalletSession, async (req, res) => {
+  const external = req.walletSession;
+  if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  // Wallet provisioning is deposit-only. Validate key format without ever logging the secret.
+  const turnkeyPrivateKey = String(process.env.TURNKEY_API_PRIVATE_KEY || '').trim();
+  if (!process.env.TURNKEY_API_PUBLIC_KEY || !turnkeyPrivateKey ||
+      !process.env.TURNKEY_ORGANIZATION_ID || !process.env.QX_SESSION_ENCRYPTION_KEY_V1) {
+    return res.status(503).json({ error: 'TURNKEY_WALLET_PROVISIONING_NOT_CONFIGURED',
+      message: 'Turnkey server credentials are incomplete. No wallet was created.' });
+  }
+  if (!/^[0-9a-fA-F]{64}$/.test(turnkeyPrivateKey)) {
+    return res.status(503).json({ error: 'TURNKEY_API_PRIVATE_KEY_INVALID_FORMAT',
+      message: 'In Render, set TURNKEY_API_PRIVATE_KEY to the exact 64-character P-256 private-key hex from the same Turnkey API key pair. Do not include quotes, 0x, spaces, or :p256.' });
+  }
+  let createdWallet = null;
+  try {
+    const userId = executionUserId(external);
+    const existing = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (existing && existing.active === true) {
+      return res.json({ ...existing, created: false, executionEnabled: false });
+    }
+    const { Turnkey } = require('@turnkey/sdk-server');
+    const turnkey = new Turnkey({
+      apiBaseUrl: 'https://api.turnkey.com',
+      apiPublicKey: process.env.TURNKEY_API_PUBLIC_KEY,
+      apiPrivateKey: turnkeyPrivateKey,
+      defaultOrganizationId: process.env.TURNKEY_ORGANIZATION_ID
+    });
+    const walletName = `QX Trading ${external.address.slice(0, 6)}-${external.address.slice(-4)}`;
+    createdWallet = await turnkey.apiClient().createWallet({
+      walletName,
+      accounts: [{
+        curve: 'CURVE_ED25519',
+        pathFormat: 'PATH_FORMAT_BIP32',
+        path: "m/44'/501'/0'/0'",
+        addressFormat: 'ADDRESS_FORMAT_SOLANA'
+      }]
+    });
+    const walletAddress = Array.isArray(createdWallet && createdWallet.addresses)
+      ? createdWallet.addresses[0] : null;
+    if (!isSolanaAddress(walletAddress) || !createdWallet.walletId) {
+      throw new Error('TURNKEY_WALLET_CREATION_RETURNED_INVALID_ADDRESS');
+    }
+    const encrypted = encryptExecutionSessionSecret(JSON.stringify({
+      provider: 'turnkey',
+      walletId: createdWallet.walletId,
+      walletAddress
+    }));
+    const session = await supabaseRpc('qx_execution_session_create', {
+      p_user_id: userId,
+      p_authorization_network: 'solana',
+      p_authorization_wallet: external.address,
+      p_wallet_address: walletAddress,
+      p_provider: 'turnkey',
+      p_secret_ciphertext: encrypted.secret_ciphertext,
+      p_secret_iv: encrypted.secret_iv,
+      p_secret_auth_tag: encrypted.secret_auth_tag,
+      p_encryption_key_version: 1,
+      p_platform_fee_bps: PLATFORM_FEE_BPS,
+      p_expires_at: null
+    });
+    return res.status(201).json({
+      ...session,
+      createdWallet: true,
+      executionEnabled: false,
+      network: 'solana',
+      message: 'A dedicated Turnkey deposit wallet is provisioned for this authenticated wallet owner. This does not authorize trading; a separate signed trading authorization and execution safety checks are still required.'
+    });
+  } catch (error) {
+    // SDK errors may embed credential fragments. Log only a fixed safe event code.
+    console.error('Turnkey execution wallet provisioning failed: EXECUTION_WALLET_PROVISIONING_FAILED');
+    return res.status(503).json({
+      error: 'EXECUTION_WALLET_PROVISIONING_FAILED',
+      message: 'No trading was started. Check Turnkey service-user permissions and execution-session storage, then retry.'
+    });
+  }
+});
+
+// Builds an unsigned Raydium Devnet swap for the user's isolated Turnkey wallet.
+app.post('/api/execution/solana/devnet/build', requireWalletSession, async (req, res) => {
+  if (req.walletSession.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  if (process.env.QX_SOLANA_CLUSTER !== 'devnet' ||
+      process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'DEVNET_EXECUTION_NOT_CONFIGURED' });
+  }
+  try {
+    const userId = executionUserId(req.walletSession);
+    await requireActiveTradingAuthorization('solana', req.walletSession.address);
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (!session || session.active !== true || !isSolanaAddress(session.walletAddress)) {
+      return res.status(409).json({ error: 'ACTIVE_TURNKEY_EXECUTION_WALLET_REQUIRED' });
+    }
+    const result = await buildRaydiumDevnetSwap({
+      wallet: session.walletAddress,
+      inputMint: req.body && req.body.inputMint,
+      outputMint: req.body && req.body.outputMint,
+      amount: req.body && req.body.amount,
+      slippageBps: req.body && req.body.slippageBps
+    });
+    return res.json({ ...result, signingEnabled: false,
+      message: 'Unsigned Devnet transaction only. It is not queued, signed, or broadcast.' });
+  } catch (error) {
+    const known = new Set([
+      'INVALID_WALLET', 'INVALID_INPUT_MINT', 'INVALID_OUTPUT_MINT',
+      'INVALID_AMOUNT', 'IDENTICAL_SWAP_MINTS', 'INVALID_SLIPPAGE',
+      'ACTIVE_TRADING_AUTHORIZATION_REQUIRED',
+      'RAYDIUM_QUOTE_INTENT_MISMATCH', 'RAYDIUM_ROUTE_PLAN_INVALID',
+      'RAYDIUM_ROUTE_PLAN_MINT_PATH_MISMATCH', 'RAYDIUM_TRANSACTION_COUNT_UNSUPPORTED',
+      'INVALID_RAYDIUM_TRANSACTION', 'RAYDIUM_FEE_PAYER_MISMATCH'
+    ]);
+    const status = error.message === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? 403 : (known.has(error.message) ? 400 : 502);
+    console.error('Raydium Devnet build failed:', error.message);
+    return res.status(status).json({ error: error.message || 'RAYDIUM_DEVNET_BUILD_FAILED' });
+  }
+});
+
+// Atomically builds and queues a fresh single-hop Raydium CPMM swap on Devnet.
+// It is deliberately unavailable until both API and worker signing kill-switches
+// are explicitly enabled after Devnet policy verification.
+app.post('/api/execution/solana/devnet/queue', requireWalletSession, async (req, res) => {
+  const external = req.walletSession;
+  if (external.network !== 'solana') return res.status(400).json({ error: 'SOLANA_EXECUTION_ONLY' });
+  if (process.env.QX_SOLANA_CLUSTER !== 'devnet' ||
+      process.env.QX_SOLANA_EXECUTION_ENABLED !== 'true' ||
+      process.env.QX_TURNKEY_SIGNING_ENABLED !== 'true') {
+    return res.status(503).json({
+      error: 'DEVNET_SIGNING_KILL_SWITCH_ACTIVE',
+      message: 'Queueing remains disabled until the Devnet signing and worker checks are explicitly enabled.'
+    });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const side = body.side;
+  const tokenMint = body.tokenMint;
+  const inputMint = body.inputMint;
+  const outputMint = body.outputMint;
+  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  if (!['buy', 'sell'].includes(side) || !isSolanaAddress(tokenMint) ||
+      !isSolanaAddress(inputMint) || !isSolanaAddress(outputMint) ||
+      inputMint === outputMint ||
+      (side === 'buy' && outputMint !== tokenMint) ||
+      (side === 'sell' && inputMint !== tokenMint) ||
+      !/^[A-Za-z0-9:_-]{16,128}$/.test(idempotencyKey)) {
+    return res.status(400).json({ error: 'INVALID_DEVNET_TRADE_INTENT' });
+  }
+
+  try {
+    const userId = executionUserId(external);
+    await requireActiveTradingAuthorization('solana', external.address);
+    const session = await supabaseRpc('qx_execution_session_get_for_user', {
+      p_user_id: userId, p_network: 'solana'
+    });
+    if (!session || session.active !== true || !session.sessionId ||
+        !isSolanaAddress(session.walletAddress)) {
+      return res.status(409).json({ error: 'ACTIVE_TURNKEY_EXECUTION_WALLET_REQUIRED' });
+    }
+
+    const built = await buildRaydiumDevnetSwap({
+      wallet: session.walletAddress,
+      inputMint,
+      outputMint,
+      amount: body.amount,
+      slippageBps: body.slippageBps
+    });
+    if (!built.quoteMetadata || built.quoteMetadata.routePlan.length !== 1) {
+      return res.status(422).json({ error: 'DEVNET_POLICY_REQUIRES_SINGLE_HOP_CPMM' });
+    }
+
+    const queued = await supabaseRpc('qx_execution_job_enqueue_devnet', {
+      p_session_id: session.sessionId,
+      p_user_id: userId,
+      p_side: side,
+      p_token_mint: tokenMint,
+      p_unsigned_transaction: built.unsignedTransaction,
+      p_idempotency_key: idempotencyKey,
+      p_quote_metadata: built.quoteMetadata
+    });
+    return res.status(queued && queued.created ? 202 : 200).json({
+      ...queued,
+      network: 'solana',
+      cluster: 'devnet',
+      provider: 'raydium',
+      quote: built.quote,
+      executionMode: 'devnet',
+      message: queued && queued.created
+        ? 'Devnet job queued with a fresh server-built quote. The worker will re-check the transaction policy before signing.'
+        : 'This idempotent Devnet request was already queued.'
+    });
+  } catch (error) {
+    const code = String(error.message || 'DEVNET_QUEUE_FAILED');
+    const known = new Set([
+      'ACTIVE_TRADING_AUTHORIZATION_REQUIRED',
+      'INVALID_AMOUNT', 'INVALID_SLIPPAGE', 'INVALID_INPUT_MINT',
+      'INVALID_OUTPUT_MINT', 'IDENTICAL_SWAP_MINTS',
+      'RAYDIUM_QUOTE_INTENT_MISMATCH', 'RAYDIUM_ROUTE_PLAN_INVALID',
+      'RAYDIUM_ROUTE_PLAN_MINT_PATH_MISMATCH',
+      'RAYDIUM_TRANSACTION_COUNT_UNSUPPORTED',
+      'INVALID_RAYDIUM_TRANSACTION', 'RAYDIUM_FEE_PAYER_MISMATCH'
+    ]);
+    const status = code === 'ACTIVE_TRADING_AUTHORIZATION_REQUIRED' ? 403 :
+      (known.has(code) ? 400 : 503);
+    console.error('Devnet execution queue failed:', code);
+    return res.status(status).json({ error: known.has(code) ? code : 'DEVNET_QUEUE_UNAVAILABLE' });
+  }
+});
+
 app.post('/api/trading-authorization/revoke', requireWalletSession, async (req, res) => {
   try {
     const network = req.walletSession.network;
@@ -751,14 +1035,64 @@ app.post('/api/ai/analyze', requireWalletSession, async (req, res) => {
 // resolves their actual DEX pairs and ranks only pairs with usable market data.
 // This is discovery/advisory data only; it never creates or executes orders.
 const MARKET_SCAN_CONFIG = Object.freeze({
-  minLiquidityUsd: Math.max(0, Number(process.env.QX_MIN_LIQUIDITY_USD || 10000)),
-  minVolume24hUsd: Math.max(0, Number(process.env.QX_MIN_VOLUME24H_USD || 25000)),
-  minTransactions24h: Math.max(0, Number(process.env.QX_MIN_TXNS24H || 20)),
-  maxResults: Math.min(30, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 15))),
+  minLiquidityUsd: Math.max(500, Number(process.env.QX_MIN_LIQUIDITY_USD || 1000)),
+  minVolume24hUsd: Math.max(500, Number(process.env.QX_MIN_VOLUME24H_USD || 1000)),
+  minTransactions24h: Math.max(1, Number(process.env.QX_MIN_TXNS24H || 1)),
+  maxResults: Math.min(50, Math.max(1, Number(process.env.QX_MARKET_MAX_RESULTS || 50))),
   batchSize: 30
 });
 let marketScanCache = { at: 0, data: null }; // Full candidate data stays server-side only.
 let marketScanInFlight = null;
+let liveMarketFeedTimer = null;
+const LIVE_MARKET_FEED_INTERVAL_MS = 30000;
+let marketScanFailureCount = 0;
+let marketScanRetryAt = 0;
+let marketScanLastFailure = null;
+async function performMarketScanWithBackoff() {
+  if (Date.now() < marketScanRetryAt) {
+    throw new Error(marketScanLastFailure || 'MARKET_DATA_BACKOFF');
+  }
+  try {
+    const result = await performMarketScan();
+    marketScanFailureCount = 0;
+    marketScanRetryAt = 0;
+    marketScanLastFailure = null;
+    return result;
+  } catch (error) {
+    marketScanFailureCount = Math.min(5, marketScanFailureCount + 1);
+    const delayMs = Math.min(120000, 15000 * (2 ** (marketScanFailureCount - 1)));
+    marketScanRetryAt = Date.now() + delayMs;
+    marketScanLastFailure = String(error && error.message || 'MARKET_SCAN_FAILED').slice(0, 120);
+    throw error;
+  }
+}
+async function runLiveMarketFeedCycle() {
+  if (marketScanInFlight) return;
+  marketScanInFlight = performMarketScanWithBackoff();
+  try {
+    const data = await marketScanInFlight;
+    marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
+  } catch (error) {
+    console.error('QX live market feed failed:', String(error && error.message || 'MARKET_SCAN_FAILED').slice(0, 120));
+  } finally {
+    marketScanInFlight = null;
+  }
+}
+function startLiveMarketFeed() {
+  if (liveMarketFeedTimer) return;
+  runLiveMarketFeedCycle();
+  liveMarketFeedTimer = setInterval(runLiveMarketFeedCycle, LIVE_MARKET_FEED_INTERVAL_MS);
+  if (liveMarketFeedTimer.unref) liveMarketFeedTimer.unref();
+}
+const marketStreamClients = new Set();
+function publishMarketSnapshot(data) {
+  const payload = JSON.stringify({ ...marketScanSummary(data), source: data.source, live: true });
+  for (const client of marketStreamClients) {
+    try { client.write(`event: market\ndata: ${payload}\n\n`); }
+    catch (_) { marketStreamClients.delete(client); }
+  }
+}
 // The internal worker polls real provider snapshots. Counters only include
 // pairs actually returned by the provider; no synthetic/inflated evaluations.
 const INTERNAL_ENGINE_INTERVAL_MS = Math.max(30000, Number(process.env.QX_ENGINE_INTERVAL_MS || 60000));
@@ -788,6 +1122,7 @@ let internalEngineTimer = null;
 let internalEngineCycleInFlight = false;
 let internalAnalysisCache = { at: 0, data: null };
 let internalAnalysisInFlight = null;
+let internalAnalysisInFlightNetwork = null;
 let internalAnalysisDaily = { day: new Date().toISOString().slice(0, 10), count: 0 };
 const INTERNAL_AI_DAILY_LIMIT = 40;
 
@@ -804,21 +1139,28 @@ function normalizeMarketPair(pair) {
   const buys = finiteNumber(txns.buys);
   const sells = finiteNumber(txns.sells);
   const change24h = finiteNumber(pair.priceChange && pair.priceChange.h24);
+  const change1h = finiteNumber(pair.priceChange && pair.priceChange.h1, NaN);
+  const change5m = finiteNumber(pair.priceChange && pair.priceChange.m5, NaN);
   const marketCap = finiteNumber(pair.marketCap || pair.fdv);
   const createdAt = finiteNumber(pair.pairCreatedAt);
   const ageMinutes = createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
   if (!Number.isFinite(price) || price <= 0 || !pair.baseToken || !pair.baseToken.address || !pair.pairAddress) return null;
   if (liquidity < MARKET_SCAN_CONFIG.minLiquidityUsd || volume24h < MARKET_SCAN_CONFIG.minVolume24hUsd || buys + sells < MARKET_SCAN_CONFIG.minTransactions24h) return null;
-  if (ageMinutes !== null && ageMinutes < 10) return null;
+  if (ageMinutes !== null && ageMinutes < 5) return null;
   const quoteSymbol = pair.quoteToken && pair.quoteToken.symbol || '';
   const volumeLiquidityRatio = liquidity > 0 ? volume24h / liquidity : 0;
   const activity = buys + sells;
-  const score = Math.round(Math.min(100,
-    Math.log10(Math.max(1, liquidity)) * 7 +
-    Math.log10(Math.max(1, volume24h)) * 6 +
-    Math.min(20, activity / 10) +
-    Math.max(-10, Math.min(10, change24h / 3))
-  ));
+  const buyPressure = activity > 0 ? buys / activity : 0;
+  const turnover = liquidity > 0 ? volume24h / liquidity : 0;
+  const score = Math.round(Math.max(0, Math.min(100,
+    Math.min(24, Math.log10(Math.max(1, liquidity)) * 3.2) +
+    Math.min(24, Math.log10(Math.max(1, volume24h)) * 3.2) +
+    Math.min(12, Math.log10(Math.max(1, activity)) * 3) +
+    Math.max(0, Math.min(16, (buyPressure - 0.5) * 64)) +
+    (Number.isFinite(change1h) ? Math.max(0, Math.min(12, change1h * 0.6)) : 0) +
+    (Number.isFinite(change5m) ? Math.max(0, Math.min(8, change5m * 1.5)) : 0) +
+    (turnover >= 0.15 && turnover <= 5 ? 4 : 0)
+  )));
   return {
     network: String(pair.chainId).toLowerCase() === 'bsc' ? 'bsc' : 'solana',
     dex: String(pair.dexId || ''),
@@ -829,6 +1171,8 @@ function normalizeMarketPair(pair) {
     quoteSymbol: String(quoteSymbol).slice(0, 16),
     priceUsd: price,
     change24h,
+    change1h,
+    change5m,
     volume24hUsd: volume24h,
     liquidityUsd: liquidity,
     marketCapUsd: marketCap,
@@ -844,33 +1188,297 @@ function normalizeMarketPair(pair) {
   };
 }
 
+let dexScreenerBlockedUntil = 0;
+let dexScreenerRateLimitCount = 0;
+function markDexScreenerRateLimited(retryAfterHeader) {
+  dexScreenerRateLimitCount = Math.min(5, dexScreenerRateLimitCount + 1);
+  const headerSeconds = Number(retryAfterHeader);
+  const delayMs = Number.isFinite(headerSeconds) && headerSeconds > 0
+    ? Math.min(300000, Math.max(60000, headerSeconds * 1000))
+    : Math.min(300000, 60000 * (2 ** (dexScreenerRateLimitCount - 1)));
+  dexScreenerBlockedUntil = Math.max(dexScreenerBlockedUntil, Date.now() + delayMs);
+}
+function assertDexScreenerAvailable() {
+  if (Date.now() < dexScreenerBlockedUntil) {
+    throw new Error('DEXSCREENER_COOLDOWN');
+  }
+}
 async function fetchDexJson(url) {
+  assertDexScreenerAvailable();
   const response = await fetch(url, {
     headers: { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' },
     signal: AbortSignal.timeout(12000)
   });
-  if (response.status === 429) throw new Error('DEXSCREENER_RATE_LIMITED');
+  if (response.status === 429) {
+    markDexScreenerRateLimited(response.headers.get('retry-after'));
+    throw new Error('DEXSCREENER_RATE_LIMITED');
+  }
   if (!response.ok) throw new Error(`DEXSCREENER_HTTP_${response.status}`);
+  dexScreenerRateLimitCount = 0;
   return response.json();
 }
 
+let jupiterTokenFeedCache = { at: 0, data: [] };
+let jupiterTokenFeedInFlight = null;
+async function fetchJupiterTokenFeed() {
+  if (Date.now() - jupiterTokenFeedCache.at < 65000) return jupiterTokenFeedCache.data;
+  if (jupiterTokenFeedInFlight) return jupiterTokenFeedInFlight;
+  jupiterTokenFeedInFlight = (async () => {
+    const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
+    if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
+    // Broaden Solana discovery with organic-score and 24h traded lists.
+    // Run keyless requests sequentially to respect Jupiter's documented 0.5 RPS limit.
+    const endpoints = [
+      'https://api.jup.ag/tokens/v2/toptrending/1h',
+      'https://api.jup.ag/tokens/v2/toptraded/1h',
+      'https://api.jup.ag/tokens/v2/toporganicscore/24h',
+      'https://api.jup.ag/tokens/v2/toptraded/24h',
+      'https://api.jup.ag/tokens/v2/recent'
+    ];
+    const tokens = [];
+    const errors = [];
+    for (let i = 0; i < endpoints.length; i++) {
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, JUPITER_API_KEY ? 350 : 2100));
+      try {
+        const response = await fetch(endpoints[i], { headers, signal: AbortSignal.timeout(8000) });
+        if (response.status === 429) throw new Error('JUPITER_RATE_LIMITED');
+        if (!response.ok) throw new Error(`JUPITER_HTTP_${response.status}`);
+        const payload = await response.json();
+        if (Array.isArray(payload)) tokens.push(...payload);
+      } catch (error) {
+        errors.push(String(error && error.message || 'JUPITER_FEED_FAILED').slice(0, 80));
+      }
+      // The first two ranked feeds usually provide enough distinct candidates.
+      // Skip slower supplemental feeds when coverage is already adequate; keep
+      // them as fallback discovery when the primary feeds return sparse data.
+      if (i >= 1 && new Set(tokens.filter(item => item && typeof item.id === 'string')
+        .map(item => item.id)).size >= 80) break;
+    }
+    const data = [...new Map(tokens.filter(item => item && typeof item.id === 'string')
+      .map(item => [item.id, item])).values()];
+    if (!data.length && errors.length === endpoints.length) {
+      if (jupiterTokenFeedCache.at) return jupiterTokenFeedCache.data;
+      throw new Error('JUPITER_ALL_TOKEN_FEEDS_UNAVAILABLE');
+    }
+    jupiterTokenFeedCache = { at: Date.now(), data };
+    return data;
+  })();
+  try { return await jupiterTokenFeedInFlight; }
+  finally { jupiterTokenFeedInFlight = null; }
+}
+
+let dexBoostFeedCache = { at: 0, data: [] };
+let dexBoostFeedInFlight = null;
+async function fetchDexBoostFeeds() {
+  // Cache discovery feeds independently: the scanner refreshes every 30s,
+  // while public provider limits require avoiding duplicate calls per cycle.
+  if (Date.now() - dexBoostFeedCache.at < 65000) return dexBoostFeedCache.data;
+  if (dexBoostFeedInFlight) return dexBoostFeedInFlight;
+  dexBoostFeedInFlight = (async () => {
+    const endpoints = [
+      'https://api.dexscreener.com/token-boosts/latest/v1',
+      'https://api.dexscreener.com/token-boosts/top/v1'
+    ];
+    const results = await Promise.allSettled(endpoints.map(url => fetchDexJson(url)));
+    const tokens = results.flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value)
+      ? result.value : []);
+    if (!tokens.length && results.every(result => result.status === 'rejected')) {
+      if (dexBoostFeedCache.at) return dexBoostFeedCache.data;
+      throw new Error('DEXSCREENER_BOOST_FEEDS_UNAVAILABLE');
+    }
+    const data = [...new Map(tokens.filter(item => item && item.tokenAddress &&
+      ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()))
+      .map(item => [String(item.chainId).toLowerCase() + ':' + item.tokenAddress, {
+        chainId: String(item.chainId).toLowerCase(), tokenAddress: item.tokenAddress
+      }])).values()];
+    dexBoostFeedCache = { at: Date.now(), data };
+    return data;
+  })();
+  try { return await dexBoostFeedInFlight; }
+  finally { dexBoostFeedInFlight = null; }
+}
+
+// GeckoTerminal's public API is cached by the provider for about one minute
+// and allows roughly 10 requests/minute. Keep this feed independently cached
+// so the 3-second dashboard push loop never hammers the public endpoint.
+let geckoTokenFeedCache = { at: 0, data: [] };
+let geckoPoolFeedCache = { at: 0, pools: [] };
+let geckoTokenFeedInFlight = null;
+async function fetchGeckoTokenFeed() {  if (Date.now() - geckoTokenFeedCache.at < 65000) return geckoTokenFeedCache.data;
+  if (geckoTokenFeedInFlight) return geckoTokenFeedInFlight;
+  geckoTokenFeedInFlight = (async () => {
+    const networks = ['solana', 'bsc'];
+    // Broaden discovery beyond trending/high-volume pools by also scanning
+    // newly created pools on each supported chain. Requests remain cached for
+    // 65 seconds to stay within GeckoTerminal's public API rate budget.
+    const requests = networks.flatMap(network => {
+      const feeds = [
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/trending_pools?duration=5m&include=base_token` },
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/new_pools?include=base_token` },
+        { network, url: `https://api.geckoterminal.com/api/v2/networks/${network}/pools?sort=h24_volume_usd_desc&include=base_token` }
+      ];
+      // Add a second page only for Solana. The three extra requests are cached
+      // with the base feeds for 65 seconds, keeping total Gecko usage below
+      // the public API's approximate 10-requests/minute budget.
+      if (network === 'solana') {
+        feeds.push(
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?page=2&duration=5m&include=base_token` },
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=2&include=base_token` },
+          { network, url: `https://api.geckoterminal.com/api/v2/networks/solana/pools?page=2&sort=h24_volume_usd_desc&include=base_token` }
+        );
+      }
+      return feeds;
+    });
+    const results = await Promise.allSettled(requests.map(async request => {
+      const response = await fetch(request.url, {
+        headers: {
+          accept: 'application/json;version=20230203',
+          'user-agent': 'QX-AI-TRADER/1.0'
+        },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (response.status === 429) throw new Error('GECKOTERMINAL_RATE_LIMITED');
+      if (!response.ok) throw new Error(`GECKOTERMINAL_HTTP_${response.status}`);
+      return { network: request.network, payload: await response.json() };
+    }));
+    const tokens = [];
+    const allPools = [];
+    let successfulNetworks = 0;
+    for (const result of results) {
+      if (result.status !== 'fulfilled') continue;
+      successfulNetworks += 1;
+      const { network, payload } = result.value;
+      const pools = Array.isArray(payload && payload.data) ? payload.data : [];
+      for (const pool of pools) {
+        allPools.push({ network, pool, included: Array.isArray(payload.included) ? payload.included : [] });
+        const baseId = pool && pool.relationships && pool.relationships.base_token &&
+          pool.relationships.base_token.data && pool.relationships.base_token.data.id;
+        const prefix = network + '_';
+        if (typeof baseId !== 'string' || !baseId.startsWith(prefix)) continue;
+        const tokenAddress = baseId.slice(prefix.length);
+        if (tokenAddress.length > 10) tokens.push({ chainId: network, tokenAddress });
+      }
+    }
+    if (successfulNetworks > 0) {
+      const uniquePools = [...new Map(allPools.map(item => [
+        item.network + ':' + String(item.pool?.attributes?.address || ''),
+        item
+      ])).values()];
+      geckoPoolFeedCache = { at: Date.now(), pools: uniquePools };
+      geckoTokenFeedCache = {
+        at: Date.now(),
+        data: [...new Map(tokens.map(item => [item.chainId + ':' + item.tokenAddress, item])).values()]
+      };
+    } else if (!geckoTokenFeedCache.at) {
+      throw new Error('GECKOTERMINAL_UNAVAILABLE');
+    }
+    return geckoTokenFeedCache.data;
+  })();
+  try {
+    return await geckoTokenFeedInFlight;
+  } finally {
+    geckoTokenFeedInFlight = null;
+  }
+}
+
+function normalizeGeckoPool(entry) {
+  const network = entry && entry.network;
+  const pool = entry && entry.pool;
+  const attrs = pool && pool.attributes || {};
+  if (!['solana', 'bsc'].includes(network)) return null;
+  const baseId = pool.relationships?.base_token?.data?.id || '';
+  const quoteId = pool.relationships?.quote_token?.data?.id || '';
+  const prefix = network + '_';
+  if (!baseId.startsWith(prefix)) return null;
+  const tokenAddress = baseId.slice(prefix.length);
+  const included = Array.isArray(entry.included) ? entry.included : [];
+  const baseToken = included.find(item => item && item.type === 'token' && item.id === baseId)?.attributes || {};
+  const quoteToken = included.find(item => item && item.type === 'token' && item.id === quoteId)?.attributes || {};
+  const priceUsd = finiteNumber(attrs.base_token_price_usd, NaN);
+  const liquidityUsd = finiteNumber(attrs.reserve_in_usd);
+  const volume24hUsd = finiteNumber(attrs.volume_usd?.h24);
+  const txns = attrs.transactions?.h24 || {};
+  const buys24h = finiteNumber(txns.buys);
+  const sells24h = finiteNumber(txns.sells);
+  if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !attrs.address) return null;
+  if (liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+      volume24hUsd < MARKET_SCAN_CONFIG.minVolume24hUsd ||
+      buys24h + sells24h < MARKET_SCAN_CONFIG.minTransactions24h) return null;
+  const changes = attrs.price_change_percentage || {};
+  const change1h = finiteNumber(changes.h1, NaN);
+  const change5m = finiteNumber(changes.m5, NaN);
+  const change24h = finiteNumber(changes.h24);
+  const createdAt = Date.parse(attrs.pool_created_at || '');
+  const ageMinutes = Number.isFinite(createdAt) ? Math.max(0, (Date.now() - createdAt) / 60000) : null;
+  if (ageMinutes !== null && ageMinutes < 5) return null;
+  const activity = buys24h + sells24h;
+  const buyPressure = activity > 0 ? buys24h / activity : 0;
+  const turnover = liquidityUsd > 0 ? volume24hUsd / liquidityUsd : 0;
+  const score = Math.round(Math.max(0, Math.min(100,
+    Math.min(24, Math.log10(Math.max(1, liquidityUsd)) * 3.2) +
+    Math.min(24, Math.log10(Math.max(1, volume24hUsd)) * 3.2) +
+    Math.min(12, Math.log10(Math.max(1, activity)) * 3) +
+    Math.max(0, Math.min(16, (buyPressure - 0.5) * 64)) +
+    (Number.isFinite(change1h) ? Math.max(0, Math.min(12, change1h * 0.6)) : 0) +
+    (Number.isFinite(change5m) ? Math.max(0, Math.min(8, change5m * 1.5)) : 0) +
+    (turnover >= 0.15 && turnover <= 5 ? 4 : 0)
+  )));
+  return {
+    network, dex: 'GeckoTerminal', pairAddress: attrs.address, tokenAddress,
+    name: String(baseToken.name || attrs.name || '').slice(0, 80),
+    symbol: String(baseToken.symbol || '').slice(0, 24),
+    quoteSymbol: String(quoteToken.symbol || '').slice(0, 16),
+    priceUsd, change24h, change1h, change5m, volume24hUsd, liquidityUsd,
+    marketCapUsd: finiteNumber(attrs.market_cap_usd || attrs.fdv_usd),
+    buys24h, sells24h, transactions24h: activity,
+    ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+    volumeLiquidityRatio: Number((liquidityUsd > 0 ? volume24hUsd / liquidityUsd : 0).toFixed(3)),
+    score, pairUrl: 'https://www.geckoterminal.com/' + network + '/pools/' + encodeURIComponent(attrs.address),
+    imageUrl: null, observedAt: new Date().toISOString()
+  };
+}
+
 async function performMarketScan() {
-  const profiles = await fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1');
-  const candidates = (Array.isArray(profiles) ? profiles : [])
+  const [profilesResult, jupiterResult, geckoResult, boostsResult] = await Promise.allSettled([
+    fetchDexJson('https://api.dexscreener.com/token-profiles/latest/v1'),
+    fetchJupiterTokenFeed(),
+    fetchGeckoTokenFeed(),
+    fetchDexBoostFeeds()
+  ]);
+  if (profilesResult.status !== 'fulfilled' && jupiterResult.status !== 'fulfilled' &&
+      geckoResult.status !== 'fulfilled' && boostsResult.status !== 'fulfilled') {
+    throw new Error('ALL_MARKET_DATA_SOURCES_UNAVAILABLE');
+  }
+  const profiles = profilesResult.status === 'fulfilled' && Array.isArray(profilesResult.value)
+    ? profilesResult.value : [];
+  const jupiterTokens = jupiterResult.status === 'fulfilled' ? jupiterResult.value : [];
+  const geckoTokens = geckoResult.status === 'fulfilled' ? geckoResult.value : [];
+  const boostTokens = boostsResult.status === 'fulfilled' ? boostsResult.value : [];
+  const dexCandidates = profiles
     .filter(item => item && ['solana', 'bsc'].includes(String(item.chainId || '').toLowerCase()) &&
       typeof item.tokenAddress === 'string' && item.tokenAddress.length > 10);
+  const jupiterCandidates = jupiterTokens
+    .filter(item => item && typeof item.id === 'string' && item.id.length >= 32)
+    .map(item => ({ chainId: 'solana', tokenAddress: item.id }));
+  const candidates = [...dexCandidates, ...boostTokens, ...jupiterCandidates, ...geckoTokens];
   const addressesByChain = {
     solana: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'solana').map(x => x.tokenAddress))],
     bsc: [...new Set(candidates.filter(x => String(x.chainId || '').toLowerCase() === 'bsc').map(x => x.tokenAddress))]
   };
   const pairResults = [];
+  const dexScanErrors = [];
   for (const chain of ['solana', 'bsc']) {
     const addresses = addressesByChain[chain];
     for (let i = 0; i < addresses.length; i += MARKET_SCAN_CONFIG.batchSize) {
       const batch = addresses.slice(i, i + MARKET_SCAN_CONFIG.batchSize);
       if (!batch.length) continue;
-      const data = await fetchDexJson(`https://api.dexscreener.com/tokens/v1/${chain}/${batch.map(encodeURIComponent).join(',')}`);
-      if (Array.isArray(data)) pairResults.push(...data);
+      try {
+        const data = await fetchDexJson(`https://api.dexscreener.com/tokens/v1/${chain}/${batch.map(encodeURIComponent).join(',')}`);
+        if (Array.isArray(data)) pairResults.push(...data);
+      } catch (error) {
+        dexScanErrors.push(String(error && error.message || 'DEX_SCAN_FAILED').slice(0, 80));
+        break;
+      }
     }
   }
   const byPair = new Map();
@@ -880,16 +1488,35 @@ async function performMarketScan() {
     const old = byPair.get(item.pairAddress);
     if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
   }
-  const results = [...byPair.values()]
-    .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
-    .slice(0, MARKET_SCAN_CONFIG.maxResults);
+  // GeckoTerminal supplies full pool metrics, not just token discovery. Use
+  // those cached pools whenever DexScreener is rate-limited or incomplete.
+  const geckoPools = geckoPoolFeedCache.pools.map(normalizeGeckoPool).filter(Boolean);
+  for (const item of geckoPools) {
+    const old = byPair.get(item.pairAddress);
+    if (!old || item.liquidityUsd > old.liquidityUsd) byPair.set(item.pairAddress, item);
+  }
+  // Keep a full ranked candidate set for each chain. A single global cap
+  // lets the busiest chain crowd out the other network before wallet filtering.
+  const results = ['solana', 'bsc'].flatMap(network =>
+    [...byPair.values()]
+      .filter(item => item.network === network)
+      .sort((a, b) => b.score - a.score || b.liquidityUsd - a.liquidityUsd)
+      .slice(0, MARKET_SCAN_CONFIG.maxResults)
+  );
+  const activeSources = [];
+  if (profilesResult.status === 'fulfilled') activeSources.push('DexScreener Profiles');
+  if (boostsResult.status === 'fulfilled') activeSources.push('DexScreener Boost Discovery');
+  if (jupiterResult.status === 'fulfilled') activeSources.push('Jupiter Recent + Trending + Top Traded');
+  if (geckoResult.status === 'fulfilled' || geckoPoolFeedCache.pools.length) activeSources.push('GeckoTerminal New + Trending + High Volume Pools');
   return {
-    source: 'DEX Screener public API',
+    source: activeSources.join(' + '),
+    sources: activeSources,
     scannedAt: new Date().toISOString(),
     networks: ['solana', 'bsc'],
     candidatesDiscovered: candidates.length,
     pairsEvaluated: pairResults.length,
     qualifyingPairs: results.length,
+    providerErrors: dexScanErrors,
     filters: {
       minLiquidityUsd: MARKET_SCAN_CONFIG.minLiquidityUsd,
       minVolume24hUsd: MARKET_SCAN_CONFIG.minVolume24hUsd,
@@ -1001,11 +1628,12 @@ async function runInternalEngineCycle() {
     if (marketScanInFlight) {
       data = await marketScanInFlight;
     } else {
-      marketScanInFlight = performMarketScan();
+      marketScanInFlight = performMarketScanWithBackoff();
       try { data = await marketScanInFlight; }
       finally { marketScanInFlight = null; }
     }
     marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
     try {
       if (!OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
       const ai = await runInternalAiAnalysis(data);
@@ -1044,6 +1672,25 @@ function startInternalEngine() {
   }, internalEngine.intervalMs);
 }
 
+app.get('/api/market/stream', (req, res) => {
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.flushHeaders?.();
+  res.write('retry: 3000\n\n');
+  marketStreamClients.add(res);
+  if (marketScanCache.data) {
+    const payload = JSON.stringify({ ...marketScanSummary(marketScanCache.data), source: marketScanCache.data.source, live: true });
+    res.write(`event: market\ndata: ${payload}\n\n`);
+  }
+  const heartbeat = setInterval(() => { try { res.write(': keep-alive\n\n'); } catch (_) {} }, 20000);
+  req.on('close', () => { clearInterval(heartbeat); marketStreamClients.delete(res); });
+});
+
 app.get('/api/market/status', (_req, res) => {
   res.json({
     configured: true,
@@ -1079,6 +1726,7 @@ app.get('/api/market/scan', async (_req, res) => {
   try {
     const data = await marketScanInFlight;
     marketScanCache = { at: Date.now(), data };
+    publishMarketSnapshot(data);
     return res.json({ ...marketScanSummary(data), cached: false });
   } catch (error) {
     console.error('Market scan failed:', error.message);
@@ -1091,34 +1739,41 @@ app.get('/api/market/scan', async (_req, res) => {
 // Internal AI opportunity assessment. It analyses the strongest qualifying
 // candidate on the server and returns no token identity or market pair details.
 // This endpoint is analysis-only: it cannot build, sign or submit a transaction.
-async function runInternalAiAnalysis(scanOverride = null) {
+async function runInternalAiAnalysis(scanOverride = null, networkFilter = null) {
   if (!OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
-  if (internalAnalysisCache.data && Date.now() - internalAnalysisCache.at < 60000) {
+  if (internalAnalysisCache.data && Date.now() - internalAnalysisCache.at < 60000 &&
+      (!networkFilter || internalAnalysisCache.data.analysisNetwork === networkFilter)) {
     return { ...internalAnalysisCache.data, cached: true };
   }
-  if (internalAnalysisInFlight) return { ...(await internalAnalysisInFlight), sharedRequest: true };
+  if (internalAnalysisInFlight) {
+    const shared = await internalAnalysisInFlight;
+    if (!networkFilter || shared.analysisNetwork === networkFilter) return { ...shared, sharedRequest: true };
+  }
   const today = new Date().toISOString().slice(0, 10);
   if (internalAnalysisDaily.day !== today) internalAnalysisDaily = { day: today, count: 0 };
   if (internalAnalysisDaily.count >= INTERNAL_AI_DAILY_LIMIT) throw new Error('AI_DAILY_LIMIT_REACHED');
   internalAnalysisDaily.count += 1;
 
+  internalAnalysisInFlightNetwork = networkFilter;
   internalAnalysisInFlight = (async () => {
     let scan = scanOverride || marketScanCache.data;
     if (!scan || (!scanOverride && Date.now() - marketScanCache.at > 30000)) {
       if (marketScanInFlight) scan = await marketScanInFlight;
       else {
-        marketScanInFlight = performMarketScan();
+        marketScanInFlight = performMarketScanWithBackoff();
         try {
           scan = await marketScanInFlight;
           marketScanCache = { at: Date.now(), data: scan };
+          publishMarketSnapshot(scan);
         } finally { marketScanInFlight = null; }
       }
     }
     const candidate = (scan.results || []).find(item =>
+      (!networkFilter || item.network === networkFilter) &&
       Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
       Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
       Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
-      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 10
+      Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1
     );
     if (!candidate) {
       return {
@@ -1126,7 +1781,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
         reason: 'No candidate passed the internal market-data filters.',
         candidatesEvaluated: 0, qualifyingPairs: scan.qualifyingPairs,
         generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
-        internalCandidate: null
+        analysisNetwork: networkFilter || null, internalCandidate: null
       };
     }
     const snapshot = {
@@ -1148,8 +1803,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
           confidence: { type: 'integer', minimum: 0, maximum: 100 },
           riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
           reason: { type: 'string' }
-        },
-        required: ['decision', 'confidence', 'riskLevel', 'reason']
+        },        required: ['decision', 'confidence', 'riskLevel', 'reason']
       } } }
     });
     if (!upstream.ok) throw new Error(`AI_PROVIDER_HTTP_${upstream.status}`);
@@ -1167,6 +1821,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
       riskLevel: analysis.riskLevel, reason: analysis.reason.slice(0, 400),
       candidatesEvaluated: 1, qualifyingPairs: scan.qualifyingPairs,
       generatedAt: new Date().toISOString(), execution: 'DISABLED', tokenDetailsReturned: false,
+      analysisNetwork: networkFilter || null,
       // Private server-side reference; never return this field to the browser.
       internalCandidate: {
         network: candidate.network,
@@ -1182,7 +1837,7 @@ async function runInternalAiAnalysis(scanOverride = null) {
   } catch (error) {
     internalAnalysisDaily.count = Math.max(0, internalAnalysisDaily.count - 1);
     throw error;
-  } finally { internalAnalysisInFlight = null; }
+  } finally { internalAnalysisInFlight = null; internalAnalysisInFlightNetwork = null; }
 }
 
 
@@ -1251,7 +1906,6 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       network: 'solana', wallet: req.walletSession.address,
       tokenMint: candidate.tokenMint, side: 'buy', budgetUsd,
       notionalUsd, riskProfile,
-      maxDailyLossUsd: body.maxDailyLossUsd,
       maxSlippageBps: body.maxSlippageBps,
       idempotencyKey, feeWallet: OWNER_FEE_WALLETS.solana
     }, req.walletSession.address);
@@ -1263,7 +1917,8 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       p_notional_usd: intent.notionalUsd,
       p_budget_usd: intent.budgetUsd,
       p_max_trade_usd: intent.maxTradeUsd,
-      p_max_daily_loss_usd: intent.maxDailyLossUsd,
+      // Legacy database field only; set to full budget, not a daily stop.
+      p_max_daily_loss_usd: intent.budgetUsd,
       p_max_slippage_bps: intent.maxSlippageBps,
       p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
       p_fee_wallet: OWNER_FEE_WALLETS.solana,
@@ -1279,7 +1934,6 @@ app.post('/api/ai/internal-dry-run', requireWalletSession, async (req, res) => {
       estimatedNotionalUsd: intent.notionalUsd,
       estimatedPlatformFeeUsd: intent.estimatedPlatformFeeUsd,
       platformFeeBps: 50, maxTradeUsd: intent.maxTradeUsd,
-      maxDailyLossUsd: intent.maxDailyLossUsd,
       maxSlippageBps: intent.maxSlippageBps,
       realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
     });
@@ -1443,7 +2097,8 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
       p_notional_usd: intent.notionalUsd,
       p_budget_usd: intent.budgetUsd,
       p_max_trade_usd: intent.maxTradeUsd,
-      p_max_daily_loss_usd: intent.maxDailyLossUsd,
+      // Legacy database field only; set to full budget, not a daily stop.
+      p_max_daily_loss_usd: intent.budgetUsd,
       p_max_slippage_bps: intent.maxSlippageBps,
       p_platform_fee_amount: intent.estimatedPlatformFeeUsd,
       p_fee_wallet: OWNER_FEE_WALLETS.solana,
@@ -1463,7 +2118,6 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
       platformFeeBps: 50,
       riskProfile: intent.riskProfile,
       maxTradeUsd: intent.maxTradeUsd,
-      maxDailyLossUsd: intent.maxDailyLossUsd,
       maxSlippageBps: intent.maxSlippageBps,
       realTradingEnabled: false,
       signed: false,
@@ -1476,6 +2130,933 @@ app.post('/api/solana/dry-run', requireWalletSession, async (req, res) => {
       error: error && error.code ? error.code : 'DRY_RUN_UNAVAILABLE',
       message: error && error.code ? error.message : 'Dry-run intent could not be safely recorded.'
     });
+  }
+});
+
+
+/* Persistent demo-only paper trading. These endpoints never build, sign,
+ * approve, broadcast, or submit a blockchain transaction. Prices are fetched
+ * server-side from DexScreener; browser-supplied prices are never trusted. */
+async function fetchPaperQuoteUncached(network, asset) {
+  const validAsset = network === 'solana' ? validSolanaAddress(asset) : network === 'bsc' ? validEvmAddress(asset) : false;
+  if (!validAsset) throw Object.assign(new Error('INVALID_ASSET'), { code: 'INVALID_ASSET' });
+
+  // Prefer a fresh, batched Jupiter quote for Solana. The auto engine evaluates
+  // several candidates at once; individual DexScreener calls for each candidate
+  // were causing provider 429s and starving otherwise healthy paper cycles.
+  if (network === 'solana') {
+    const jupiter = jupiterPaperPriceCache.get(asset);
+    if (jupiter && Date.now() - jupiter.at <= 15000 &&
+        Number.isFinite(jupiter.priceUsd) && jupiter.priceUsd > 0 &&
+        Number(jupiter.liquidityUsd) >= MARKET_SCAN_CONFIG.minLiquidityUsd) {
+      return {
+        asset, network, priceUsd: jupiter.priceUsd, liquidityUsd: jupiter.liquidityUsd,
+        pairAddress: null, dexId: null, source: jupiter.source,
+        blockId: jupiter.blockId, fetchedAt: new Date(jupiter.at).toISOString()
+      };
+    }
+  }
+
+  // Reuse the latest GeckoTerminal pool snapshot before making another request.
+  const cachedGecko = geckoPoolFeedCache.pools
+    .filter(entry => entry.network === network &&
+      String(entry.pool?.relationships?.base_token?.data?.id || '').toLowerCase() ===
+        (network + '_' + asset).toLowerCase())
+    .map(normalizeGeckoPool).filter(item =>
+      item && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
+    .sort((a, b) => b.liquidityUsd - a.liquidityUsd)[0];
+  if (cachedGecko) return {
+    asset, network, priceUsd: cachedGecko.priceUsd, liquidityUsd: cachedGecko.liquidityUsd,
+    pairAddress: cachedGecko.pairAddress, dexId: 'GeckoTerminal',
+    source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
+  };
+
+  let dexError = null;
+  try {
+    assertDexScreenerAvailable();
+    const response = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + encodeURIComponent(asset), {
+      headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000)
+    });
+    if (response.status === 429) {
+      markDexScreenerRateLimited(response.headers.get('retry-after'));
+      throw new Error('DEXSCREENER_RATE_LIMITED');
+    }
+    if (!response.ok) throw new Error('PAPER_QUOTE_UNAVAILABLE');
+    dexScreenerRateLimitCount = 0;
+    const payload = await response.json().catch(() => ({}));
+    const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
+    const candidates = pairs.filter(pair => {
+      const matches = pair && pair.chainId === network &&
+        String(pair.baseToken?.address || '').toLowerCase() === asset.toLowerCase();
+      return matches && Number(pair.liquidity?.usd) >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+        Number.isFinite(Number(pair.priceUsd)) && Number(pair.priceUsd) > 0;
+    }).sort((a,b) => Number(b.liquidity.usd) - Number(a.liquidity.usd));
+    const pair = candidates[0];
+    if (pair) return {
+      asset, network, priceUsd: Number(pair.priceUsd), liquidityUsd: Number(pair.liquidity.usd),
+      pairAddress: pair.pairAddress || null, dexId: pair.dexId || null,
+      source: 'DexScreener', fetchedAt: new Date().toISOString()
+    };
+    dexError = new Error('NO_LIQUID_MARKET');
+  } catch (error) { dexError = error; }
+
+  // One cached GeckoTerminal refresh is shared by all concurrent callers.
+  try { await fetchGeckoTokenFeed(); } catch (_) {}
+  const fallback = geckoPoolFeedCache.pools
+    .filter(entry => entry.network === network &&
+      String(entry.pool?.relationships?.base_token?.data?.id || '').toLowerCase() ===
+        (network + '_' + asset).toLowerCase())
+    .map(normalizeGeckoPool).filter(item =>
+      item && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd)
+    .sort((a,b) => b.liquidityUsd - a.liquidityUsd)[0];
+  if (fallback) return {
+    asset, network, priceUsd: fallback.priceUsd, liquidityUsd: fallback.liquidityUsd,
+    pairAddress: fallback.pairAddress, dexId: 'GeckoTerminal',
+    source: 'GeckoTerminal', fetchedAt: new Date().toISOString()
+  };
+  throw Object.assign(new Error(dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'), {
+    code: dexError?.message || 'PAPER_QUOTE_UNAVAILABLE'
+  });
+}
+const paperQuoteCache = new Map();
+const paperQuoteFailureCache = new Map();
+const paperQuoteInFlight = new Map();
+// Jupiter Price API V3 fallback cache. Batch up to 50 Solana mints per request;
+// keyless access is deliberately throttled more conservatively than the API limit.
+const jupiterPaperPriceCache = new Map();
+let jupiterPaperPriceLastRequestAt = 0;
+let jupiterPaperPriceInFlight = null;
+let jupiterPaperBlockedUntil = 0;
+let jupiterPaperRateLimitCount = 0;
+async function primeJupiterPaperPrices(assets) {
+  const unique = [...new Set((assets || []).filter(validSolanaAddress))].slice(0, 50);
+  const now = Date.now();
+  const missing = unique.filter(asset => {
+    const cached = jupiterPaperPriceCache.get(asset);
+    return !cached || now - cached.at > 15000;
+  });
+  if (!missing.length) return;
+  if (jupiterPaperPriceInFlight) return jupiterPaperPriceInFlight;
+  if (Date.now() < jupiterPaperBlockedUntil) return;
+  const minIntervalMs = JUPITER_API_KEY ? 1100 : 2100;
+  if (now - jupiterPaperPriceLastRequestAt < minIntervalMs) return;
+  jupiterPaperPriceLastRequestAt = now;
+  jupiterPaperPriceInFlight = (async () => {
+    const headers = { accept: 'application/json', 'user-agent': 'QX-AI-TRADER/1.0' };
+    if (JUPITER_API_KEY) headers['x-api-key'] = JUPITER_API_KEY;
+    const url = 'https://api.jup.ag/price/v3?ids=' + encodeURIComponent(missing.join(','));
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+    if (response.status === 429) {
+      jupiterPaperRateLimitCount = Math.min(5, jupiterPaperRateLimitCount + 1);
+      jupiterPaperBlockedUntil = Date.now() + Math.min(300000, 60000 * (2 ** (jupiterPaperRateLimitCount - 1)));
+      throw new Error('JUPITER_PRICE_RATE_LIMITED');
+    }
+    if (!response.ok) throw new Error('JUPITER_PRICE_UNAVAILABLE');
+    jupiterPaperRateLimitCount = 0;
+    jupiterPaperBlockedUntil = 0;
+    const payload = await response.json().catch(() => ({}));
+    const fetchedAt = Date.now();
+    for (const asset of missing) {
+      const item = payload && payload[asset];
+      const priceUsd = Number(item && item.usdPrice);
+      const liquidityUsd = Number(item && item.liquidity);
+      const priceAt = Date.parse(item && item.createdAt || '');
+      // Reject absent, non-positive, stale, or thin-liquidity prices.
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 ||
+          !Number.isFinite(liquidityUsd) || liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+          !Number.isFinite(priceAt) || fetchedAt - priceAt > 120000 || priceAt > fetchedAt + 30000) {
+        jupiterPaperPriceCache.delete(asset);
+        continue;
+      }
+      jupiterPaperPriceCache.set(asset, {
+        at: fetchedAt, priceUsd, liquidityUsd,
+        blockId: Number.isFinite(Number(item.blockId)) ? Number(item.blockId) : null,
+        source: 'Jupiter Price API V3'
+      });
+    }
+    if (jupiterPaperPriceCache.size > 500) {
+      for (const [asset, item] of jupiterPaperPriceCache) {
+        if (fetchedAt - item.at > 60000) jupiterPaperPriceCache.delete(asset);
+      }
+    }
+  })().catch(error => {
+    console.warn('Jupiter paper price fallback unavailable:', String(error && error.message || error).slice(0, 100));
+  }).finally(() => { jupiterPaperPriceInFlight = null; });
+  return jupiterPaperPriceInFlight;
+}
+async function fetchPaperQuote(network, asset) {
+  const key = network + ':' + asset.toLowerCase();
+  const now = Date.now();
+  const cached = paperQuoteCache.get(key);
+  if (cached && now - cached.at < 15000) return cached.quote;
+  const failed = paperQuoteFailureCache.get(key);
+  if (failed && now - failed.at < 30000) {
+    throw Object.assign(new Error(failed.code), { code: failed.code });
+  }
+  if (paperQuoteInFlight.has(key)) return paperQuoteInFlight.get(key);
+  const pending = fetchPaperQuoteUncached(network, asset).then(quote => {
+    paperQuoteFailureCache.delete(key);
+    paperQuoteCache.set(key, { at: Date.now(), quote });
+    if (paperQuoteCache.size > 500) {
+      for (const [cacheKey, entry] of paperQuoteCache) {
+        if (Date.now() - entry.at > 30000) paperQuoteCache.delete(cacheKey);
+      }
+    }    return quote;
+  }).catch(error => {
+    // Cache failed quotes briefly too; otherwise every 750ms engine tick
+    // hammers DexScreener with the same token that has no usable pool.
+    const code = String(error && error.code || error && error.message || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+    paperQuoteFailureCache.set(key, { at: Date.now(), code });
+    if (paperQuoteFailureCache.size > 1000) {
+      for (const [cacheKey, entry] of paperQuoteFailureCache) {
+        if (Date.now() - entry.at > 60000) paperQuoteFailureCache.delete(cacheKey);
+      }
+    }
+    throw error;
+  }).finally(() => paperQuoteInFlight.delete(key));
+  paperQuoteInFlight.set(key, pending);
+  return pending;
+}
+function paperInitialState(req) {
+  const body = req.body || {};
+  return paperTrading.createAccount(req.walletSession.address, {
+    startingBalanceUsd: body.startingBalanceUsd === undefined ? 10000 : body.startingBalanceUsd,
+    maxTradeUsd: body.maxTradeUsd === undefined ? 10 : body.maxTradeUsd,
+    maxDailyLossUsd: body.maxDailyLossUsd === undefined ? 10 : body.maxDailyLossUsd,
+    maxSlippageBps: body.maxSlippageBps === undefined ? 50 : body.maxSlippageBps,
+    maxOpenPositions: body.maxOpenPositions === undefined ? 3 : body.maxOpenPositions,
+    stopLossPct: body.stopLossPct === undefined ? 5 : body.stopLossPct,
+    takeProfitPct: body.takeProfitPct === undefined ? 10 : body.takeProfitPct
+  });
+}
+async function loadPaperAccount(req) {
+  const initial = paperInitialState(req);
+  const loaded = await supabaseRpc('qx_paper_account_load', {
+    p_network: req.walletSession.network,
+    p_wallet: req.walletSession.address,
+    p_initial_state: initial
+  });
+  const row = Array.isArray(loaded) ? loaded[0] : loaded;
+  if (!row || !row.state || !Number.isInteger(Number(row.version))) throw new Error('PAPER_DATABASE_INVALID_RESPONSE');
+  const state = row.state;
+  // Enforce conservative defaults on every load; never expand limits to account balance.
+  const storedMaxTrade = Number(state.maxTradeUsd);
+  state.maxTradeUsd = Number.isFinite(storedMaxTrade) && storedMaxTrade > 0
+    ? Math.min(storedMaxTrade, 10) : 10;
+  const storedDailyLoss = Number(state.maxDailyLossUsd);
+  state.maxDailyLossUsd = Number.isFinite(storedDailyLoss) && storedDailyLoss > 0
+    ? Math.min(storedDailyLoss, 10) : 10;
+  const storedSlippage = Number(state.maxSlippageBps);
+  state.maxSlippageBps = Number.isFinite(storedSlippage) && storedSlippage > 0
+    ? Math.min(storedSlippage, 50) : 50;
+  const storedPositions = Number(state.maxOpenPositions);
+  state.maxOpenPositions = Number.isInteger(storedPositions) && storedPositions > 0
+    ? Math.min(storedPositions, 3) : 3;
+  if (typeof state.botEnabled !== 'boolean') state.botEnabled = false;
+  const storedStopLoss = Number(state.stopLossPct);
+  state.stopLossPct = Number.isFinite(storedStopLoss) && storedStopLoss > 0
+    ? Math.min(storedStopLoss, 5) : 5;
+  const storedTakeProfit = Number(state.takeProfitPct);
+  state.takeProfitPct = Number.isFinite(storedTakeProfit) && storedTakeProfit > 0
+    ? Math.min(storedTakeProfit, 10) : 10;
+  const startingBalance = Number(state.startingBalanceUsd);
+  const cashBalance = Number(state.cashUsd);
+  if (!Number.isFinite(startingBalance) || startingBalance <= 0 ||
+      !Number.isFinite(cashBalance) || cashBalance < 0 ||
+      cashBalance > startingBalance * 10) {
+    state.botEnabled = false;
+    state.status = 'stopped';
+    state.stopReason = 'DATA_INTEGRITY_GUARD';
+  }
+  return { version: Number(row.version), state };
+}
+async function savePaperAccount(req, version, state) {
+  const saved = await supabaseRpc('qx_paper_account_save', {
+    p_network: req.walletSession.network,
+    p_wallet: req.walletSession.address,
+    p_expected_version: version,
+    p_state: state
+  });
+  const row = Array.isArray(saved) ? saved[0] : saved;
+  return Boolean(row && row.saved === true);
+}
+async function updatePaperAccount(req, mutate, options = {}) {
+  const maxAttempts = Math.max(1, Math.min(30, Number(options.maxAttempts) || 5));
+  const retryDelayMs = Math.max(0, Math.min(250, Number(options.retryDelayMs) || 0));
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const loaded = await loadPaperAccount(req);
+    const result = mutate(loaded.state);
+    if (result && result.noSave) return result.value;
+    if (await savePaperAccount(req, loaded.version, loaded.state)) return result;
+    if (retryDelayMs && attempt + 1 < maxAttempts) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(retryDelayMs * (attempt + 1), 250)));
+    }
+  }
+  throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
+}
+const paperMarkCursors = new Map();
+const PAPER_MARK_BATCH_SIZE = 25;
+async function refreshPaperAccountMarks(req) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const loaded = await loadPaperAccount(req);
+    const assets = Object.keys(loaded.state.positions || {});
+    // Rotate a bounded batch so large portfolios never fan out hundreds of
+    // simultaneous provider requests and stall the API/dashboard.
+    const key = paperEngineKey(req.walletSession);
+    const cursor = Number(paperMarkCursors.get(key) || 0);
+    const selectedAssets = assets.length > PAPER_MARK_BATCH_SIZE
+      ? Array.from({ length: Math.min(PAPER_MARK_BATCH_SIZE, assets.length) },
+          (_, index) => assets[(cursor + index) % assets.length])
+      : assets;
+    if (assets.length > PAPER_MARK_BATCH_SIZE) {
+      paperMarkCursors.set(key, (cursor + selectedAssets.length) % assets.length);
+    } else {
+      paperMarkCursors.set(key, 0);
+    }
+    // Refresh only this batch in Jupiter, then use provider fallbacks.
+    if (req.walletSession.network === 'solana' && selectedAssets.length) {
+      await primeJupiterPaperPrices(selectedAssets);
+    }
+    const quotes = await Promise.all(selectedAssets.map(async asset => {
+      try { return [asset, await fetchPaperQuote(req.walletSession.network, asset)]; }
+      catch (_) { return [asset, null]; }
+    }));
+    const marks = {};
+    for (const [asset, quote] of quotes) if (quote) marks[asset] = quote.priceUsd;
+    paperTrading.updateMarks(loaded.state, marks);
+    if (await savePaperAccount(req, loaded.version, loaded.state)) {
+      return { ...paperTrading.snapshot(loaded.state), stopReason: loaded.state.stopReason || null,
+        version: loaded.version + 1,
+        totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
+    }
+  }
+  throw new Error('PAPER_ACCOUNT_BUSY_RETRY');
+}
+
+// Dashboard price marks are refreshed at most once every five seconds per wallet.
+// Concurrent browser polls share the same refresh so they cannot pile up provider calls.
+const paperDashboardMarkRefreshes = new Map();
+async function getPaperDashboardSnapshot(req) {
+  const key = paperEngineKey(req.walletSession);
+  const current = paperDashboardMarkRefreshes.get(key);
+  if (current && (current.promise || Date.now() - current.at < 5000)) {
+    if (current.promise) return current.promise;
+    const loaded = await loadPaperAccount(req);
+    return { ...paperTrading.snapshot(loaded.state), stopReason: loaded.state.stopReason || null,
+      version: loaded.version,
+      totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 };
+  }
+  const entry = { at: Date.now(), promise: null };
+  entry.promise = refreshPaperAccountMarks(req).then(snapshot => {
+    entry.at = Date.now();
+    entry.promise = null;
+    return snapshot;
+  }).catch(error => {
+    paperDashboardMarkRefreshes.delete(key);
+    throw error;
+  });
+  paperDashboardMarkRefreshes.set(key, entry);
+  return entry.promise;
+}
+
+// Wallet-scoped autonomous PAPER engine. It can only write to the virtual ledger;
+// it never calls a signer, swap builder, chain RPC, or transaction broadcaster.
+const paperAutoEngines = new Map();
+const PAPER_AUTO_INTERVAL_MS = Math.max(1000, Number(process.env.QX_PAPER_AUTO_INTERVAL_MS || 1500));
+
+function paperEngineKey(session) { return session.network + ':' + session.address; }
+function paperEngineStatus(session) {
+  const engine = paperAutoEngines.get(paperEngineKey(session));
+  return { running: Boolean(engine && engine.running), intervalMs: PAPER_AUTO_INTERVAL_MS,
+    mode: 'PAPER', liveExecutionEnabled: false,
+    startedAt: engine && engine.startedAt || null,
+    lastAction: engine && engine.lastAction || null,
+    lastError: engine && engine.lastError || null,
+    consecutiveFailures: Number(engine && engine.consecutiveFailures || 0),
+    lastSuccessAt: engine && engine.lastSuccessAt || null,
+    lastDecisionAt: engine && engine.lastDecisionAt || null,
+    lastScanAt: engine && engine.lastScanAt || null,
+    cycleCount: Number(engine && engine.cycleCount || 0), lastCycleAt: engine && engine.lastCycleAt || null };
+}
+async function runPaperAutoCycle(session, engine) {
+  if (engine.stopped || session.expiresAt <= Date.now()) {
+    engine.stopped = true;
+    engine.running = false;
+    if (engine.timer) clearInterval(engine.timer);
+    paperAutoEngines.delete(paperEngineKey(session));
+    return;
+  }
+  if (engine.inFlight) return;
+  // Keep the worker alive during provider/database outages, but back off
+  // repeated failures instead of hammering dependencies every 1.5 seconds.
+  if (Number(engine.nextRetryAt || 0) > Date.now()) {
+    engine.running = !engine.stopped;
+    engine.lastAction = 'RECOVERING_AFTER_TRANSIENT_ERROR';
+    return;
+  }
+  engine.inFlight = true;
+  engine.lastCycleAt = new Date().toISOString();
+  let cycleFailed = false;
+  engine.cycleCount = Number(engine.cycleCount || 0) + 1;
+  const req = { walletSession: session };
+  try {
+    // A database-backed lease guarantees only one Render instance can trade
+    // a wallet at a time, including overlapping instances during rolling deploys.
+    const lease = await supabaseRpc('qx_paper_engine_acquire', {
+      p_network: session.network, p_wallet: session.address,
+      p_owner_id: engine.ownerId, p_ttl_seconds: 90
+    });
+    const leaseAcquired = lease === true || lease === 'true' ||
+      (Array.isArray(lease) && (lease[0] === true || lease[0]?.qx_paper_engine_acquire === true));
+    if (!leaseAcquired) {
+      engine.leaseHeld = false;
+      engine.running = !engine.stopped;
+      engine.consecutiveFailures = Number(engine.consecutiveFailures || 0) + 1;
+      const retryMs = Math.min(30000, 1500 * (2 ** Math.min(5, engine.consecutiveFailures - 1)));
+      engine.nextRetryAt = Date.now() + retryMs;
+      engine.lastAction = 'WAITING_FOR_SINGLE_ENGINE_LEASE';
+      engine.lastError = 'ENGINE_LEASE_BUSY';
+      cycleFailed = true;
+      return;
+    }
+    engine.leaseHeld = true;
+    engine.running = true;
+    engine.nextRetryAt = 0;
+    // Refresh position marks every 5 seconds so displayed unrealized P/L follows verified market quotes more closely.
+    // This avoids a Supabase write on every engine tick while keeping the dashboard live.
+    let account;
+    if (!engine.lastMarksAt || Date.now() - engine.lastMarksAt >= 5000) {
+      account = await refreshPaperAccountMarks(req);
+      engine.lastMarksAt = Date.now();
+    } else {
+      const loaded = await loadPaperAccount(req);
+      account = paperTrading.snapshot(loaded.state);
+    }
+    if (account.status !== 'active') {
+      engine.lastAction = 'ACCOUNT_NOT_ACTIVE';
+      engine.stopped = true;
+      engine.running = false;
+      if (engine.timer) clearInterval(engine.timer);
+      paperAutoEngines.delete(paperEngineKey(session));
+      return;
+    }
+    let scan = marketScanCache.data;
+    // Refill the discovery queue quickly when every candidate is rejected.
+    // Provider feeds remain cached/coalesced, so this refreshes pair discovery
+    // without serially waiting on each rejected token or hammering Jupiter.
+    const searchingNextBatch = String(engine.lastAction || '').startsWith('SEARCHING_NEXT_BATCH');
+    const marketCacheTtlMs = searchingNextBatch ? 5000 : 45000;
+    if (!scan || Date.now() - marketScanCache.at > marketCacheTtlMs) {
+      if (marketScanInFlight) scan = await marketScanInFlight;
+      else {
+        marketScanInFlight = performMarketScanWithBackoff();
+        try {
+          scan = await marketScanInFlight;
+          marketScanCache = { at: Date.now(), data: scan };
+          publishMarketSnapshot(scan);
+        } finally { marketScanInFlight = null; }
+      }
+    }
+    engine.lastScanAt = new Date().toISOString();
+    // Rotate out on market momentum reversal; this is not a loss-based halt.
+    for (const position of account.positions || []) {
+      const market = (scan.results || []).find(item => item.network === session.network && item.tokenAddress === position.asset);
+      const marketObservedAt = Date.parse(market && (market.observedAt || scan.scannedAt) || '');
+      const marketAgeMs = Date.now() - marketObservedAt;
+      const marketSignalFresh = Number.isFinite(marketObservedAt) &&
+        marketAgeMs >= -30000 && marketAgeMs <= 60000;
+      const momentumExit = marketSignalFresh && market &&
+        Number.isFinite(market.change5m) && Number.isFinite(market.change1h) &&
+        market.change5m <= -2.5 && market.change1h <= -5 &&
+        Number(market.sells24h) > Number(market.buys24h) * 1.5;
+      // Evaluate the configured take-profit target from real marked prices.
+      // Previously this branch waited for position.exitSignal, but no code ever
+      // assigned that flag, so profitable positions could remain open forever.
+      const entryPrice = Number(position.averageEntryPriceUsd);
+      const markedPrice = Number(position.markPriceUsd);
+      const takeProfitPct = Math.max(0.5, Number(account.takeProfitPct) || 3.5);
+      const takeProfit = Number.isFinite(entryPrice) && entryPrice > 0 &&
+        Number.isFinite(markedPrice) && markedPrice >= entryPrice * (1 + takeProfitPct / 100);
+      if (!takeProfit && !momentumExit) continue;
+      let quote;
+      try {
+        quote = await fetchPaperQuote(session.network, position.asset);
+      } catch (quoteError) {
+        // A stale/illiquid holding must never block entries in other valid markets.
+        engine.lastAction = 'SKIP_EXIT_NO_QUOTE:' + position.asset.slice(0, 8);
+        engine.lastError = String(quoteError && (quoteError.code || quoteError.message) || 'PAPER_QUOTE_UNAVAILABLE').slice(0, 120);
+        continue;
+      }
+      // Never execute a paper exit using a quote that is wildly above the
+      // position's entry basis. updateMarks has the same 5x quarantine; apply
+      // it here too because close-position orders consume the raw quote directly.
+      if (Number.isFinite(entryPrice) && entryPrice > 0 &&
+          (!Number.isFinite(Number(quote.priceUsd)) || Number(quote.priceUsd) > entryPrice * 5)) {
+        engine.lastAction = 'SKIP_EXIT_PRICE_OUTLIER:' + position.asset.slice(0, 8);
+        engine.lastError = 'EXIT_QUOTE_EXCEEDS_5X_ENTRY';
+        continue;
+      }
+      const confirmedTakeProfit = takeProfit && quote.priceUsd >= entryPrice * (1 + takeProfitPct / 100);
+      if (!confirmedTakeProfit && !momentumExit) {
+        engine.lastAction = 'HOLD_TAKE_PROFIT_NOT_CONFIRMED:' + position.asset.slice(0, 8);
+        continue;
+      }
+      const notionalUsd = Number((position.quantity * quote.priceUsd * (1 - 50 / 10000)).toFixed(6));
+      if (!(notionalUsd > 0)) continue;
+      try {
+        await updatePaperAccount(req, state => {
+          if (engine.stopped || state.botEnabled !== true || state.status !== 'active') {
+            return { noSave: true, value: { skipped: 'BOT_STOP_REQUESTED' } };
+          }
+          return paperTrading.placeOrder(state, {
+            asset: position.asset, side: 'sell', referencePriceUsd: quote.priceUsd,
+            notionalUsd, slippageBps: 50, closePosition: true,
+            idempotencyKey: 'qx-paper-auto-sell-' + crypto.randomUUID()
+          });
+        });
+      } catch (sellError) {
+        if (sellError && sellError.code === 'NO_LIQUID_MARKET') {
+          engine.lastAction = 'SKIP_EXIT_NO_LIQUID_MARKET:' + position.asset.slice(0, 8);
+          engine.lastError = 'NO_LIQUID_MARKET';
+          continue;
+        }
+        throw sellError;
+      }
+      engine.lastAction = (confirmedTakeProfit ? 'TAKE_PROFIT:' : 'MOMENTUM_EXIT:') + position.asset.slice(0, 8);
+      engine.lastDecisionAt = new Date().toISOString();
+      // Continue managing remaining positions and scan for entries in this cycle.
+    }
+    // Paper trading uses a deterministic market-data rule set so it keeps
+    // working even when the optional OpenAI API has no credits. This never
+    // signs, broadcasts, or moves real funds.
+    const unheld = (scan.results || []).filter(item =>
+      item.network === session.network &&
+      !((account.positions || []).some(position => position.asset === item.tokenAddress)) &&
+      Number.isFinite(item.priceUsd) && item.priceUsd > 0 &&
+      Number.isFinite(item.liquidityUsd) && item.liquidityUsd >= MARKET_SCAN_CONFIG.minLiquidityUsd &&
+      Number.isFinite(item.volume24hUsd) && item.volume24hUsd >= MARKET_SCAN_CONFIG.minVolume24hUsd &&
+      (item.ageMinutes === null || (Number.isFinite(item.ageMinutes) && item.ageMinutes >= 1)) &&
+      (Number(item.buys24h) + Number(item.sells24h)) >= MARKET_SCAN_CONFIG.minTransactions24h
+    );
+    const strictCandidates = unheld.filter(item =>
+      Number.isFinite(item.change24h) && item.change24h >= -20 && item.change24h <= 100 &&
+      (!Number.isFinite(item.change1h) || (item.change1h >= -10 && item.change1h <= 40)) &&
+      (!Number.isFinite(item.change5m) || (item.change5m >= -8 && item.change5m <= 12)) &&
+      Number(item.buys24h) >= Number(item.sells24h) * 0.55 &&
+      Number(item.volumeLiquidityRatio) >= 0.01 && Number(item.volumeLiquidityRatio) <= 12
+    );
+    // If the strict momentum screen is empty, use a conservative fallback:
+    // keep the same hard liquidity/volume floor, but tolerate balanced flow
+    // and wider short-term movement. No synthetic prices or forced fills.
+    const fallbackCandidates = strictCandidates.length ? [] : unheld.filter(item =>
+      Number.isFinite(item.change24h) && item.change24h >= -30 && item.change24h <= 150 &&
+      (!Number.isFinite(item.change1h) || (item.change1h >= -18 && item.change1h <= 60)) &&
+      (!Number.isFinite(item.change5m) || (item.change5m >= -14 && item.change5m <= 18)) &&
+      Number(item.buys24h) >= Number(item.sells24h) * 0.25 &&
+      Number(item.volumeLiquidityRatio) >= 0.002 && Number(item.volumeLiquidityRatio) <= 24
+    );
+    // A wider activity tier prevents the engine from sitting idle merely
+    // because short-window momentum is neutral. Hard market-data floors,
+    // fresh verified prices, and a minimum buy-flow check still apply.
+    const wideCandidates = strictCandidates.length || fallbackCandidates.length ? [] : unheld.filter(item =>
+      Number.isFinite(item.change24h) && item.change24h >= -40 && item.change24h <= 180 &&
+      (!Number.isFinite(item.change1h) || (item.change1h >= -25 && item.change1h <= 75)) &&
+      (!Number.isFinite(item.change5m) || (item.change5m >= -20 && item.change5m <= 25)) &&
+      Number(item.buys24h) >= Number(item.sells24h) * 0.15 &&
+      Number(item.volumeLiquidityRatio) >= 0.001 && Number(item.volumeLiquidityRatio) <= 30
+    );
+    // Broad PAPER activity tier: tolerate stronger market swings so the
+    // simulator can keep evaluating genuinely liquid assets during quiet or
+    // volatile sessions. Verified prices, base liquidity/volume floors, and
+    // minimum real buy flow remain mandatory; this does not create fake fills.
+    const activityCandidates = strictCandidates.length || fallbackCandidates.length || wideCandidates.length
+      ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h >= -80 && item.change24h <= 300 &&
+        (!Number.isFinite(item.change1h) || (item.change1h >= -75 && item.change1h <= 150)) &&
+        (!Number.isFinite(item.change5m) || (item.change5m >= -50 && item.change5m <= 50)) &&
+        Number(item.buys24h) >= Math.max(1, Number(item.sells24h) * 0.05) &&
+        Number(item.volumeLiquidityRatio) >= 0.0005 && Number(item.volumeLiquidityRatio) <= 75
+      );
+    // Guarded high-volatility lane: a very large 24h move is not an automatic
+    // rejection when current momentum has stabilized. Require BOTH short
+    // windows to be present and bounded, meaningful real buy flow, and a
+    // non-extreme turnover ratio. Reject implausible 24h outliers above 100k%.
+    const spikeGuardCandidates = strictCandidates.length || fallbackCandidates.length ||
+      wideCandidates.length || activityCandidates.length ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h > 300 && item.change24h <= 100000 &&
+        Number.isFinite(item.change1h) && item.change1h >= -5 && item.change1h <= 25 &&
+        Number.isFinite(item.change5m) && item.change5m >= -3 && item.change5m <= 8 &&
+        Number(item.buys24h) >= Math.max(2, Number(item.sells24h) * 0.75) &&
+        Number.isFinite(item.volumeLiquidityRatio) &&
+        item.volumeLiquidityRatio >= 0.01 && item.volumeLiquidityRatio <= 8
+      );
+    // A separate fast-volatility lane handles unusually active sessions without
+    // accepting unlimited pumps: cap the daily move, require stronger buy flow,
+    // and keep the existing verified liquidity/volume/price floors intact.
+    const fastVolatilityCandidates = strictCandidates.length || fallbackCandidates.length ||
+      wideCandidates.length || activityCandidates.length || spikeGuardCandidates.length ? [] : unheld.filter(item =>
+        Number.isFinite(item.change24h) && item.change24h >= -80 && item.change24h <= 600 &&
+        Number.isFinite(item.change1h) && item.change1h >= -50 && item.change1h <= 300 &&
+        Number.isFinite(item.change5m) && item.change5m >= -25 && item.change5m <= 100 &&
+        Number(item.buys24h) >= Math.max(3, Number(item.sells24h) * 0.5) &&
+        Number.isFinite(item.volumeLiquidityRatio) &&
+        item.volumeLiquidityRatio >= 0.005 && item.volumeLiquidityRatio <= 12
+      );
+    const selectedTier = strictCandidates.length ? 'STRICT' :
+      fallbackCandidates.length ? 'FALLBACK' : wideCandidates.length ? 'WIDE' :
+      activityCandidates.length ? 'ACTIVITY' : spikeGuardCandidates.length ? 'SPIKE_GUARD' :
+      fastVolatilityCandidates.length ? 'FAST_VOLATILITY_GUARD' : 'NONE';
+    const candidates = (strictCandidates.length ? strictCandidates :
+      fallbackCandidates.length ? fallbackCandidates : wideCandidates.length ? wideCandidates :
+      activityCandidates.length ? activityCandidates : spikeGuardCandidates.length ? spikeGuardCandidates :
+      fastVolatilityCandidates)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20);
+    if (!candidates.length) {
+      const activityRejects = unheld.reduce((counts, item) => {
+        const change24h = Number(item.change24h);
+        const change1h = Number(item.change1h);
+        const change5m = Number(item.change5m);
+        const buys = Number(item.buys24h);
+        const sells = Number(item.sells24h);
+        const ratio = Number(item.volumeLiquidityRatio);
+        if (!Number.isFinite(change24h) || change24h < -80 || change24h > 300) counts.change24h++;
+        else if (Number.isFinite(change1h) && (change1h < -75 || change1h > 150)) counts.change1h++;
+        else if (Number.isFinite(change5m) && (change5m < -50 || change5m > 50)) counts.change5m++;
+        else if (!(buys >= Math.max(1, sells * 0.05))) counts.buyFlow++;
+        else if (!(Number.isFinite(ratio) && ratio >= 0.0005 && ratio <= 75)) counts.turnover++;
+        else counts.other++;
+        return counts;
+      }, { change24h: 0, change1h: 0, change5m: 0, buyFlow: 0, turnover: 0, other: 0 });
+      const rejectionSamples = {
+        change24h: unheld.filter(item => !Number.isFinite(Number(item.change24h)) || Number(item.change24h) < -80 || Number(item.change24h) > 300)
+          .slice(0, 3).map(item => Number.isFinite(Number(item.change24h)) ? Number(item.change24h).toFixed(1) : 'NA'),
+        change1h: unheld.filter(item => Number.isFinite(Number(item.change24h)) && Number(item.change24h) >= -80 && Number(item.change24h) <= 300 &&
+          Number.isFinite(Number(item.change1h)) && (Number(item.change1h) < -75 || Number(item.change1h) > 150))
+          .slice(0, 3).map(item => Number(item.change1h).toFixed(1)),
+        change5m: unheld.filter(item => Number.isFinite(Number(item.change24h)) && Number(item.change24h) >= -80 && Number(item.change24h) <= 300 &&
+          (!Number.isFinite(Number(item.change1h)) || (Number(item.change1h) >= -75 && Number(item.change1h) <= 150)) &&
+          Number.isFinite(Number(item.change5m)) && (Number(item.change5m) < -50 || Number(item.change5m) > 50))
+          .slice(0, 3).map(item => Number(item.change5m).toFixed(1))
+      };
+      // Rejected assets are skipped immediately. Keep the detailed rejection
+      // counters in server diagnostics, while the dashboard shows an active
+      // search state instead of a misleading HOLD/STOP-style status.
+      engine.lastDiagnostic = 'NO_QUALIFIED_CANDIDATE:network=' + session.network +
+        ',scanned=' + unheld.length + ',strict=' + strictCandidates.length +
+        ',fallback=' + fallbackCandidates.length + ',wide=' + wideCandidates.length +
+        ',activity=' + activityCandidates.length + ',tier=' + selectedTier +
+        ',reject24h=' + activityRejects.change24h + ',reject1h=' + activityRejects.change1h +
+        ',reject5m=' + activityRejects.change5m + ',rejectBuy=' + activityRejects.buyFlow +
+        ',rejectTurnover=' + activityRejects.turnover + ',other=' + activityRejects.other +
+        ',samples24h=' + rejectionSamples.change24h.join('/') +
+        ',samples1h=' + rejectionSamples.change1h.join('/') +
+        ',samples5m=' + rejectionSamples.change5m.join('/');
+      engine.lastAction = 'SEARCHING_NEXT_BATCH:network=' + session.network +
+        ',skipped=' + unheld.length + ',nextScanInMs=5000';
+      engine.lastDecisionAt = new Date().toISOString();
+      return;
+    }
+    if (selectedTier === 'STRICT') engine.lastAction = 'STRICT_MARKET_FILTER_ACTIVE:candidates=' + strictCandidates.length;
+    if (selectedTier === 'FALLBACK') engine.lastAction = 'FALLBACK_MARKET_FILTER_ACTIVE:candidates=' + fallbackCandidates.length;
+    if (selectedTier === 'WIDE') engine.lastAction = 'WIDE_MARKET_FILTER_ACTIVE:candidates=' + wideCandidates.length;
+    if (selectedTier === 'ACTIVITY') engine.lastAction = 'ACTIVITY_MARKET_FILTER_ACTIVE:candidates=' + activityCandidates.length;
+    if (selectedTier === 'SPIKE_GUARD') engine.lastAction = 'SPIKE_GUARD_FILTER_ACTIVE:candidates=' + spikeGuardCandidates.length;
+    if (selectedTier === 'FAST_VOLATILITY_GUARD') engine.lastAction = 'FAST_VOLATILITY_GUARD_ACTIVE:candidates=' + fastVolatilityCandidates.length;
+    // Open several independent positions in one engine cycle. Existing positions
+    // remain open; every buy is separately checked against current cash/equity
+    // and the hard 10% per-order cap.
+    // The scanner already fetched and validated each pair's live provider price,
+    // liquidity and activity. Reuse that timestamped quote for entries instead
+    // of requesting the same token again from Jupiter/DexScreener/GeckoTerminal.
+    // This avoids duplicate provider traffic and rate-limit failures per cycle.
+    const quotedCandidates = candidates.map(candidate => {
+      const priceUsd = Number(candidate.priceUsd);
+      const liquidityUsd = Number(candidate.liquidityUsd);
+      const observedAt = Date.parse(candidate.observedAt || scan.scannedAt || '');
+      const quoteAgeMs = Date.now() - observedAt;
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 ||
+          !Number.isFinite(liquidityUsd) || liquidityUsd < MARKET_SCAN_CONFIG.minLiquidityUsd ||
+          !Number.isFinite(observedAt) || quoteAgeMs < -30000 || quoteAgeMs > 60000) {
+        return { candidate, quote: null, error: 'STALE_OR_INVALID_SCAN_QUOTE' };
+      }
+      return {
+        candidate,
+        quote: {
+          asset: candidate.tokenAddress,
+          network: session.network,
+          priceUsd,
+          liquidityUsd,
+          pairAddress: candidate.pairAddress || null,
+          dexId: candidate.dex || null,
+          source: 'MARKET_SCAN:' + String(scan.source || 'verified-provider-snapshot'),
+          fetchedAt: new Date(observedAt).toISOString()
+        },
+        error: null
+      };
+    });
+    // Commit all eligible buys in one versioned ledger write instead of one
+    // Supabase read/write round-trip per token. This removes the main throughput bottleneck.
+    let opened = 0;
+    let skipped = 0;
+    let lastEntryError = null;
+    const batchResult = await updatePaperAccount(req, state => {
+      opened = 0; skipped = 0; lastEntryError = null;
+      for (const item of quotedCandidates) {
+        const candidate = item.candidate;
+        const quote = item.quote;
+        if (!quote) { skipped++; lastEntryError = item.error || 'PAPER_QUOTE_UNAVAILABLE'; continue; }
+        if (engine.stopped || state.botEnabled !== true || state.status !== 'active') break;
+        if (state.positions && state.positions[candidate.tokenAddress]) { skipped++; continue; }
+        if (Object.keys(state.positions || {}).length >= state.maxOpenPositions) break;
+        const notionalUsd = Math.min(state.maxTradeUsd, state.cashUsd * 0.10, state.cashUsd / 1.01, paperTrading.equity(state) * 0.10);
+        if (!(notionalUsd >= 0.01)) break;
+        try {
+          const order = paperTrading.placeOrder(state, {
+            asset: candidate.tokenAddress, side: 'buy', referencePriceUsd: quote.priceUsd,
+            notionalUsd, slippageBps: 50, idempotencyKey: 'qx-paper-auto-buy-' + crypto.randomUUID()
+          });
+          if (order && !order.skipped) {
+            opened++;
+            engine.lastOrderId = order && order.order && order.order.id;
+          } else { skipped++; }
+        } catch (orderError) {
+          skipped++;
+          lastEntryError = String(orderError && (orderError.code || orderError.message) || 'PAPER_ORDER_FAILED').slice(0, 120);
+        }
+      }
+      return { value: { opened, skipped, lastEntryError } };
+    });
+    opened = Number(batchResult && batchResult.opened || opened);
+    if (lastEntryError) engine.lastError = lastEntryError;
+    engine.lastAction = opened ? 'MULTI_BUY_FILLED_PAPER:' + opened :
+      (skipped ? 'CANDIDATES_SKIPPED:' + skipped : (engine.lastAction || 'HOLD_NO_QUALIFIED_MARKET'));
+    engine.lastDecisionAt = new Date().toISOString();
+  } catch (error) {
+    cycleFailed = true;
+    engine.consecutiveFailures = Number(engine.consecutiveFailures || 0) + 1;
+    const retryMs = Math.min(30000, 1500 * (2 ** Math.min(5, engine.consecutiveFailures - 1)));
+    engine.nextRetryAt = Date.now() + retryMs;
+    engine.lastError = String(error && error.code || error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
+    engine.lastAction = 'RETRYING_AFTER_ERROR';
+    // A transient provider/database failure must not stop the user's engine.
+    // The normal timer remains armed and retries on the next cycle.
+    engine.running = Boolean(engine.leaseHeld) && !engine.stopped;
+    const now = Date.now();
+    if (engine.lastLoggedError !== engine.lastError || now - Number(engine.lastErrorLoggedAt || 0) >= 30000) {
+      console.error('QX paper auto cycle failed:', engine.lastError);
+      engine.lastLoggedError = engine.lastError;
+      engine.lastErrorLoggedAt = now;
+    }
+  } finally {
+    if (!cycleFailed && !engine.stopped) {
+      engine.consecutiveFailures = 0;
+      engine.nextRetryAt = 0;
+      engine.lastSuccessAt = new Date().toISOString();
+      engine.lastError = null;
+    }
+    engine.inFlight = false;
+  }
+}
+function startPaperAutoEngine(session) {
+  const key = paperEngineKey(session);
+  const existing = paperAutoEngines.get(key);
+  if (existing && !existing.stopped && existing.session && existing.session.expiresAt > Date.now()) return existing;
+  if (existing && existing.timer) clearInterval(existing.timer);
+  if (existing) paperAutoEngines.delete(key);
+  // A user explicitly starting the bot grants the paper engine a durable run lease.
+  // Dashboard login tokens still expire after 12 hours, but that must not silently
+  // terminate an already-started background simulation. Explicit STOP flips botEnabled.
+  const engineSession = { ...session, expiresAt: Number.MAX_SAFE_INTEGER };
+  const engine = { session: engineSession, ownerId: crypto.randomUUID(),
+    leaseHeld: false, running: true, stopped: false, inFlight: false, timer: null,
+    startedAt: new Date().toISOString(), lastAction: 'ACQUIRING_ENGINE_LEASE', lastError: null,
+    consecutiveFailures: 0, nextRetryAt: 0, lastSuccessAt: null };
+  paperAutoEngines.set(key, engine);
+  runPaperAutoCycle(engineSession, engine).catch(error => {
+    engine.lastError = String(error && error.message || 'PAPER_AUTO_START_FAILED').slice(0, 120);
+  });
+  engine.timer = setInterval(() => {
+    runPaperAutoCycle(engineSession, engine).catch(error => {
+      engine.lastError = String(error && error.message || 'PAPER_AUTO_CYCLE_FAILED').slice(0, 120);
+    });
+  }, PAPER_AUTO_INTERVAL_MS);
+  if (engine.timer.unref) engine.timer.unref();
+  return engine;
+}
+async function restorePaperAutoEngines() {
+  // The paper run intent is persisted in Supabase. Rehydrate it after a Render
+  // restart/deploy so an explicitly started demo bot does not silently vanish.
+  try {
+    const enabledAccounts = await supabaseRpc('qx_paper_enabled_accounts', {});
+    const rows = Array.isArray(enabledAccounts) ? enabledAccounts : [];
+    let restored = 0;
+    for (const row of rows) {
+      if (!row || !['solana', 'bsc'].includes(row.network) ||
+          typeof row.wallet !== 'string' || row.wallet.length < 20 || row.wallet.length > 64) continue;
+      startPaperAutoEngine({
+        network: row.network,
+        address: row.wallet,
+        expiresAt: Number.MAX_SAFE_INTEGER
+      });
+      restored++;
+    }
+    console.log(`QX restored ${restored} persistent PAPER engine(s).`);
+  } catch (error) {
+    console.error('QX paper engine recovery failed; retrying in 15 seconds:', error.message);
+    // A temporary database/network outage during startup must not permanently
+    // lose a previously enabled paper run. Retry recovery until storage returns.    const retry = setTimeout(() => restorePaperAutoEngines(), 15000);
+    if (retry.unref) retry.unref();
+  }
+}
+function stopPaperAutoEngine(session) {
+  const key = paperEngineKey(session);
+  const engine = paperAutoEngines.get(key);
+  if (engine) {
+    engine.stopped = true;
+    engine.running = false;
+    if (engine.timer) clearInterval(engine.timer);
+    paperAutoEngines.delete(key);
+    if (engine.leaseHeld) {
+      supabaseRpc('qx_paper_engine_release', {
+        p_network: session.network, p_wallet: session.address, p_owner_id: engine.ownerId
+      }).catch(error => console.warn('Paper engine lease release failed:', String(error.message || error).slice(0, 100)));
+    }
+  }
+}
+app.get('/api/paper/engine/status', requireWalletSession, (req, res) => {
+  const engine = paperAutoEngines.get(paperEngineKey(req.walletSession));
+  return res.json({ ...paperEngineStatus(req.walletSession),
+    startedAt: engine && engine.startedAt || null,
+    lastAction: engine && engine.lastAction || null,
+    lastError: engine && engine.lastError || null,
+    lastDecisionAt: engine && engine.lastDecisionAt || null
+  });
+});
+app.post('/api/paper/start', requireWalletSession, async (req, res) => {
+  try {
+    const current = await loadPaperAccount(req);
+    if (current.state.stopReason === 'DATA_INTEGRITY_GUARD') {
+      return res.status(409).json({ error: 'PAPER_ACCOUNT_QUARANTINED',
+        message: 'Paper account is quarantined after an anomalous market quote. Review or reset the virtual ledger before restarting.' });
+    }
+    const state = await updatePaperAccount(req, account => {
+      account.maxOpenPositions = Math.min(Number(account.maxOpenPositions) || 3, 3);
+      account.botEnabled = true;
+      account.takeProfitPct = Math.min(Number(account.takeProfitPct) || 3.5, 3.5);
+      return paperTrading.resumeAccount(account);
+    });
+    const engine = startPaperAutoEngine(req.walletSession);
+    return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession),
+      message: 'Autonomous paper engine started. Only simulated orders are permitted.' });
+  } catch (error) {
+    console.error('Paper auto start failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_AUTO_START_UNAVAILABLE',
+      message: 'Paper engine could not start safely. No real transaction was attempted.' });
+  }
+});
+
+app.get('/api/paper/account', requireWalletSession, async (req, res) => {
+  try {
+    if (req.query.view === 'dashboard') {
+      // One coherent account snapshot: cash, marked positions, equity, P/L and
+      // trade count come from the same persisted ledger version. This is read-only
+      // with respect to bot state; it never starts or stops the engine.
+      const account = await getPaperDashboardSnapshot(req);
+      return res.json({ ...account, engine: paperEngineStatus(req.walletSession) });
+    }
+    const account = await refreshPaperAccountMarks(req);
+    const loaded = await loadPaperAccount(req);
+    return res.json({ ...account, totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0 });
+  } catch (error) {
+    console.error('Paper account load failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE', message: 'Paper trading database is not ready. No real trade was attempted.' });
+  }
+});
+app.post('/api/paper/account', requireWalletSession, async (req, res) => {
+  try {
+    const loaded = await loadPaperAccount(req);
+    return res.status(200).json({ ...paperTrading.snapshot(loaded.state), version: loaded.version, created: loaded.version === 1 });
+  } catch (error) {
+    if (error.code) return res.status(400).json({ error: error.code, message: error.message });
+    console.error('Paper account creation failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE' });
+  }
+});
+app.get('/api/paper/quote/:asset', requireWalletSession, async (req, res) => {
+  try {
+    const quote = await fetchPaperQuote(req.walletSession.network, req.params.asset);
+    return res.json({ ...quote, mode: 'PAPER', execution: 'SIMULATED_ONLY' });
+  } catch (error) {
+    const known = new Set(['INVALID_ASSET','NO_LIQUID_MARKET']);
+    return res.status(known.has(error.code) ? 422 : 503).json({
+      error: known.has(error.code) ? error.code : 'PAPER_QUOTE_UNAVAILABLE',
+      message: 'No sufficiently liquid verified market quote is available. No order was placed.'
+    });
+  }
+});
+app.post('/api/paper/order', requireWalletSession, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const quote = await fetchPaperQuote(req.walletSession.network, body.asset);
+    const result = await updatePaperAccount(req, state => paperTrading.placeOrder(state, {
+      asset: body.asset, side: body.side, notionalUsd: body.notionalUsd,
+      slippageBps: body.slippageBps, idempotencyKey: body.idempotencyKey,
+      referencePriceUsd: quote.priceUsd
+    }));
+    return res.status(result.created ? 201 : 200).json({
+      ok: true, mode: 'PAPER', quote, ...result,
+      realTradingEnabled: false, signed: false, broadcast: false, fundsMoved: false
+    });
+  } catch (error) {
+    const known = new Set([
+      'INVALID_ASSET','INVALID_ORDER','INVALID_IDEMPOTENCY_KEY','INVALID_SIDE',
+      'INVALID_NOTIONALUSD','INVALID_SLIPPAGE','SLIPPAGE_LIMIT_EXCEEDED',
+      'TRADE_LIMIT_EXCEEDED','DAILY_LOSS_LIMIT_REACHED','MAX_OPEN_POSITIONS_REACHED',
+      'INSUFFICIENT_VIRTUAL_CASH','NO_PAPER_POSITION','SELL_EXCEEDS_POSITION',
+      'PAPER_ACCOUNT_STOPPED','PAPER_ACCOUNT_REQUIRED'
+    ]);
+    if (known.has(error.code)) return res.status(400).json({ error: error.code, message: error.message });
+    console.error('Paper order failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_ORDER_UNAVAILABLE', message: 'Paper order could not be safely recorded. No real transaction was attempted.' });
+  }
+});
+app.get('/api/paper/orders', requireWalletSession, async (req, res) => {
+  try {
+    const loaded = await loadPaperAccount(req);
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    return res.json({ mode: 'PAPER', totalTradeCount: Array.isArray(loaded.state.orders) ? loaded.state.orders.length : 0, version: loaded.version, orders: paperTrading.listOrders(loaded.state, limit) });
+  } catch (error) {
+    if (error.code) return res.status(400).json({ error: error.code, message: error.message });
+    return res.status(503).json({ error: 'PAPER_LEDGER_UNAVAILABLE' });
+  }
+});
+app.post('/api/paper/stop', requireWalletSession, async (req, res) => {
+  // Stop the local timer immediately; never wait for the ledger write to halt new cycles.
+  stopPaperAutoEngine(req.walletSession);
+  try {
+    const state = await updatePaperAccount(req, account => {
+      account.botEnabled = false;
+      return paperTrading.stopAccount(account);
+    }, { maxAttempts: 25, retryDelayMs: 20 });
+    return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession),
+      message: 'Paper trading stopped. No new simulated orders are allowed.' });
+  } catch (error) {
+    console.error('Paper stop persistence failed:', error.message);
+    return res.status(503).json({ error: 'PAPER_STOP_UNAVAILABLE',
+      message: 'The engine was halted immediately, but the stop state could not be confirmed in storage. Retry once the service reconnects.' });
+  }
+});
+app.post('/api/paper/resume', requireWalletSession, async (req, res) => {
+  try {
+    const state = await updatePaperAccount(req, account => {
+      account.botEnabled = true;
+      return paperTrading.resumeAccount(account);
+    });
+    startPaperAutoEngine(req.walletSession);
+    return res.json({ ok: true, ...state, engine: paperEngineStatus(req.walletSession), message: 'Autonomous paper engine resumed. Simulated orders only.' });
+  } catch (error) {
+    return res.status(503).json({ error: 'PAPER_RESUME_UNAVAILABLE' });
   }
 });
 
@@ -1567,9 +3148,35 @@ app.use((error, _req, res, _next) => {
 
 app.listen(PORT, () => {
   console.log(`QX AI TRADER API listening on port ${PORT}`);
+  startLiveMarketFeed();
   startInternalEngine();
+  // Restore only accounts whose owner previously pressed START BOT and whose
+  // persisted botEnabled flag is still true. Explicit STOP always disables restore.
+  restorePaperAutoEngines().catch(error => {
+    console.error('QX paper engine startup recovery failed:', error.message);
+  });
+  console.log('Persistent PAPER engine recovery is enabled for explicitly started runs.'); 
+  console.log('Live market feed is enabled; market snapshots are pushed to connected dashboards.');
   console.log('Internal market discovery is enabled; token details are not exposed to the UI.');
   console.log('Live swaps are disabled until secure wallet-signed execution and fee settlement are implemented and tested.');
   console.log('BNB live swaps are disabled.');
   console.log('Server-side signing, broadcasting, and live swaps are disabled.');
+  // Keep the execution poller inside the existing free web service; no paid
+  // Render Background Worker is required. It remains opt-in and fails closed
+  // when encryption keys or the Turnkey adapter are not configured.
+  if (process.env.QX_EMBEDDED_WORKER_ENABLED === 'true') {
+    try {
+      const executionWorker = startWorker();
+      process.once('SIGTERM', () => executionWorker.stop().catch(error =>
+        console.error('[QX worker] shutdown error:', error.message)));
+      process.once('SIGINT', () => executionWorker.stop().catch(error =>
+        console.error('[QX worker] shutdown error:', error.message)));
+      console.log('[QX worker] embedded execution poller enabled.');
+    } catch (error) {
+      console.error('[QX worker] embedded poller not started:', error.message);
+      console.log('[QX worker] live execution remains disabled; configure required encryption keys first.');
+    }
+  } else {
+    console.log('[QX worker] embedded execution poller is disabled by configuration.');
+  }
 });

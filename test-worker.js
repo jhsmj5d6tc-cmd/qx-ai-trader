@@ -1,4 +1,3 @@
-
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -7,7 +6,8 @@ const crypto = require('node:crypto');
 const {
   createWorker,
   encryptAesGcm,
-  decryptAesGcm
+  decryptAesGcm,
+  loadAdapters
 } = require('./worker');
 
 let passed = 0;
@@ -27,7 +27,28 @@ function makeSession(key, network = 'solana') {
     secret_ciphertext: encrypted.ciphertext,
     secret_iv: encrypted.iv,
     secret_auth_tag: encrypted.authTag,
-    platform_fee_bps: 50
+    platform_fee_bps: 50,
+    wallet_address: '11111111111111111111111111111111'
+  };
+}
+
+function makeQuoteMetadata(overrides = {}) {
+  const now = Date.now();
+  return {
+    provider: 'raydium',
+    cluster: 'devnet',
+    swapType: 'BaseIn',
+    wallet: '11111111111111111111111111111111',
+    inputMint: 'So11111111111111111111111111111111111111112',
+    outputMint: '11111111111111111111111111111111',
+    inputAmount: '1000000',
+    outputAmount: '2000000',
+    minimumOutputAmount: '1980000',
+    slippageBps: 50,
+    routePlan: [{ poolId: '11111111111111111111111111111111' }],
+    quotedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 20000).toISOString(),
+    ...overrides
   };
 }
 
@@ -52,6 +73,51 @@ function makeAdapter(overrides = {}) {
 
 async function main() {
   const key = crypto.randomBytes(32);
+
+  // Adapter loading must call the factory, not pass the module object to the worker.
+  let factoryCalled = false;
+  const loadedAdapters = loadAdapters({
+    env: { QX_SOLANA_EXECUTION_ENABLED: 'true', QX_TURNKEY_SIGNING_ENABLED: 'true' },
+    requireImpl: path => {
+      if (path === './adapters/raydium-policy') {
+        return { validateRaydiumDevnetTransaction: () => ({ allowed: true }) };
+      }
+      assert.equal(path, './adapters/solana');
+      return {
+        createSolanaAdapter: ({ env, validateTransactionPolicy }) => {
+          factoryCalled = env.QX_SOLANA_EXECUTION_ENABLED === 'true' &&
+            typeof validateTransactionPolicy === 'function';
+          return makeAdapter();
+        }
+      };
+    },
+    logger: { error() {} }
+  });
+  test(factoryCalled, 'Enabled chain adapter factory must be invoked');
+  test(
+    typeof loadedAdapters.solana?.prepareAndSign === 'function' &&
+    typeof loadedAdapters.solana?.broadcast === 'function' &&
+    typeof loadedAdapters.solana?.confirm === 'function',
+    'Loaded adapter must expose executable worker methods'
+  );
+  test(
+    Object.keys(loadAdapters({ env: {}, requireImpl: () => {
+      throw new Error('Disabled adapters must not load');
+    }, logger: { error() {} } })).length === 0,
+    'Disabled adapters must not be loaded'
+  );
+
+  let signingFactoryCalled = false;
+  const signingHeld = loadAdapters({
+    env: { QX_SOLANA_EXECUTION_ENABLED: 'true', QX_TURNKEY_SIGNING_ENABLED: 'false' },
+    requireImpl: () => {
+      signingFactoryCalled = true;
+      throw new Error('Adapter must not load while signing is gated');
+    },
+    logger: { log() {}, error() {} }
+  });
+  test(!signingFactoryCalled && Object.keys(signingHeld).length === 0,
+    'Solana worker must not load or claim jobs while Turnkey signing is disabled');
 
   // 1. Encryption and decryption
   const encrypted = encryptAesGcm('session-secret-test', key, '1');
@@ -99,15 +165,22 @@ async function main() {
   const noAdapterResult = await noAdapterWorker.runOnce();
 
   test(
-    noAdapterResult.status === 'idle_waiting_for_both_chain_adapters',
+    noAdapterResult.status === 'idle_waiting_for_chain_adapter',
     'No adapters must keep worker idle'
   );
 
   test(calls.length === 0, 'No job claim without adapters');
 
-  // 4. One adapter only: worker must not claim jobs
+  // 4. One configured adapter may claim only jobs for that network.
+  const partialCalls = [];
+  const partialRpc = {
+    call: async (name, args) => {
+      partialCalls.push({ name, args });
+      return [];
+    }
+  };
   const partialWorker = createWorker({
-    rpc: idleRpc,
+    rpc: partialRpc,
     adapters: {
       solana: makeAdapter()
     },
@@ -119,10 +192,11 @@ async function main() {
 
   const partialResult = await partialWorker.runOnce();
 
-  test(
-    partialResult.status === 'idle_waiting_for_both_chain_adapters',
-    'One adapter must not enable execution'
-  );
+  test(partialResult.status === 'idle', 'Configured Solana adapter may poll its own queue');
+  test(partialCalls.length === 1 && partialCalls[0].name === 'qx_execution_job_claim',
+    'Worker must claim after one adapter is configured');
+  test(JSON.stringify(partialCalls[0].args.p_networks) === JSON.stringify(['solana']),
+    'Worker claim must be scoped to configured networks');
 
   // 5. Rejected broadcast marker: broadcast must never happen
   const markerCalls = [];
@@ -171,7 +245,8 @@ async function main() {
   const markerResult = await markerWorker.processJob({
     id: 'job-marker',
     sessionId: 'session-marker',
-    network: 'solana'
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata()
   });
 
   test(markerResult.status === 'failed', 'Rejected marker must fail safely');
@@ -180,6 +255,28 @@ async function main() {
     markerCalls.includes('qx_execution_job_finish'),
     'Pre-broadcast failure must be recorded'
   );
+
+  // Stale quote metadata must fail before the signer is called.
+  let staleSignCalled = false;
+  const staleWorker = createWorker({
+    rpc: markerRpc,
+    adapters: { solana: makeAdapter({ prepareAndSign: async () => {
+      staleSignCalled = true;
+      throw new Error('Signer must not run for stale quote');
+    }})},
+    encryptionKeys: { '1': key },
+    txEncryptionKey: key,
+    workerId: 'qx-worker-test-stale-quote',
+    logger: { error() {} }
+  });
+  const staleResult = await staleWorker.processJob({
+    id: 'job-stale-quote',
+    sessionId: 'session-stale-quote',
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+  });
+  test(staleResult.status === 'failed' && !staleSignCalled,
+    'Stale quote metadata must be rejected before signing');
 
   // 6. Broadcast error: worker must not mark transaction failed
   const broadcastCalls = [];
@@ -226,7 +323,8 @@ async function main() {
   const broadcastResult = await broadcastWorker.processJob({
     id: 'job-broadcast',
     sessionId: 'session-broadcast',
-    network: 'solana'
+    network: 'solana',
+    quoteMetadata: makeQuoteMetadata()
   });
 
   test(
