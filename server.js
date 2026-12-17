@@ -2941,7 +2941,7 @@ app.post('/api/paper/start', requireWalletSession, async (req, res) => {
         message: 'Paper account is quarantined after an anomalous market quote. Review or reset the virtual ledger before restarting.' });
     }
     const state = await updatePaperAccount(req, account => {
-      account.maxOpenPositions = 500;
+      account.maxOpenPositions = Math.min(Number(account.maxOpenPositions) || 3, 3);
       account.botEnabled = true;
       account.takeProfitPct = Math.min(Number(account.takeProfitPct) || 3.5, 3.5);
       return paperTrading.resumeAccount(account);
